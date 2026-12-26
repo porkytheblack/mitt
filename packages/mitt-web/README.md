@@ -1,0 +1,70 @@
+# Mitt
+
+Mitt in the browser. One page covers every project and session of the daemon. The name comes from the glove that lives above the message box.
+
+The page keeps nothing of its own but how it looks, your drafts, which sessions are pinned and whether it notifies you. Everything else is the daemon's, so a terminal, a second tab and another agent all see the same sessions.
+
+## Run it
+
+```bash
+mitt web                    # the daemon serves the built page, and this prints its address
+mitt web --remote farm      # the same for another computer's daemon, named in your config
+mitt web stop
+```
+
+The daemon serves what `pnpm build` left in `.next`, so build once first, and again after a change.
+
+To work on the page, let it reach the daemon that is already running:
+
+```bash
+mitt daemon start
+pnpm dev                          # http://127.0.0.1:4151, or the next free port
+pnpm dev --port 4170 --daemon-home /tmp/try/daemon    # another daemon's home
+```
+
+A daemon started with `MITT_DEMO=1` answers from a script instead of a model, which costs nothing and does the same every time. `--demo` says which: `fix-sum`, `plan`, `denied`, `slow`, `mcp`, `verify` and the others in `mitt/src/models/demo-scripts.ts`.
+
+```bash
+pnpm dev --demo fix-sum
+pnpm typecheck && pnpm lint && pnpm test
+```
+
+## Where things are
+
+| | |
+| --- | --- |
+| `server.mjs` | Serves the page, and what is under `/api/mitt/` from the daemon. |
+| `gate.mjs` | What stands between the two: who may ask, what the daemon is told, and what comes back. |
+| `components/Workbench.tsx` | The page: sidebar, session, message box and side panel, and what opens over them. |
+| `components/home`, `chat`, `dock`, `panel`, `shell`, `trays`, `settings` | One folder for each part of it. |
+| `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
+| `components/mitt`, `lib/mitt` | The glove. |
+| `components/ui`, `components/motion` | What every part is made of: trays, menus, tiles, switches; things that fold, swap and travel. |
+| `lib` | Everything without markup: the API, a conversation and its timeline, what `/` and `@` offer, what may be changed in Settings. |
+| `app/styles` | One stylesheet for each part. Colours, type and curves are in `tokens.css`, movement in `motion.css`. |
+
+## How it behaves
+
+- **One thing at a time.** A choice opens in a tray that grows from the control you pressed, says one thing, and changes height as it goes on. Its title has the way back beside it. `useTray(name)` holds one and `Tray` draws it; the control is marked `data-tray="<name>"`.
+- **Nothing jumps.** What stays on the page travels to its new place (`travel`, `useReorder`), what goes stays until it has gone (`usePresence`), and tabs move the way you chose (`useDirection`). Leaving is quicker than arriving.
+- **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work.
+- **What you wrote isn't lost.** A message sent while the agent works is only an outline until the agent has read it (`lib/waiting.ts`). If the work is stopped first, the daemon goes away, or the message can't be sent, it goes back to the box with its files. One that a hook of yours refuses stays in the thread with the reason.
+- **It rests when you do.** The glove naps after a while, the sky stands still while you use another window, and nothing moves in a hidden tab.
+- **It costs little to leave open.** Chrome restyles the page sixty times a second for an animation that never ends, so ours are written `infinite paused` and `useEndlessMotion` moves them on ten times a second. A test holds the stylesheets to it.
+- **It works without the movement.** With reduced motion everything still happens, at once, and the glove holds the frame that says it best.
+- **It works by hand and by key.** `/` and `@` offer what the project has, <kbd>⌘K</kbd> finds the rest, and everything a pointer can do has a key.
+
+Colours come from the tokens, never from a component. A class starts with its feature's name (`.kit-mark`, not `.mark`), since all the stylesheets are one page's.
+
+## The glove
+
+It walks upside down on its fingers. A `Pose` says where its fingers, thumb, eyes and cuff are, and `lib/mitt/draw.ts` paints it pixel by pixel. `lib/mitt/moods.ts` holds its moods: short reels of poses, each something true of the session (it reads, it runs a command, it waits on you) or something you did (dropped a file, picked it up).
+
+To give it a new mood, add its name to `Mood` and its reel to `REELS`, with the frame to hold when motion is reduced, then say when it happens in `lib/moments.ts`. Settings → Appearance puts it away.
+
+## What it can't do
+
+- **The browser never has the daemon's token.** `gate.mjs` adds it on the way, and sends it to the daemon's own address only.
+- **Another site can't use it.** The server listens on this computer only, answers its own address only, and refuses whatever another site asks for. No other site can show the page in a frame.
+- **A key goes one way.** Settings sends it to the daemon, which says from then on only that there is one.
+- **What the agent made can't run here.** A page or drawing it hands over is shown in a frame without scripts, and every answer from the daemon carries a policy that forbids them. That holds for a daemon on another computer too, whatever it answers.

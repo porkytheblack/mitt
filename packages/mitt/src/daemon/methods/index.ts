@@ -1,0 +1,21 @@
+import type { AppMethod } from "mitt-daemon";
+import { configMethods } from "./config.js";
+import { kitsMethods } from "./kits.js";
+import { mcpMethods } from "./mcp.js";
+import { modelsMethods } from "./models.js";
+import { permissionsMethods } from "./permissions.js";
+import { remotesMethods } from "./remotes.js";
+import { sessionMethods } from "./session.js";
+import { setupMethods } from "./setup.js";
+
+/** Mitt's own API, for its clients: `POST /daemon/app/<name>`. */
+export const mittMethods: Readonly<Record<string, AppMethod>> = {
+  ...configMethods,
+  ...modelsMethods,
+  ...sessionMethods,
+  ...kitsMethods,
+  ...setupMethods,
+  ...mcpMethods,
+  ...permissionsMethods,
+  ...remotesMethods,
+};

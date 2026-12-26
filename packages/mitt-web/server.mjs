@@ -1,0 +1,129 @@
+#!/usr/bin/env node
+// Mitt's web front. Next.js serves the pages; /api/mitt/* goes through
+// to Mitt's daemon (gate.mjs), the one background process that runs every
+// project. One page covers all of the daemon's projects and sessions.
+//
+//   node server.mjs [--daemon-home <dir> [--remote <name>]] [--port 4151] [--dev]
+//
+// Without --daemon-home it uses Mitt's default ($MITT_HOME/daemon, else
+// ~/.local/share/mitt/daemon), so `pnpm dev` here reaches a running daemon.
+// --remote says that the home is another computer's, and what it is called.
+//
+// (--demo <script> is for Mitt's tests: messages ask for that scripted model.)
+//
+// The daemon starts this, one for all its projects; `mitt web` opens it.
+
+import { homedir } from "node:os";
+import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import next from "next";
+import { daemonIn, PAGE_HEADERS, passOn, refusal } from "./gate.mjs";
+
+const HOST = "127.0.0.1";
+const PREFIX = "/api/mitt";
+const dir = dirname(fileURLToPath(import.meta.url));
+
+const { values } = parseArgs({
+  options: {
+    dev: { type: "boolean" },
+    port: { type: "string" },
+    "daemon-home": { type: "string" },
+    remote: { type: "string" },
+    demo: { type: "string" },
+  },
+});
+// Without a home of its own, a page called after another computer would show this one's sessions.
+if (values.remote && !values["daemon-home"]) {
+  console.error("--remote needs --daemon-home, the folder that says how to reach that computer. `mitt web --remote <name>` gives both.");
+  process.exit(2);
+}
+// The daemon passes its home. Run by hand (pnpm dev), this finds the one
+// Mitt uses by default, as mitt's own src/state/paths.ts does.
+const daemonHome =
+  values["daemon-home"] ??
+  join(process.env.MITT_HOME || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "mitt"), "daemon");
+const dev = values.dev ?? false;
+const { demo, remote } = values;
+const info = { ...(demo ? { demo } : {}), ...(remote ? { remote } : {}) };
+let port = Number(values.port ?? 4151);
+
+function sendJson(res, status, body) {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+/** For a person to read. daemon.json can outlive a daemon that crashed: then nothing answers at its address. */
+const unreachable = (error) =>
+  remote ? `${remote} doesn't answer${error ? `: ${error.message}` : ""}.` : "Mitt's daemon isn't running. Start it with `mitt daemon start`, then try again.";
+
+async function toDaemon(req, res) {
+  try {
+    const target = await daemonIn(daemonHome);
+    if (!target) return sendJson(res, 502, { error: unreachable() });
+    await passOn(req, res, target, req.url.slice(PREFIX.length) || "/");
+  } catch (error) {
+    sendJson(res, 502, { error: unreachable(error) });
+  }
+}
+
+let handle;
+let upgrade;
+const server = createServer((req, res) => {
+  const url = req.url ?? "/";
+  const forDaemon = url === PREFIX || url.startsWith(`${PREFIX}/`);
+  if (forDaemon || url === "/api/web") {
+    const refused = refusal(req, port);
+    if (refused) return sendJson(res, 403, { error: refused });
+    return forDaemon ? void toDaemon(req, res) : sendJson(res, 200, info);
+  }
+  if (!handle) {
+    res.writeHead(503, { "content-type": "text/plain; charset=utf-8", "retry-after": "1" });
+    return res.end("Starting…");
+  }
+  for (const [name, value] of Object.entries(PAGE_HEADERS)) res.setHeader(name, value);
+  handle(req, res);
+});
+// A large file on its way to another computer's daemon takes as long as the line needs.
+server.requestTimeout = 0;
+server.on("upgrade", (req, socket, head) => {
+  if (upgrade) upgrade(req, socket, head);
+  else socket.destroy();
+});
+
+/** Listens on the port asked for, or the next free one. */
+async function listen() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      await new Promise((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, HOST, () => {
+          server.off("error", reject);
+          resolve();
+        });
+      });
+      return;
+    } catch (error) {
+      if (error.code !== "EADDRINUSE") throw error;
+      port += 1;
+    }
+  }
+  throw new Error("No free port for the web UI.");
+}
+
+await listen();
+const app = next({ dev, dir, hostname: HOST, port, quiet: true, ...(dev ? { turbopack: true } : {}) });
+await app.prepare();
+handle = app.getRequestHandler();
+upgrade = app.getUpgradeHandler();
+// Whoever started this reads this line; keep its shape.
+process.stdout.write(`mitt-web ready http://${HOST}:${port}\n`);
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, () => {
+    server.close();
+    void app.close?.();
+    process.exit(0);
+  });
+}

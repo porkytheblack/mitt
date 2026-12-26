@@ -1,0 +1,75 @@
+import type { IconName, TileKind } from "@/components/ui/Icon";
+import { mcpTool } from "./describe";
+import type { Mood } from "./mitt/moods";
+import type { Item, ToolItem } from "./timeline";
+
+// What a tool call is, for the eye: the tile a row wears, and what the glove
+// does while it runs.
+
+/** The tile a call is drawn with: what kind of work it is. */
+export function tileOf(name: string): { kind: TileKind; icon: IconName } {
+  switch (name) {
+    case "bash":
+    case "bash_output":
+      return { kind: "shell", icon: "terminal" };
+    case "edit_file":
+    case "write_file":
+      return { kind: "edit", icon: "pencil" };
+    case "read_file":
+      return { kind: "read", icon: "file" };
+    case "list":
+      return { kind: "read", icon: "folder" };
+    case "grep":
+      return { kind: "search", icon: "search" };
+    case "run_checks":
+      return { kind: "check", icon: "check" };
+    case "view_image":
+    case "browser_screenshot":
+      return { kind: "image", icon: "image" };
+    case "deliver":
+      return { kind: "mitt", icon: "box" };
+    case "web":
+    case "web_fetch":
+    case "web_search":
+      return { kind: "web", icon: "globe" };
+    case "explorer":
+    case "glove_invoke_subagent":
+      return { kind: "agent", icon: "subagent" };
+    default:
+      if (name.startsWith("browser_")) return { kind: "web", icon: "globe" };
+      return mcpTool(name) ? { kind: "plug", icon: "plug" } : { kind: "quiet", icon: "list" };
+  }
+}
+
+const DOING: Partial<Record<TileKind, Mood>> = {
+  shell: "run",
+  edit: "edit",
+  read: "read",
+  search: "read",
+  image: "read",
+  check: "check",
+  web: "browse",
+  agent: "help",
+  plug: "run",
+  mitt: "talk",
+};
+
+/** The call going on now: the last one without a result, unless something was said since. */
+function current(items: ReadonlyArray<Item>): ToolItem | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.kind === "tool") return item.result ? undefined : item;
+    if (item.kind === "text" || item.kind === "user") return undefined;
+  }
+  return undefined;
+}
+
+/** What the glove does for a session in this state. */
+export function moodOf({ running, waiting, items, writing }: { running: boolean; waiting: boolean; items: ReadonlyArray<Item>; writing: boolean }): Mood {
+  if (waiting) return "ask";
+  if (!running) return writing ? "watch" : "idle";
+  const tool = current(items);
+  if (tool) return DOING[tileOf(tool.name).kind] ?? "think";
+  const last = items[items.length - 1];
+  return last?.kind === "text" && last.streaming ? "talk" : "think";
+}

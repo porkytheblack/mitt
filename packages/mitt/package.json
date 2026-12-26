@@ -1,0 +1,55 @@
+{
+  "name": "mitt-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An agent for your projects, built on Glove Foundry: coding, or whatever a kit sets it up for. One agent per project, threads that can each have their own worktree, approvals for anything risky.",
+  "type": "module",
+  "bin": {
+    "mitt": "./bin/mitt.mjs"
+  },
+  "exports": {
+    "./client": "./src/client/index.ts",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin",
+    "src",
+    "agents",
+    "kits",
+    "foundry.application.ts",
+    "foundry.config.ts",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "glove foundry dev",
+    "start": "glove foundry start",
+    "mitt": "node bin/mitt.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --import tsx --test test/*.test.ts && node --import tsx test/e2e.ts && node --import tsx test/e2e-driving.ts",
+    "test:unit": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "effect": "^3.22.1",
+    "glove-classifier": "^1.1.0",
+    "glove-core": "^4.12.0",
+    "glove-execution": "^0.5.0",
+    "glove-foundry": "^0.16.0",
+    "glove-mcp": "^1.3.3",
+    "mitt-daemon": "workspace:*",
+    "mitt-web": "workspace:*",
+    "playwright-core": "^1.62.1",
+    "tsx": "^4.21.0",
+    "zod": "^4.3.6"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "eslint": "^9.39.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.54.0"
+  }
+}

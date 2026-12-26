@@ -1,0 +1,105 @@
+/* Saying what the work should hand back. */
+
+.wishes {
+  display: grid;
+  gap: 8px;
+  margin: 2px 6px 14px;
+}
+
+.wish {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 8px 12px 12px;
+  border-radius: 16px;
+  background: var(--bg-hover);
+  animation: rise 0.42s var(--spring);
+}
+
+.wish-fields {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+/* They read as words until one is written in. */
+.wish-fields input {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 13.5px;
+  transition: background 0.15s ease;
+}
+
+.wish-fields input::placeholder {
+  color: var(--text-3);
+}
+
+.wish-fields input:hover {
+  background: var(--bg-hover);
+}
+
+.wish-fields input:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  background: var(--bg-raised);
+}
+
+.wish-fields .wish-name {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.wish-fields label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 8px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.wish-fields label input {
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 0 6px 6px;
+}
+
+.pick {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 6px 11px;
+  border-radius: 15px;
+  font-size: 13px;
+  color: var(--text-2);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.pick:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.pick .tile {
+  transition: transform 0.45s var(--bounce);
+}
+
+.pick:hover .tile {
+  transform: translateY(-4px) scale(1.06);
+}
+
+.pick:active .tile {
+  transform: scale(0.92);
+  transition-duration: 0.08s;
+}

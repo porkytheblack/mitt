@@ -1,0 +1,131 @@
+import { randomUUID } from "node:crypto";
+import type { FoundryApproval } from "glove-foundry";
+import type { ProjectInstance } from "../app.js";
+import { NotFoundError, ReservedError } from "../errors.js";
+import { recordOf, type RunHistory, type RunRecord } from "../history/index.js";
+import { InTurn } from "../in-turn.js";
+import { mergeSettings } from "../settings.js";
+import type { Thread, Threads } from "../threads.js";
+import { describe, noteOn, type Describing } from "./describe.js";
+import { Looks, isLive, type Look } from "./look.js";
+import type { AnswerRequest, MessageRequest, StartRequest } from "./requests.js";
+import type { ThreadState } from "./state.js";
+import { stopThread } from "./stopping.js";
+import { waitUntil, type Patience } from "./wait.js";
+import { titleOf } from "./words.js";
+
+export interface Started {
+  readonly instance: ProjectInstance;
+  readonly thread: Thread;
+  /** The turn its message started; none without one. */
+  readonly run?: RunRecord;
+}
+
+/** The turn the message started; or it joined the one under way, whose agent reads it at its next step. */
+export type Said = { readonly run: RunRecord; readonly joined?: undefined } | { readonly joined: true; readonly run?: undefined };
+
+export interface Answered {
+  /** How the approval stands now. */
+  readonly status: FoundryApproval["status"];
+  /** Someone else had settled it, or it had run out: this answer changed nothing. */
+  readonly already?: true;
+}
+
+export interface Waiting extends Patience {
+  /** Approvals whoever waits knows of and won't answer: they are no reason to stop waiting. */
+  readonly known?: ReadonlyArray<string>;
+}
+
+export interface DrivingServices extends Describing {
+  readonly threads: Threads;
+  readonly runs: RunHistory;
+}
+
+/**
+ * Threads as someone who isn't there to watch works with them: a program or
+ * another agent, on this machine or not. Each thing they need is one request.
+ */
+export class Driving {
+  private readonly looks: Looks;
+  /** What is asked of one thread, one after another: the second of two messages at once joins the turn the first one starts. */
+  private readonly asked = new InTurn();
+
+  constructor(private readonly services: DrivingServices) {
+    this.looks = new Looks(services.runtime, services.runs);
+  }
+
+  /** Makes a thread in a project and sends it its first message. What is asked for is checked before anything is made. */
+  async start({ root, create, knownOnly, title, workspace, settings, expects, message, context }: StartRequest): Promise<Started> {
+    const { runtime, instances, threads, plugins } = this.services;
+    const expecting = expects && plugins.expecting(expects);
+    if (settings) mergeSettings({}, settings);
+    const instance = await instances.open(root, { create, knownOnly });
+    const thread = await threads.create(instance, { title: title ?? (message && titleOf(message)), workspace, settings });
+    await expecting?.(thread.id);
+    if (message === undefined) return { instance, thread };
+    return { instance, thread, run: recordOf(await runtime.send(instance.id, thread.id, message, { context })) };
+  }
+
+  /** Sends a thread a message: it starts a turn, or joins the one under way. */
+  async say(threadId: string, { message, settings, expects, context }: MessageRequest): Promise<Said> {
+    const { app, runtime, threads, plugins } = this.services;
+    const expecting = expects && plugins.expecting(expects);
+    const { instance } = await threads.find(threadId);
+    return this.asked.run(threadId, async () => {
+      const thread = settings ? await threads.configure(instance, threadId, settings) : await threads.thread(instance, threadId);
+      await expecting?.(threadId);
+      const { run } = await this.looks.at(threadId);
+      if (!run || !isLive(run)) return { run: recordOf(await runtime.send(instance.id, threadId, message, { context })) };
+
+      const content = typeof message === "string" ? message : [...message];
+      const event = { id: randomUUID(), content, ...(app.joining?.({ settings: thread.settings, context }) ?? { source: "daemon:client" }) };
+      const sent = new Date().toISOString();
+      const { runId } = await runtime.emitEvent({ agentId: instance.id, conversationId: threadId }, event, { whenIdle: "wake" });
+      if (runId === undefined) this.looks.sentUnheard(threadId, sent);
+      // The turn may have ended meanwhile: then the message has started one after all.
+      const next = runId === undefined || runId === run.id ? null : await runtime.getRun(runId);
+      return next && next.createdAt >= sent ? { run: recordOf(next) } : { joined: true };
+    });
+  }
+
+  /** Answers a call that waits. One that was settled in the meantime is told as that: whoever came first has decided. */
+  async answer(threadId: string, { approvalId, decision }: AnswerRequest): Promise<Answered> {
+    const { runtime, threads } = this.services;
+    const { instance, thread } = await threads.find(threadId);
+    return this.asked.run(threadId, async () => {
+      const approval = await runtime.getApproval(approvalId);
+      if (approval?.conversationId !== threadId) throw new NotFoundError(`This thread has no approval ${approvalId}.`);
+      if (approval.status !== "pending") return { status: approval.status, already: true };
+      if (decision === "approve") {
+        const { reserved, reason } = await noteOn(this.services, approval, instance, thread);
+        if (reserved) throw new ReservedError(`Only the person can allow this${reason ? `: ${reason}` : ""}. You can deny it.`);
+      }
+      try {
+        return { status: (await runtime.resolveApproval(approvalId, decision)).status };
+      } catch (error) {
+        const now = await runtime.getApproval(approvalId);
+        if (!now || now.status === "pending") throw error;
+        return { status: now.status, already: true };
+      }
+    });
+  }
+
+  /** Stops what a thread is doing, and voids what it waits for and what it hasn't read. */
+  async stop(threadId: string): Promise<{ readonly stopped: boolean }> {
+    const { runtime, threads } = this.services;
+    await threads.find(threadId);
+    return this.asked.run(threadId, async () => ({ stopped: await stopThread(runtime, this.looks, threadId) }));
+  }
+
+  /** How a thread stands; with `waiting`, once it stops working or needs someone, or the time is up. */
+  async state(threadId: string, waiting?: Waiting): Promise<ThreadState> {
+    const { runtime, threads } = this.services;
+    await threads.find(threadId);
+    const look = () => this.looks.at(threadId);
+    const known = new Set(waiting?.known);
+    const settled = ({ state, approvals }: Look) => state !== "working" && !(state === "waiting" && approvals.every(({ id }) => known.has(id)));
+    const seen = await (waiting ? waitUntil(look, settled, runtime, waiting) : look());
+    const { instance, thread } = await threads.find(threadId);
+    return describe(this.services, instance, thread, seen);
+  }
+}

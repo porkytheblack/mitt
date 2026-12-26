@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, beforeEach, describe, test } from "node:test";
+import type { AgentEvent, ContentPart, Message } from "glove-core";
+import { admit } from "../agents/coder/admit.js";
+import { eventFormatter, prepareEvent, takeMessages } from "../agents/coder/joining.js";
+import type { RunContext } from "../agents/coder/run-context.js";
+import { Places } from "../src/project/places.js";
+import { makeRedactor } from "../src/project/redact.js";
+import { Workspace } from "../src/project/workspace.js";
+import { PERSON_SOURCE, PROMPT_BLOCKED_EVENT, asTyped } from "../src/protocol.js";
+
+const root = await realpath(await mkdtemp(join(tmpdir(), "mitt-joining-")));
+after(() => rm(root, { recursive: true, force: true }));
+await mkdir(join(root, "src"));
+await writeFile(join(root, "src", "app.ts"), "export const a = 1;\n");
+
+/** What the person's hook says of a message. */
+let hook: (text: string) => { block: boolean; reason?: string; context?: string } = () => ({ block: false });
+const emitted: unknown[] = [];
+const run = {
+  places: new Places(await Workspace.open(root)),
+  redact: makeRedactor([]),
+  catalogue: { commands: [{ name: "greet", description: "", body: "Say hello to $1.", byAgent: false, byPerson: true }], skills: [], agents: [] },
+  hooks: { userPromptSubmit: async (text: string) => hook(text) },
+  emit: (event: unknown) => emitted.push(event),
+} as unknown as RunContext;
+
+let kept: Message[] = [];
+const messages = takeMessages("run", run, { appendMessages: async (more) => void kept.push(...more) });
+beforeEach(() => {
+  hook = () => ({ block: false });
+  kept = [];
+  emitted.length = 0;
+});
+
+const person = (id: string, content: AgentEvent["content"]): AgentEvent => ({ id, source: PERSON_SOURCE, content });
+const prepare = (event: AgentEvent, runId = "run") => prepareEvent(event, { runId, signal: new AbortController().signal } as Parameters<typeof prepareEvent>[1]);
+/** What the turn gets of these events: what goes before them, and the message they make. */
+async function read(...events: AgentEvent[]): Promise<{ readonly before: string[]; readonly message?: Message }> {
+  const taken: AgentEvent[] = [];
+  for (const event of events) {
+    const prepared = await prepare(event);
+    // As Foundry does: the event goes on with the text it is given.
+    if ("say" in prepared) taken.push({ ...event, content: prepared.say });
+  }
+  return { before: kept.map(({ text }) => text), ...(taken.length ? { message: eventFormatter(taken, "loop") } : {}) };
+}
+
+describe("a message that joins a turn", () => {
+  test("is what it would be if it began one", async () => {
+    const text = "Look at @src/app.ts, then /greet Ada";
+    hook = () => ({ block: false, context: "It is late." });
+    const first = await admit(text, run);
+    assert.ok("input" in first);
+    const { message } = await read(person("m-1", text));
+    assert.deepEqual([kept, message], [first.before, { sender: "user", text: first.input }]);
+  });
+
+  test("brings the files it names and what its commands say, just before it", async () => {
+    const { before, message } = await read(person("m-2", "Look at @src/app.ts, then /greet Ada"));
+    assert.equal(before.length, 2);
+    assert.match(before[0]!, /<file path="src\/app\.ts">\n1\| export const a = 1;/);
+    assert.match(before[1]!, /The person ran \/greet Ada\. Its instructions:\n\nSay hello to Ada\./);
+    assert.ok(kept.every((one) => one.is_skill_injection), "clients don't show them as the person's");
+    assert.equal(asTyped(message!.text), "Look at @src/app.ts, then /greet Ada");
+  });
+
+  test("keeps its pictures, and several read at once stay apart from each other's files", async () => {
+    const picture: ContentPart = { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } };
+    const { message } = await read(person("m-3", [{ type: "text", text: "Like this, /greet Grace" }, picture]), person("m-4", "and quickly"));
+    assert.deepEqual(message!.content?.map((part) => (part.type === "text" ? asTyped(part.text!) : part)), ["Like this, /greet Grace", picture, "and quickly"]);
+    assert.equal(kept.length, 1);
+    assert.equal((await read(person("m-5", [picture]))).message!.content?.length, 1, "a picture on its own");
+  });
+
+  test("goes no further when a hook refuses it, and the person is told which it was", async () => {
+    hook = (text) => ({ block: /deploy/i.test(text), reason: "no deploys from here" });
+    const before = messages.taken;
+    const { message } = await read(person("m-6", "Deploy it, /greet Ada"), person("m-7", "Test it."));
+    assert.equal(message!.text, "Test it.");
+    assert.deepEqual(kept, []);
+    assert.deepEqual(emitted, [{ type: PROMPT_BLOCKED_EVENT, data: { reason: "no deploys from here", messageId: "m-6" } }]);
+    assert.equal(messages.taken - before, 1);
+  });
+
+  test("what isn't the person's runs nothing and is told as it came", async () => {
+    const event: AgentEvent = { id: "w-1", source: "webhook:ci", content: [{ type: "text", text: "/greet Ada, see @src/app.ts" }] };
+    const { message } = await read(event);
+    assert.deepEqual(kept, []);
+    assert.match(message!.text, /^<events note=[\s\S]*\/greet Ada, see @src\/app\.ts/);
+  });
+});

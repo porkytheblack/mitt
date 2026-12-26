@@ -1,0 +1,143 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { Decision, PluginView } from "@/lib/setup";
+import type { Mood } from "@/lib/mitt/moods";
+import { Mitt } from "../mitt/Mitt";
+import { Segmented, type Segment } from "../motion";
+
+// The pieces every settings section is made of.
+
+/** A card with its heading: one subject of a section. */
+export function Group({ title, about, action, children }: { title?: string; about?: ReactNode; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="set-group">
+      {title || action ? (
+        <header className="set-head">
+          <div>
+            {title ? <h2 className="set-title">{title}</h2> : null}
+            {about ? <p className="set-about">{about}</p> : null}
+          </div>
+          {action}
+        </header>
+      ) : null}
+      <div className="set-card">{children}</div>
+    </section>
+  );
+}
+
+/** One setting: what it is, and its control. */
+export function Line({ label, about, children, stacked = false }: { label: ReactNode; about?: ReactNode; children?: ReactNode; stacked?: boolean }) {
+  return (
+    <div className="set-line" data-stacked={stacked ? "" : undefined}>
+      <div className="set-text">
+        <span className="set-label">{label}</span>
+        {about ? <span className="set-note">{about}</span> : null}
+      </div>
+      {children ? <div className="set-control">{children}</div> : null}
+    </div>
+  );
+}
+
+const DECISIONS: ReadonlyArray<Segment<Decision>> = [
+  { value: "allow", label: "Allow", title: "Runs without asking" },
+  { value: "ask", label: "Ask", title: "Asks you each time" },
+  { value: "deny", label: "Never", title: "Never runs: Mitt isn't offered it" },
+];
+/** What the choice reads as, for screen readers and titles. */
+export const DECISION_TEXT: Readonly<Record<Decision, string>> = { allow: "Runs without asking", ask: "Asks you each time", deny: "Never runs" };
+
+export function DecisionChoice({ value, onChange, label }: { value: Decision | undefined; onChange: (decision: Decision) => void; label: string }) {
+  return <Segmented segments={DECISIONS} value={value ?? ("" as Decision)} onChange={onChange} label={label} className="decision" />;
+}
+
+const LIST = new Intl.ListFormat("en-GB");
+/** "a, b and c". */
+export const listed = (words: ReadonlyArray<string>): string => LIST.format(words);
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** "3 skills and 1 hook": what a plugin or a kit brings; empty when it brings nothing. */
+export const brings = ({ skills, commands, agents, hooks, servers }: PluginView["has"]): string =>
+  listed(
+    ([[skills, "skill"], [commands, "command"], [agents, "agent"], [hooks, "hook"], [servers, "MCP server"]] as const)
+      .filter(([count]) => count > 0)
+      .map(([count, word]) => plural(count, word)),
+  );
+
+/** The daemon doesn't know what the page asked it for. */
+export function Behind({ error }: { error: string }) {
+  return (
+    <Nothing mood="sleep" title="The daemon needs a restart">
+      It is older than this page. Run <code>mitt daemon stop</code>, then <code>mitt daemon start</code>. <span className="set-hint">({error})</span>
+    </Nothing>
+  );
+}
+
+export const messageOf = (problem: unknown): string => (problem instanceof Error ? problem.message : String(problem));
+
+/** Runs a change, one at a time, keeping what went wrong to show beside it. */
+export function useSaving() {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  /** Answers whether it worked. */
+  const run = useCallback(async (change: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await change();
+      return true;
+    } catch (cause) {
+      setProblem(messageOf(cause));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  return { busy, problem, setProblem, run };
+}
+
+export function Problem({ children }: { children: ReactNode }) {
+  return children ? (
+    <p className="problem" role="alert">
+      {children}
+    </p>
+  ) : null;
+}
+
+/** Where a key goes, said by the glove, which covers its eyes while one is typed in the same form. */
+export function KeyNote({ children }: { children: ReactNode }) {
+  const note = useRef<HTMLDivElement>(null);
+  const [mood, setMood] = useState<Mood>("idle");
+  useEffect(() => {
+    const form = note.current?.closest("form");
+    if (!form) return;
+    const look = ({ target, type }: Event) => {
+      const secret = type !== "focusout" && target instanceof HTMLInputElement && target.type === "password";
+      setMood(!secret ? "idle" : target.value ? "shy" : "watch");
+    };
+    const moments = ["focusin", "input", "focusout"] as const;
+    for (const moment of moments) form.addEventListener(moment, look);
+    return () => {
+      for (const moment of moments) form.removeEventListener(moment, look);
+    };
+  }, []);
+  return (
+    <div className="key-note" ref={note}>
+      <Mitt mood={mood} scale={1} />
+      <p className="form-note">{children}</p>
+    </div>
+  );
+}
+
+/** Nothing here yet: the glove, what this place is for, and the way to begin. */
+export function Nothing({ mood = "glance", title, children, action }: { mood?: Mood; title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <Mitt mood={mood} scale={3} />
+      <strong>{title}</strong>
+      <span>{children}</span>
+      {action}
+    </div>
+  );
+}

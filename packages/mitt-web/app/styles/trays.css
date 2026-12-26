@@ -1,0 +1,449 @@
+/* What the trays hold: projects, folders, models, what was spent, keys. */
+
+.tray-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 12px;
+}
+
+.tray-label {
+  font-weight: 500;
+}
+
+.tray-note {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.tray-foot {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+/* What finishes the step stays in sight however long the step is. */
+.tray-actions {
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 12px 6px;
+  background: linear-gradient(transparent, var(--bg-raised) 10px);
+}
+
+.tray-pad .tray-actions {
+  padding: 6px 0 6px;
+}
+
+.tray .segmented {
+  max-width: 100%;
+}
+
+.tray-row .segment {
+  padding: 0 10px;
+}
+
+.tray > .tray-smooth > * > .tray-body > .problem {
+  margin: 4px 12px 8px;
+}
+
+/* ── Folders ──────────────────────────────────────────────────────────────── */
+
+.choice-more {
+  color: var(--text-2);
+}
+
+.choice-more .icon {
+  color: var(--text-3);
+}
+
+.folder-at {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px 6px;
+}
+
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: var(--bg-sunk);
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.folder-path:focus {
+  color: var(--text);
+}
+
+.folder-list {
+  max-height: 320px;
+  overflow-y: auto;
+  animation: from-right 0.32s var(--glide);
+}
+
+.folder {
+  position: relative;
+}
+
+.folder .choice {
+  min-height: 38px;
+  padding-right: 64px;
+}
+
+.folder > .button {
+  position: absolute;
+  right: 6px;
+  top: 5px;
+  opacity: 0;
+}
+
+.folder:hover > .button,
+.folder > .button:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .folder > .button {
+    opacity: 1;
+  }
+}
+
+/* ── Models ───────────────────────────────────────────────────────────────── */
+
+.model-find {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+
+.model-find .tray-search {
+  flex: 1;
+}
+
+.model-find .icon-button {
+  margin-bottom: 8px;
+}
+
+.icon-button[data-busy] .icon {
+  animation: spin 0.9s linear infinite paused;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.model-list {
+  max-height: min(420px, 52dvh);
+  overflow-y: auto;
+}
+
+.model .choice-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.model-tag {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 18px;
+  color: var(--text-2);
+}
+
+.model-facts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.model-window {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.model-gauge {
+  width: 34px;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--line-2);
+}
+
+.model-gauge > span {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--blue);
+}
+
+.model-now {
+  background: var(--bg-hover);
+}
+
+.model-change {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ── What it used ─────────────────────────────────────────────────────────── */
+
+.spend-context {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 12px 14px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.spend-context strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.spend-lines {
+  margin: 0 12px;
+  border-top: 1px solid var(--line);
+}
+
+.spend-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  padding: 10px 0;
+}
+
+.spend-line + .spend-line {
+  border-top: 1px solid var(--line);
+}
+
+.spend-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.spend-cost {
+  font-variant-numeric: tabular-nums;
+}
+
+.spend-about {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.spend-total {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 12px 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.spend-total strong {
+  font-weight: 600;
+}
+
+/* ── Keys ─────────────────────────────────────────────────────────────────── */
+
+.keys dl {
+  margin: 0;
+  padding: 0 12px;
+}
+
+.keys dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.keys dt {
+  font-size: 13.5px;
+}
+
+.keys dd {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+}
+
+.keys kbd {
+  min-width: 22px;
+  text-align: center;
+  color: var(--text-2);
+}
+
+/* ── Forms in a tray ──────────────────────────────────────────────────────── */
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 13px;
+}
+
+.form .segmented.wide,
+.segmented.wide {
+  display: flex;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+}
+
+.field > span {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.field input,
+.field textarea,
+.add-line input,
+.set select {
+  width: 100%;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 11px;
+  outline: none;
+  background: var(--bg-hover);
+  color: var(--text);
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.field input:focus,
+.field textarea:focus,
+.add-line input:focus,
+.set select:focus-visible {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.field input::placeholder,
+.field textarea::placeholder,
+.add-line input::placeholder {
+  color: var(--text-3);
+}
+
+.field textarea,
+.written {
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.field .mono,
+.add-line .mono {
+  font-size: 13px;
+}
+
+/* It fills the room its tray has, so what saves it stays in sight. */
+.written {
+  width: 100%;
+  height: clamp(150px, var(--room, 80dvh) - 196px, 520px);
+  max-height: calc(var(--room, 80dvh) - 196px);
+  min-height: 110px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 13px;
+  outline: none;
+  background: var(--bg-hover);
+  font-size: 12.5px;
+}
+
+.written:focus:not(:read-only) {
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+.form-note {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.form-warning {
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--sun-wash);
+  color: var(--sun-text);
+}
+
+/* Where a key goes. The glove beside it is cropped to itself. */
+.key-note {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.key-note > .mitt {
+  margin: -14px -12px -2px -8px;
+}
+
+.form-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13.5px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  animation: rise 0.36s var(--spring);
+}
+
+.add-pair {
+  justify-self: start;
+  font-size: 13px;
+}
+
+.examples {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.examples li {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.examples code {
+  font-size: 12px;
+  color: var(--text-2);
+}

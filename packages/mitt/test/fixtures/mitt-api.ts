@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import type { TestContext } from "node:test";
+import type { AppCall, ProjectInstance, DaemonPlugin, Settings } from "mitt-daemon";
+import { InvalidRequestError, NotFoundError, mergeSettings } from "mitt-daemon";
+import { mcpPlugin } from "mitt-daemon/plugins/mcp";
+import { mittMethods } from "../../src/daemon/methods/index.js";
+
+export interface ApiOptions {
+  /** The folder the daemon's MCP plugin keeps what servers said in. */
+  readonly home: string;
+  /** The projects it hosts, by the id a client names them by. */
+  readonly projects?: Readonly<Record<string, string>>;
+  /** What no answer, nor any error, may ever hold. */
+  readonly secrets?: ReadonlyArray<string>;
+}
+
+/** What the daemon keeps of a project between calls. */
+interface Kept {
+  readonly root: string;
+  settings: Settings;
+  trusted: string[];
+}
+
+/**
+ * Mitt's methods as a client of the daemon calls them, over a daemon of
+ * the test's own: projects held here, and the real MCP plugin. Every answer
+ * and every error is searched for the secrets, whole.
+ */
+export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions) {
+  const kept = new Map(Object.entries(projects).map(([id, root]): [string, Kept] => [id, { root, settings: {}, trusted: [] }]));
+  const mcp: DaemonPlugin = mcpPlugin();
+  await mcp.start!({ home, log: () => undefined, isTrusted: async () => false, emit: () => undefined });
+  const signal = new AbortController().signal;
+  /** The projects whose summary a method asked for again; `*` for all of them. */
+  const refreshed: string[] = [];
+
+  const project = (id: string): Kept => {
+    const found = kept.get(id);
+    if (!found) throw new NotFoundError(`No project ${id}.`);
+    return found;
+  };
+  const instance = async (id: string): Promise<ProjectInstance> => {
+    const { root, settings, trusted } = project(id);
+    return { id, root, name: id, agent: { id, context: { root, settings, trusted } } as unknown as ProjectInstance["agent"] };
+  };
+  const call: AppCall = {
+    signal,
+    instance,
+    thread: async () => { throw new NotFoundError("There are no threads here."); },
+    async configure(id, changes) {
+      const at = project(id);
+      at.settings = mergeSettings(at.settings, changes(at.settings));
+      return instance(id);
+    },
+    refreshSummary: async (id) => void refreshed.push(id ?? "*"),
+    plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
+  };
+
+  const keepsSecrets = (said: string, method: string) => {
+    for (const secret of secrets) assert.ok(!said.includes(secret), `${method} said a secret: ${said}`);
+  };
+  return {
+    refreshed,
+    /** What the daemon keeps of a project, for a test to look at or change. */
+    project,
+    instance,
+    async call<T = unknown>(method: string, params?: unknown): Promise<T> {
+      let answer: unknown;
+      try {
+        answer = await mittMethods[method]!(params, call);
+      } catch (error) {
+        keepsSecrets(String(error), method);
+        throw error;
+      }
+      const json = JSON.stringify(answer);
+      keepsSecrets(json, method);
+      // As it reaches a client: what JSON can't carry isn't there.
+      return JSON.parse(json) as T;
+    },
+    stop: () => mcp.stop!(),
+  };
+}
+export type MittApi = Awaited<ReturnType<typeof mittApi>>;
+
+export interface Scene {
+  /** The person's config.json. */
+  readonly config?: object;
+  /** Files in the person's Mitt folder, by their path in it. */
+  readonly mine?: Readonly<Record<string, string>>;
+  /** Files in the project, by their path in it. */
+  readonly project?: Readonly<Record<string, string>>;
+  readonly secrets?: ReadonlyArray<string>;
+}
+
+async function write(folder: string, files: Readonly<Record<string, string>>): Promise<void> {
+  await mkdir(folder, { recursive: true });
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), text);
+  }
+}
+
+/**
+ * A person's Mitt folder and a project (`shop`) beside another one
+ * (`other`, empty), made for one test, with the methods over them.
+ */
+export async function scene(t: TestContext, { config, mine = {}, project = {}, secrets = [] }: Scene = {}) {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "mitt-setup-")));
+  process.env.XDG_CONFIG_HOME = join(dir, "config");
+  process.env.MITT_HOME = join(dir, "home");
+  const folder = join(dir, "config", "mitt");
+  const roots = { shop: join(dir, "shop"), other: join(dir, "other") };
+  await write(folder, { ...mine, ...(config ? { "config.json": JSON.stringify(config) } : {}) });
+  await write(roots.shop, project);
+  await write(roots.other, {});
+  const open = () => mittApi({ home: join(dir, "mcp"), projects: roots, secrets });
+  const api = await open();
+  t.after(async () => {
+    await api.stop();
+    await rm(dir, { recursive: true, force: true });
+  });
+  return {
+    /** Everything is in here. */
+    dir,
+    /** The person's Mitt folder. */
+    mine: folder,
+    root: roots.shop,
+    api,
+    /** The daemon started again over what it kept on disk. */
+    open,
+    /** The person's config as it is on disk. */
+    config: async () => JSON.parse(await readFile(join(folder, "config.json"), "utf8")) as Record<string, unknown>,
+  };
+}
+
+/** A refusal for the client to put right (HTTP 400), saying this. */
+export const refusal = (message: RegExp) => (error: unknown): boolean => {
+  assert.ok(error instanceof InvalidRequestError, `not a refusal: ${String(error)}`);
+  assert.match(error.message, message);
+  return true;
+};
+
+/** Something that isn't there (HTTP 404). */
+export const missing = (error: unknown): boolean => error instanceof NotFoundError;

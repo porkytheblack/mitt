@@ -1,0 +1,23 @@
+{
+  "title": "3D modelling",
+  "description": "Makes and changes 3D models, looks at them as it works, and hands them over ready to view or print",
+  "icon": "cube",
+  "color": "purple",
+  "role": "ROLE.md",
+  "starters": ["Model a desk lamp with a jointed arm", "Make a phone stand I can 3D print", "Show me every model in this project"],
+  "tools": { "off": ["checks", "lsp"] },
+  "defaults": {
+    "permission": {
+      "bash": {
+        "node ${KIT_ROOT}/skills/mesh-tools/check.mjs *": "allow",
+        "node ${KIT_ROOT}/skills/mesh-tools/render.mjs *": "allow",
+        "node ${KIT_ROOT}/skills/mesh-tools/library.mjs *": "allow"
+      }
+    }
+  },
+  "needs": [
+    { "command": "node", "for": "building, checking and picturing models", "optional": false },
+    { "command": "blender", "for": "organic shapes, textures and .blend files", "optional": true, "install": "https://www.blender.org/download/", "at": ["/Applications/Blender.app/Contents/MacOS/Blender"] },
+    { "command": "openscad", "for": "mechanical parts cut out of each other", "optional": true, "install": "https://openscad.org/downloads.html", "at": ["/Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD"] }
+  ]
+}

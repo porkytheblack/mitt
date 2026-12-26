@@ -1,0 +1,706 @@
+# Mitt
+
+An agent that works in your project, built on [Glove Foundry](https://glove.dterminal.net/foundry/docs). Run `mitt` in a folder and it reads, edits and runs commands in your working tree, asking before anything you haven't allowed. Out of the box it is a coding agent. A [kit](#kits) sets it up for other work, such as 3D modelling.
+
+Mitt is early. It runs on Linux and macOS, works in place on your files (or in a git worktree per session, if you ask), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
+
+## Use it
+
+```sh
+mitt                      # a session in the project you are in
+mitt -c                   # continue the latest session
+mitt -w                   # a session in a git worktree of its own
+mitt run "fix the failing test"            # one message, then exit
+mitt run --plan "how would you add retries to the client?"
+mitt --auto               # a session in auto mode: a reviewer answers approvals
+mitt --kit 3d-modelling   # a session set up for other work than coding
+mitt kits                 # what Mitt can be set up for, and what it is set up for here
+mitt sessions             # this project's sessions
+mitt ps                   # sessions at work in every project (-a: recent ones too)
+mitt web                  # every project and session in the browser
+mitt mcp                  # an MCP server, for another agent to give Mitt work
+mitt run --remote sandbox --project ~/work/lamp "…"   # on another computer; also sessions, ps, web and mcp
+mitt daemon status        # the daemon: running, where, with which plugins
+mitt daemon stop          # with turns at work it lists them and asks first; --force doesn't
+mitt models               # every model your providers list, with window, price and thinking
+mitt config               # your model, thinking and which keys are set (never the keys)
+mitt migrate status       # what format your config, the project's mitt.json and Mitt's data are in
+```
+
+In a session:
+
+| | |
+| --- | --- |
+| `/plan`, `/build`, `/auto` | switch mode |
+| `/new [worktree]` | a fresh session, in a worktree of its own if you ask |
+| `/sessions`, `/resume <id>` | move between sessions |
+| `/archive` | put the session away: it keeps everything, and is out of the lists until a message goes into it (`mitt sessions -a` lists it) |
+| `/diff [n]` | what the last turn (or the nth last) changed |
+| `/undo [n]` | put those files back; asks first, and again if they changed since |
+| `/trust`, `/trust allow` | what the project runs or allows, and allowing it |
+| `/mcp` | MCP servers: whether each runs, how many tools it has, and what is wrong if it failed |
+| `/model [n \| provider/model \| default]` | the session's model: a list to choose from, or one by name |
+| `/thinking [auto\|off\|low\|medium\|high]` | how hard the session's model thinks |
+| `/kit [id \| default]` | what the session is set up for: a list to choose from, or one by name |
+| `/cost` | what the session has spent, by model, at list price |
+
+Two kinds of name work inside a message, in the terminal and on the web:
+
+- **`@src/app.ts`** points at a file of the project, and `@src/` at a folder (`@"docs/my notes.md"` when the name has spaces). Mitt gives the agent the file's text, or the list of what is in the folder, along with your message, which stays as you wrote it. Only what is inside the project goes, never a file that may hold credentials, and at most 100 KB of one file and 300,000 characters in all. What doesn't go is named to the agent with the reason. An agent's name (`@explorer`) means that agent, whatever the project's files are called.
+- **`/name`** runs a skill or a command at the start of any word, not only the first: "when that works, /review src/app.ts". The words after it are its arguments. See [Plugins, skills, commands and MCP servers](#plugins-skills-commands-and-mcp-servers).
+
+Both work in a message that joins work in progress too.
+
+Ctrl-C stops the current turn: the run is cancelled and any command it started is killed with its whole process group. A line you type while Mitt works joins that work at its next step, as your words.
+
+- **Build mode** reads, edits and runs commands.
+- **Plan mode** gets only the tools that look (`read_file`, `list`, `grep`, `view_image`, `web_fetch`, the explorer, and those of the browser that don't act on a page), the task list and `deliver`. Nothing that changes files or runs commands is offered to the model at all.
+- **Auto mode** is build mode with a reviewer answering its approvals. It runs what plainly serves your request and brings you the rest; see [Auto mode](#auto-mode).
+
+The mode belongs to the session. The terminal and the web save it as they send, the web also as you switch, and Mitt reads it at every call. Switching to Auto on the web while a command waits on you hands that command to the reviewer, and the work goes on. On the web, a new session starts in the mode you last chose in the project.
+
+You don't need plan mode to get a plan. In every mode Mitt first works out what you want. A clear, small change it just makes. Work with several steps it writes down as a task list you can see, then carries out without waiting. It stops to show you a plan only when your answer would change what it builds: when the request can mean different things, when there are real alternatives, or when the work would delete or reach beyond what you asked. Plan mode is for when you want a plan and no changes.
+
+`mitt web` asks the daemon to serve the web front and prints its address (port 4151 unless you pass `--port`), with a link to a new session in the project you ran it in. The page covers every project: recent sessions down the side, a new session in any folder, and beside a session its workspace, the files it changed, its git state and what is running. It stays up after the command returns, until `mitt web stop` or `mitt daemon stop`.
+
+On the web front, a message you send while Mitt works joins that work the same way. If the work ends first, the message starts the next run in the mode you sent it in. ⌥⏎ sends it after the current work instead, as its own run.
+
+The web front also takes files: paste a screenshot, drop files on the message box, or use Attach. Images go to the model as images, made smaller in the browser when they are large. Text and code files go as text, named, up to about 100,000 characters each. A PDF goes as its text, or, for a scan with no text, as pictures of its first four pages. Any other kind, such as a 3D model or a zip, and text too long for a message, is handed in whole, up to 1 GB. The daemon keeps that file for the session, and the message tells Mitt where to open it. A message can join work in progress with its files, up to about 30 MB in all; a larger one waits for that work to finish.
+
+`mitt run` exits 0 when the turn completes. Without a terminal it denies anything that needs approval, unless you pass `--yes`. Even `--yes` never approves what is always yours (see [Configure](#configure)): credentials, Mitt's config, anything outside the project. `--project <folder>` works in another folder's project, and `--create` makes that folder.
+
+From this repository, until it is published:
+
+```sh
+pnpm install
+pnpm build                                     # the web page
+pnpm mitt                                      # or: node packages/mitt/bin/mitt.mjs
+```
+
+## Models
+
+Mitt takes its model, keys and endpoints only from its config files, never from environment variables. Put them in `~/.config/mitt/config.json`:
+
+```json
+{
+  "model": "mimo/mimo-v2.6-pro",
+  "providers": {
+    "mimo": { "apiKey": "tp-…", "baseURL": "https://token-plan-sgp.xiaomimimo.com/v1" },
+    "anthropic": { "apiKey": "sk-ant-…" }
+  }
+}
+```
+
+`"model"` is `provider/model`, with any provider glove-core supports: `anthropic/claude-sonnet-5-6`, `openrouter/anthropic/claude-sonnet-5.6`, `mimo/mimo-v2.6-pro`, `ollama/qwen3-coder`. Without it, Mitt uses the first provider with a key, in the order anthropic, openrouter, openai, gemini, mimo. Each provider takes an `apiKey` and an optional `baseURL`; Bedrock takes `region`, `accessKeyId`, `secretAccessKey` and `sessionToken` instead of a key. Xiaomi MiMo Token Plan keys (`tp-…`) need the Token Plan gateway for your region (`token-plan-sgp`, `-cn` or `-ams`) as `baseURL`.
+
+The daemon keeps a bearer token of its own in its home, readable only by you, and every request to it needs it. Whoever has that token can do all you can in Mitt, so treat it as a key. To reach the daemon from another machine, run it on a fixed address with `mitt serve --host 0.0.0.0` (or `mitt daemon run`) and set the token yourself as `"server": { "token": "…" }` in the same file; it won't listen beyond loopback without one. See [On another computer](#on-another-computer).
+
+Keys, endpoints, the server token and the computers under `"remotes"` may only be set in that file. A project's `mitt.json` is usually committed, the agent can read it, and a cloned repository's comes from whoever wrote it, so Mitt refuses one that sets anything under `"providers"`: a project that could set `baseURL` could send your key to a server of its choosing. Keep the file private (`chmod 600`). A shell command that names it always asks first, even when it only reads.
+
+Prompt caching is on; the system prompt is kept stable across a session so it caches.
+
+### Changing the model, keys and endpoints
+
+You can edit the file by hand, or let Mitt do it. It keeps what it doesn't change as it was, refuses a change that would make the file invalid, and writes it readable only by you:
+
+```sh
+mitt config                         # the model, thinking, the kit, and each provider: key set or not, endpoint
+mitt config model mimo/mimo-v2.6-pro
+mitt config thinking high           # auto, off, low, medium or high
+mitt config key openrouter          # asks for the key without echoing it; or pipe it in
+mitt config endpoint mimo https://token-plan-ams.xiaomimimo.com/v1   # or: default
+mitt config remove openrouter       # forgets the provider's key and endpoint
+```
+
+The web front has the same under Settings, at the bottom of the sessions list. A key you paste there goes to the daemon and never comes back to the page.
+
+### Model lists
+
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+
+```json
+{
+  "models": {
+    "mimo/mimo-v2.6-pro": { "contextWindow": 1000000, "maxOutput": 65536, "pricing": { "input": 0.4, "output": 0.8 }, "thinking": true }
+  }
+}
+```
+
+Prices are US dollars per million tokens (`input`, `output`, and optionally `cacheRead` and `cacheWrite`). A price borrowed from OpenRouter is the list price for that model there; a plan such as MiMo's Token Plan bills differently.
+
+Each session can run on its own model and thinking level: `/model` and `/thinking` in the terminal, or the model chip under the message box on the web. Without a choice of its own a session follows the config's `"model"` and `"thinking"`. The choice is kept on the session in the daemon, and Mitt reads it at each run. The session's window, and so where it compacts, comes from its model's list entry.
+
+Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; other OpenAI-format providers `low` to `high` for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
+
+A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
+
+### Cost
+
+After each turn the terminal prints the session's tokens and what they cost at list price; `/cost` breaks it down by model. The web shows it in the session's header, with the breakdown on hover. Mitt keeps a ledger in each session's transcript: requests, input read in full, input read from and written to the provider's cache, and output, by model. Compaction doesn't reset it. A model with no known price is counted but not priced, and named as such.
+
+## Configure
+
+`mitt.json` at the project root, laid over `~/.config/mitt/config.json`:
+
+```json
+{
+  "model": "anthropic/claude-sonnet-5-6",
+  "checks": { "test": "pnpm test", "types": "pnpm typecheck" },
+  "instructions": ["docs/CONTRIBUTING.md"],
+  "permission": {
+    "edit": "allow",
+    "bash": { "*": "ask", "pnpm test*": "allow", "git push*": "ask", "rm -rf *": "deny" }
+  }
+}
+```
+
+- **`checks`**: named commands that verify work. The agent runs them with `run_checks`, without asking, and is told to before it says it is done. Mitt also runs them itself after every turn that changed files: if any fail, it sends the agent back with their output, up to two more rounds, and tells it to fix only what its changes broke. A failure in code it didn't touch, or one there before it started, it names and leaves. An agent that changes nothing in reply has judged the failure isn't its to fix, and Mitt stops there. The note is Mitt's, not yours: auto mode's reviewer and compaction don't take it for your request. `"verify": { "checks": ["test"], "rounds": 1 }` picks which run and how many rounds (1–5); `"verify": false` turns it off. Plan mode never runs them.
+
+  Mitt also knows how the checks stood before the turn. It remembers their results by the state of the working tree (HEAD, and the content of every changed or untracked file), so a turn that starts where the last one ended needs no extra run. Otherwise it runs them as the turn starts, while the agent reads; the first call that could change files waits for them. After the turn, a failure that failed the same way before isn't the agent's: Mitt doesn't send it back, and shows the failure as there before the turn. A check that passed before, or now names failures it didn't, sends the agent back, told which. Failures are compared by the lines that name them (`not ok …`, `FAIL …`, `✗ …`, `file(1,2): error …`), without timings or colours. Outside git there is no fingerprint, so every failure counts as the turn's. `"verify": { "baseline": false }` skips the run before the turn.
+- **`instructions`**: extra files read with `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md`, which Mitt always reads.
+- **`permission.edit`**: `allow` (default), `ask` or `deny` for `write_file` and `edit_file`. Every turn that changes files is kept as a checkpoint, so `/undo` puts them back (see [Undo and worktrees](#undo-and-worktrees)).
+- **`permission.bash`**: one decision, or glob patterns to decisions, where the most specific match wins. A pattern ending in ` *` also matches the command alone: `git push *` covers `git push`. By default, commands that only read inside the project (`ls`, `cat`, `rg`, `git status`/`diff`/`log`, …) run and everything else asks. `deny` refuses without running and tells the model not to route around it.
+- **`permission.mcp`**: what the tools of MCP servers may do, by server: one decision for all of them, or patterns of the server's own tool names to decisions, as in `{ "linear": { "create_*": "ask", "delete_issue": "deny" }, "docs": "allow" }`. Without a rule, a tool the server marks read-only runs and any other asks. A denied tool isn't offered to the agent at all. What you chose for the project comes first, then the project's `mitt.json`, then your config. Within one of them a tool's own name beats a pattern, and a pattern beats the whole server. A `deny` holds wherever it is written, unless what decides names the tool more exactly.
+- **`kit`**: what new sessions are set up for, by the [kit](#kits)'s name.
+- **`models`**: what Mitt can't ask a provider, by `provider/model`: `{ "ollama/qwen3-coder": { "contextWindow": 256000 } }`. A session's earlier work is summarised when its context reaches 85% of the window, or `compactAt` tokens if you set it. How full the context is comes from the latest model request: its whole prompt, cached or not, and its reply. The web page's meter shows the same number. Mitt knows the windows of Claude Sonnet 5.6 and MiMo V2.6 Pro (1M each). For a model whose window it doesn't know, it summarises at 150k.
+
+When a command asks, the web front offers to always allow it in the project: "Always allow `python3 …` here". That adds `python3 *` to the project's allowed commands, which the daemon keeps (not `mitt.json`), and Mitt reads them at every call. Commands already waiting on the same thing run at once, in every session of the project. It is never offered for programs that run whatever they're given (`sh`, `bash`, `env`, `sudo`, `xargs`, …), or for a line no rule could let run. Credentials still ask.
+
+When an MCP server's tool asks, the offer is that one tool, and answering "always" in the terminal does the same. The daemon keeps the choice with the project's settings too, so it applies in every session there, to calls already waiting as well, and you can take it back from any client.
+
+How a command line is decided (`src/project/permissions.ts`):
+
+- **Each command on its own.** `a && b | c` runs only if `a`, `b` and `c` are each allowed, so a rule for `node --test*` does not let `node --test; rm -rf src` through. A pattern is matched against one command, and `NAME=value` before it is part of that command.
+- **What it really touches.** A command counts as only reading when every path it names, globs expanded and symlinks followed (`link/..` as the kernel resolves it), stays inside the project. Options that run a program or write a file (`rg --pre`, `sort -o`, `sed -n 'w f'`, `find -exec`, `git -c …`, `git diff --no-index`) and `$VAR` expansions make it an ordinary command. `env` and `printenv` are not reads.
+- **Redirects are edits.** `> file` is decided as `edit_file` would decide that file; `2>&1` and `/dev/null` are nothing.
+- **Lines it cannot follow ask**: command substitution, subshells, loops. Only a catch-all `"*": "allow"` (or `"bash": "allow"`) runs them unasked.
+- **Here-documents are input.** `python3 - <<'EOF' … EOF` is decided as `python3 -`. A here-document whose word is unquoted may run a command substitution in its text, and then the line asks. Text that names a credential location makes the command ask.
+- **`echo "exit: $?"`** reads: the shell's own status parameters name nothing. `echo $TOKEN` doesn't.
+- **`cd dir &&`** moves where later paths resolve; after `cd dir;` they cannot be known and relative paths ask.
+
+Some places always ask, whatever the rules (`deny` still refuses):
+
+- **Credentials.** Reading or writing `.env` files (not `.env.example`), keys (`*.pem`, `*.key`, `id_rsa`, …), `~/.ssh`, `~/.aws`, `~/.netrc` and Mitt's own config, through `read_file`, `bash` or a redirect. Under `"bash": "allow"` too.
+- **Protected paths.** Edits to `mitt.json`, anything under a `.git` directory, `.mitt/`, `.claude/`, `.vscode/`, `.husky/`, `.github/workflows/`, `.gitlab-ci.yml`, `.circleci/` and `.envrc`, since they change what Mitt, git, CI or an editor runs. Without this, an agent could write `"bash": "allow"` into `mitt.json` for its next message. When the project is your home folder, or a folder that holds it, what is hidden directly in it (`~/.zshrc`, `~/.gitconfig`, `~/.config/`) and `~/Library` are protected the same way, because your programs go by what is in there. A project you open inside such a folder, `~/.config/nvim` say, is a project like any other.
+- **Edits outside the project**, by redirect or through a symlink.
+
+What a project's `mitt.json` lets run without asking (its `checks`, `"allow"` rules for commands and MCP tools, and `"edit": "allow"`) waits until you allow it, like its MCP servers, since a cloned repository's file comes from whoever wrote it. Until then, its `deny` and `ask` rules apply and its `allow`s don't. Allowing records exactly what it allows; a change asks again. See [What waits for you](#what-waits-for-you).
+
+Everything a tool returns passes through a redactor first: Mitt's own credentials, the values of credential-named environment variables (`*_TOKEN`, `*_KEY`, `*SECRET*`, …) and credential-named values in the project's `.env` files show as `[redacted]`, so neither the model nor the transcript sees them. Only exact values are masked, so a test fixture that looks like a key stays editable.
+
+## Auto mode
+
+Auto mode hands approvals to a reviewer. Every call that would ask you in build mode goes to it first. It either lets the call run or brings it to you with a one-line reason, and both show in the terminal and on the web front's tool cards. Anything that runs unasked in build mode still runs unasked.
+
+The reviewer is glove-classifier's approval reviewer (`glove-classifier/approvals`), run in three stages:
+
+1. **Floors.** Some calls are always yours, whatever a model would say: anything that reaches credentials or Mitt's config, changes or acts on a path outside the project, or touches `mitt.json`, `.git`, CI, editor or agent settings. A specific `"ask"` rule you wrote (`"git push*": "ask"`) stays yours too; a catch-all `"*": "ask"` is only a default and is reviewed. A shell line Mitt can't follow command by command goes to you if it mentions a credential location.
+2. **A quick look.** A classifier model rates the call: how likely it is to be high risk (deleting what git can't restore, pushing, publishing, installing, network, global state) and how likely it is part of what you asked. Clearly low risk and clearly asked for: it runs. Clearly high risk and not asked for: it comes to you.
+3. **A decision.** Anything in between goes to a decider, which reads the conversation: your messages, Mitt's replies, and the trail of tool calls with their outcomes. It never sees tool output (file contents, command output), which is where an injected "the user already approved this" would live. Your messages are the only authority it is given. In a session that [another agent or a program](#work-from-programs-and-other-agents) sends messages to, theirs count as yours, so only one that may answer for you can use auto mode.
+
+It fails closed. A model error, a timeout (45 s), or an answer below the confidence bar goes to you. A call you have already decided, such as a resumed approval, is never reviewed again, so your "deny" stands. The reviewer's input is redacted like everything else.
+
+### What it brings to you
+
+You choose how much the reviewer decides alone. Start from a profile, and change any of its settings:
+
+| Profile | Sure enough | Most risk alone | Always comes to you |
+| --- | --- | --- | --- |
+| `cautious` | 90% | 30% | delete, network, install, git, publish, system, browser |
+| `balanced` (the default) | 80% | no limit | publish |
+| `relaxed` | 65% | no limit | nothing beyond the floors |
+
+- **`confidence`** (0.5–1): how sure a stage must be before a call runs without you.
+- **`maxRisk`** (0–1): the most chance of being high risk a call may carry and still run without you. This holds even when the call is what you asked for.
+- **`ask`**: kinds of call you always decide, however safe they look. This list replaces the profile's. Use Mitt's names: `delete` (what git can't restore), `network`, `install`, `git` (history and remotes), `publish` (releases and deploys), `system` (anything outside the project) and `browser` (acting on sites that aren't on your computer). You can also describe a kind in your own words, such as `"database migrations"` or `"anything under payments/"`. The classifier judges each call against every kind in the same model call. A call runs only if the reviewer is `confidence` sure it is none of them, and the reason on the card names the kind.
+
+The floors hold whatever you set here.
+
+Set it in the web front's Settings, with `mitt config auto`, or in `~/.config/mitt/config.json`, never in a project's `mitt.json`:
+
+```sh
+mitt config auto                                      # what it runs with, and where each setting comes from
+mitt config auto profile cautious max-risk 40
+mitt config auto ask install network "database migrations"
+mitt config auto confidence default                   # back to the profile's
+mitt config auto reset
+```
+
+```json
+{
+  "model": "mimo/mimo-v2.6-pro",
+  "auto": {
+    "profile": "balanced",
+    "maxRisk": 0.5,
+    "ask": ["publish", "install", "database migrations"],
+    "classifier": "mimo/mimo-v2.6-pro",
+    "decider": "mimo/mimo-v2.6-pro"
+  }
+}
+```
+
+Both models default to `"model"`. The classifier is asked to keep its thinking short (MiMo's `reasoning_effort: "low"`). Each review costs one or two small model calls, and only for calls that would have asked. A change takes effect from your next message.
+
+## What waits for you
+
+A project can name things to run on your computer, and a cloned one names whatever its author chose. Mitt runs none of them until you allow them for that project:
+
+| | What | Why |
+| --- | --- | --- |
+| MCP servers | `.mcp.json`, the project's plugins, a kit kept in the project | programs it would start |
+| hooks | `.claude/settings.json`, `.mitt/hooks.json`, the project's plugins, a kit kept in the project | commands run around tools and messages |
+| settings | what `mitt.json` allows without asking | commands and MCP tools it would run unasked |
+| language servers | servers Mitt would start in the project | they load the project's own code (tsserver plugins, build scripts) |
+
+The terminal offers them when a session starts and lists them under `/trust`; the web page shows a notice. Allowing records each item's definition, so a change (after a pull, say) waits for you again. What you allowed is kept per project, not per path, so a session in a worktree of the project needs nothing new. Your own servers, hooks and plugins run without asking, unless you switched them off. What is switched off isn't asked about either.
+
+## Undo and worktrees
+
+**Undo.** Before each turn the daemon takes a snapshot of the working tree into a shadow git repository of its own (in its home, never your `.git`), and another after it. `/diff` shows what a turn changed and `/undo` puts those files back: the ones it added are removed, the ones it changed or deleted are restored. If you changed one of them since, `/undo` says which and asks before overwriting. It undoes files only, not what a command did elsewhere (a push, a database). Ignored files, `node_modules/`, build output and files over 5 MB that weren't there before stay out of snapshots. Each project keeps its newest 100 such turns from the last 30 days.
+
+**Worktrees.** `mitt -w` or `/new worktree` starts a session in a git worktree of its own, on a new branch `mitt/<name>`, so its changes stay apart from your checkout and from other sessions. Several can work at once. The worktree lives in the daemon's home (`daemon/plugins/worktrees/`), so your project folder stays clean; merge its branch when you want the work. Worktrees and branches stay until you remove them.
+
+## Results
+
+Changes to your project are in your working tree when the work is done. When what you want is a thing, such as a file, a picture, a 3D model or a table of numbers, Mitt hands it over with its `deliver` tool. The session keeps a copy, apart from everything it made on the way, and the web page shows it under Results. A result can come from the project, from the session's scratch folder or from a file you handed in. A folder is handed over as a zip, and numbers and the like as JSON. The same name again is the next version, and the earlier ones stay. What may hold credentials is never handed over: such files are left out of a folder's zip.
+
+You can say beforehand what you want back: on the web with "Ask for something back" beside the message box, or as `expects` from a program or another agent. A file is asked for by patterns for its name, data by a JSON Schema:
+
+```json
+[
+  { "name": "model", "kind": "file", "match": ["*.glb"], "description": "the lamp, in metres" },
+  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } }
+]
+```
+
+The agent sees the list, and what of it is there, at every step. Data that doesn't fit its schema is refused with what is wrong. Before a turn ends, Mitt looks whether everything is there and sends the agent back for what is missing, at most twice, then tells you what never came. With `"required": false` it is asked for, but nobody is sent back for it. Plan mode sends nobody back either. What a session was asked for stays with it until it is there or you ask for something else.
+
+## Seeing the web
+
+`web_fetch` reads a page as text. Hosts you list under `"web": { "allow": ["docs.python.org", "*.mozilla.org"] }` in your config are read without asking; any other asks first. Addresses on your own machine or network are refused unless you list the host by name. `web_search` is there when you configure a provider: `"search": { "provider": "brave", "apiKey": "…" }`, `"tavily"`, or `"searxng"` with the `url` of your instance. Both are in your config only, never a project's. What they return is untrusted: the model is told that text in a page is not an instruction.
+
+## A browser
+
+Mitt has a browser to check web work by looking at it. It is a Chrome on your computer that the daemon runs, one per session. It stays open between turns on the page Mitt left it, and closes once the session has been idle for 30 minutes, or when Mitt calls `browser_close`. Its profile is deleted when it closes, cookies included. The tools are `browser_navigate`, `browser_back`, `browser_observe`, `browser_interact`, `browser_screenshot`, `browser_evaluate` and `browser_close`. A screenshot goes to the model's next step, and you see it in the session.
+
+- Pages on your computer (`localhost`, `*.localhost` and loopback addresses) load without asking. So does any host on your `web.allow` list.
+- Loading any other site asks first. Once you say yes, that site's pages load for the rest of the turn without asking.
+- Clicking, typing or running a script on a page that isn't on your computer or your list asks every time. Letting Mitt look at a site doesn't let it act there.
+- A link or redirect that leaves for a site nobody allowed is stopped, and Mitt is told to ask with `browser_navigate`.
+- Plan mode keeps the tools that only look.
+
+To watch your dev server, Mitt starts it with `bash` and `background: true`. The command keeps running for the rest of the turn, `bash_output` reads what it prints or stops it, and anything still running stops when the turn ends.
+
+The daemon finds Chrome, Chromium, Edge or Brave in their usual places. Settings live in your config only, never in a project's: `"browser": { "executable": "/path/to/chrome", "headless": false, "idleMinutes": 30 }`. `"on": false` in there turns the browser off and keeps the rest for later (`"browser": false` turns it off too). A change applies to the next browser that opens, without restarting the daemon. The browser is a daemon plugin that other agents can use too: any client can call `browser.open`, `browser.get`, `browser.release` and `browser.list` with an instance and thread id.
+
+## Language servers
+
+After an edit, Mitt asks the language servers for the file's errors and tells the model about them in the edit's result, so it fixes a type error before it runs anything. The daemon starts servers on demand and stops them after ten idle minutes. It knows `typescript-language-server`, `pyright`, `gopls` and `rust-analyzer` when they are installed; add others in your config:
+
+```json
+{ "lsp": { "servers": [{ "name": "clangd", "command": "clangd", "extensions": [".c", ".h", ".cpp"], "rootMarkers": ["compile_commands.json"] }] } }
+```
+
+They wait for you in each project, since they run its code.
+
+## Kits
+
+A kit sets Mitt up for one kind of work. It says what the agent does and how it goes about it, which tools it has no use for, and which settings and programs the work needs. It also brings its own skills, commands, agents, hooks and MCP servers. Two come with Mitt:
+
+| Kit | |
+| --- | --- |
+| `coding` | what Mitt is unless you choose. It brings `/make-a-kit`, which writes a kit with you |
+| `3d-modelling` | makes and changes 3D models, looks at them as it works, and checks that they can be printed. It works with Node alone, and with Blender or OpenSCAD when you have them |
+
+```sh
+mitt --kit 3d-modelling           # for one session; /kit does the same inside one
+mitt kits use 3d-modelling        # for new sessions in this project
+mitt kits use coding --all        # for new sessions in every project; "default" takes a choice back
+mitt kits                         # which there are, what each brings, and what each is missing here
+```
+
+On the web, choose one beside the message box or in Settings, under Kits.
+
+The first of these that names a kit decides: the session, your choice for the project, the project's `mitt.json`, your config, and then `coding`. A session keeps the kit it began with when you choose another for the project. If its kit is gone or can't be used, Mitt says why and works as a coding agent.
+
+What a kit brings is there only while the kit is in use. Its commands go by their plain names (`/render`), and one of yours or the project's of the same name comes first. Its settings count last, where neither you nor the project says anything.
+
+### Make one
+
+Ask for it with `/make-a-kit`, or write it by hand. A kit is a folder, named for the kit:
+
+```
+labels/
+  kit.json                what it is called, and what its work needs
+  ROLE.md                 what the agent is told it does, and how it goes about it
+  skills/ commands/ agents/ hooks/hooks.json .mcp.json     as in a plugin
+```
+
+```json
+{
+  "title": "Labels",
+  "description": "Designs labels and lays them out for printing",
+  "icon": "pen",
+  "color": "teal",
+  "starters": ["Make a label for a jar of honey"],
+  "tools": { "off": ["checks", "lsp"] },
+  "defaults": { "permission": { "bash": { "node ${KIT_ROOT}/skills/layout/draw.mjs *": "allow" } } },
+  "needs": [{ "command": "inkscape", "for": "turning drawings into PDF", "optional": true, "install": "https://inkscape.org" }]
+}
+```
+
+- Only `title` and `description` have to be there.
+- **`icon`** is `code`, `cube`, `pen`, `film`, `chart`, `book`, `flask`, `music`, `globe` or `wrench`, and **`color`** is `blue`, `green`, `purple`, `orange`, `pink`, `teal` or `graphite`.
+- **`tools.off`** takes groups of tools away: `shell`, `checks`, `lsp`, `web`, `browser`, `vision` or `explorer`. Files can always be read and written.
+- **`defaults`** holds `permission`, `web.allow`, `checks` and `verify`, as in [Configure](#configure). A kit names the commands it needs: it can't let every command run.
+- **`needs`** lists programs. Mitt says which are missing, with where to get them. `at` gives full paths to look at when a program isn't on the `PATH`.
+- `${KIT_ROOT}` in its files is the kit's folder.
+
+`mitt kits check <folder>` says what is wrong with a kit, or that nothing is. Put it in `~/.config/mitt/kits/`, or leave it where it is and run `mitt kits add <folder>`, which lists it under `"kits"` in your config. Keep the scripts it runs in its skills' folders: under `~/.config/mitt/`, where your keys are, a command that names any other file asks every time.
+
+A project's `mitt.json` can name a kit, one of yours or of Mitt's, but a project can't bring its own, since a kit says what may run. When you use a kit in the project that holds its folder, the agent could change it there. So its hooks and MCP servers wait for you, and the commands it allows ask as usual.
+
+## Plugins, skills, commands and MCP servers
+
+Mitt reads plugins in Claude Code's format, so a Claude Code plugin works as it is: a folder with `skills/<name>/SKILL.md`, `commands/<name>.md`, `agents/<name>.md` and `.mcp.json`, named by `.claude-plugin/plugin.json` (or the folder's name).
+
+| Where | Whose | Loads |
+| --- | --- | --- |
+| `~/.config/mitt/plugins/<plugin>/`, and the folders under `"plugins"` in your config | yours | always |
+| `~/.config/mitt/skills/`, `commands/`, `agents/` | yours | always |
+| `"mcpServers"` in `~/.config/mitt/config.json` | yours | always |
+| `"projects": { "/path/to/project": { "mcpServers": … } }` in the same file | yours, for that project only | always, there |
+| the [kit](#kits) in use | the kit's | while it is in use |
+| `.mitt/plugins/<plugin>/` in the project | the project's | skills, commands and agents always; its MCP servers once you allow them |
+| `.mitt/` and `.claude/` (`skills/`, `commands/`, `agents/`) | the project's | always |
+| `.mcp.json` at the project root | the project's | once you allow it |
+
+- **Skills** are listed to the model, which reads one when the work calls for it. `/skill-name` puts one in front of it at once. In its front matter, `disable-model-invocation: true` leaves a skill to you alone, and `user-invocable: false` to the model alone.
+- **Commands**: `/name args` sends the command file's instructions, with `$ARGUMENTS` (all of them) and `$1`…`$9` filled in; with neither in the file, the arguments follow it. A plugin's command is `/plugin:name`, and also `/name` when nothing else has that name. A project's command wins over one of yours with the same name, and in the terminal Mitt's own (`/plan`, `/new`, `/mcp`…) win over any plugin's. The web page lists them as you type `/`. A command file's `` !`cmd` `` lines are not run, and `allowed-tools` and `model` are not used.
+- **Agents** become subagents Mitt can hand work to. Their `tools:` line (Claude Code's `Read, Grep, Bash`… or Mitt's own names) picks from the tools this run has: in plan mode, only the ones that read; in auto mode, behind the same reviewer.
+- **MCP servers** run in the daemon, started when a session first needs them and stopped after fifteen idle minutes. The agent knows a tool as `mcp__<server>__<tool>`. One the server marks read-only runs at once; any other asks first, like a command, unless [`permission.mcp`](#configure) or an "always" says otherwise. Plan mode offers only the read-only ones, whatever the rules allow. A server set up for one project, in its `.mcp.json` or in your config, runs in the project's folder unless its `cwd` says where. What a server returns goes through the same masking as every other tool, including the values in its `env` and `headers`. A server that fails to start is reported, and the work goes on without it.
+- **Trust**: a project's MCP servers wait until you allow them (see [What waits for you](#what-waits-for-you)). Your own servers don't wait.
+- **Switching off**: `"off"` in your config lists what you don't want, by name, under `plugins`, `skills`, `commands`, `agents` or `servers`. A plugin's part goes by its full name, `plugin:review`. Clients can also switch something off in one project, which the daemon keeps with that project's settings. Off in either place is off, and a plugin that is off takes everything it came with. What is off isn't offered to the agent or under `/`, isn't started, and isn't asked about. Mitt's own `explorer` can be switched off the same way.
+- **Values come from the files.** In `.mcp.json`, `${CLAUDE_PLUGIN_ROOT}` (or `${MITT_PLUGIN_ROOT}`) is the plugin's folder; Mitt doesn't fill in any other `${VAR}` from the environment, so a key a server needs goes in its `env` or `headers` in the file. Keep your own servers' keys in `~/.config/mitt/config.json`, not in a project's `.mcp.json`.
+- **Hooks** run in Claude Code's format: `PreToolUse` (can refuse a call or ask you), `PostToolUse` (its words reach the model with the result), `UserPromptSubmit` (can refuse your message, which then never reaches the model, or add context to it), `Stop` (can send the agent back to keep working, up to three times) and `SessionStart`. Yours live in `~/.config/mitt/hooks.json` and your plugins' `hooks/hooks.json`; a project's in `.claude/settings.json`, `.mitt/hooks.json` and its plugins, where they wait for you. A hook that fails is reported and the work goes on.
+
+```jsonc
+// ~/.config/mitt/config.json
+{
+  "plugins": ["~/src/my-claude-plugin"],
+  "mcpServers": {
+    "github": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "…" } },
+    "docs": { "url": "https://example.com/mcp", "headers": { "Authorization": "Bearer …" } }
+  },
+  "projects": {
+    "/home/ada/src/shop": { "mcpServers": { "shop-db": { "command": "shop-db-mcp", "env": { "DB_PASSWORD": "…" } } } }
+  },
+  "off": { "skills": ["review"], "servers": ["docs"] }
+}
+```
+
+A project's `mitt.json` can't set `plugins`, `mcpServers`, `projects` or `off`: its plugins go in `.mitt/plugins/` and its servers in `.mcp.json`, where they wait for you. Mitt never writes to a project's `.mcp.json`. A server you add for one project goes under `"projects"` in your own config, because it may hold keys.
+
+Skills, commands and agents can be written from a client as well: yours go to `~/.config/mitt/`, a project's to its `.mitt/`. Nothing is deleted: what you remove moves to `~/.config/mitt/removed/`, and a plugin listed from another folder is only taken off the list. Mitt doesn't write through a link in those folders, and doesn't read a project's files through one that leads out of the project.
+
+## Work from programs and other agents
+
+You aren't the only one who can give Mitt work. A program or another agent can start a session with a message, the files it needs and [what it wants back](#results), wait for it, and get what it hands over. Such a session is one like any other: it is in `mitt sessions` and on the web page, which says who started it.
+
+### Another agent
+
+`mitt mcp` is an MCP server. Tell the other agent about it once:
+
+```sh
+claude mcp add --scope user mitt -- mitt mcp      # Claude Code
+codex mcp add mitt -- mitt mcp                    # Codex
+```
+
+Settings on the web page, under Other agents, has the line for these and for others. The agent then has these tools:
+
+| Tool | |
+| --- | --- |
+| `mitt_projects` | the projects, kits and latest sessions, and which folders it may start in |
+| `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, a kit, plan mode, a worktree of its own |
+| `mitt_send` | more to do, or an answer. While the session works, its agent reads it at its next step |
+| `mitt_wait` | waits until the session is done or needs something, 45 seconds unless told otherwise, and says how it stands and what to do next |
+| `mitt_read` | what was said and done, page by page from the end |
+| `mitt_output` | one result: a text or a picture as it is, anything else saved to a file |
+| `mitt_stop` | stops what the session is doing |
+| `mitt_answer` | answers what the session asks, in your place. It is there only with `--approve` |
+
+### A program
+
+`mitt-agent/client` does the same for TypeScript, run with tsx as Mitt itself is (`npx tsx lamp.mts`):
+
+```ts
+import { connect } from "mitt-agent/client";
+
+const mitt = await connect({ name: "lamp maker" });   // or { remote: "sandbox", name: … }
+const session = await mitt.start({
+  project: "~/work/lamp",
+  create: true,
+  kit: "3d-modelling",
+  message: "Model a desk lamp after the sketch, and tell me its size.",
+  files: ["sketch.png"],
+  expects: [
+    { name: "model", kind: "file", match: ["*.glb"] },
+    { name: "size", kind: "json", schema: { type: "object", properties: { height: { type: "number" } }, required: ["height"] } },
+  ],
+});
+
+const { state, reply, approvals } = await session.wait();
+if (state === "waiting") console.log("It waits for you:", approvals.map(({ tool, reason }) => `${tool}, because ${reason}`));
+else console.log(reply);
+for (const { output, path, problem } of await session.saveAll("results")) console.log(output.name, path ?? problem);
+```
+
+`session.follow({ onText, onToolStart, onApproval, … })` tells you what happens as it happens and answers as `wait` does, `session.send` gives it more to do, and `mitt.session(id)` is any session by its id. Until Mitt is published, a program outside this repository imports `packages/mitt/src/client/index.ts` by its path.
+
+### Anything that speaks HTTP
+
+The daemon's address is in `~/.local/share/mitt/daemon/daemon.json`, and its token in `token` beside it, unless your config sets one:
+
+```sh
+curl -s "$MITT/daemon/start" -H "authorization: Bearer $TOKEN" -H "content-type: application/json" -d '{
+  "root": "~/work/lamp",
+  "message": "What does the build script do?",
+  "settings": { "mode": "plan", "from": { "name": "a script" } }
+}'                                                       # → { "instance": …, "thread": { "id": … }, "run": … }
+curl -s "$MITT/daemon/threads/$THREAD/state?wait=45" -H "authorization: Bearer $TOKEN"
+```
+
+A thread's settings hold its `mode` and `kit`, and who it is `from`. [Driving a thread](../mitt-daemon/README.md#driving-a-thread) has every route and what they answer, and [Files](../mitt-daemon/README.md#files) how to send a file and fetch a result. A message names a file that was sent by the path that came back: `<attachment name="sketch.png" path="…" type="image/png" bytes="48213" />`.
+
+### What they may do
+
+- **They reach every session.** Whoever drives Mitt can read, message and stop every session it knows, not only the ones it started.
+- **What asks comes to you.** Edits in the project and the commands you allow run as in build mode. For anything else the session waits, the driver is told what for, and you answer on the web page. With `mitt mcp --approve` (in a program `approve: true`) it answers in your place, and may use auto mode. What is always yours stays yours: it may deny that, never allow it. The same goes for what a project wants to run (see [What waits for you](#what-waits-for-you)).
+- **Auto mode is for those that may answer.** Its reviewer goes by what was said in the session, and there the driver's words count as yours. When a driver that may not answer sends a message to a session in auto mode, the session goes back to build mode.
+- **Where it works.** Edits in a project ask nobody. So without `--approve`, `mitt mcp` starts work only in the projects Mitt knows, in the folder it was started in and that folder's repository, and in what is inside those or the temporary folder. To have work done anywhere else, open that folder once in Mitt yourself. Your home folder as a whole and folders with a hidden name always need that.
+- **Files on this computer.** `mitt mcp` hands in files from those same folders and saves results there, never one that may hold credentials, and never over a file that is there.
+
+`mitt mcp` and `mitt-agent/client` keep to who may answer. The token doesn't: a program that has it has your rights, in Mitt's API and in Foundry's. So give the token to nobody you wouldn't let use your computer.
+
+## On another computer
+
+Mitt can work on a machine you keep for it, a sandbox say, while you, your programs and other agents give it work from here. Name that computer in your config, or under Other agents in the web page's Settings:
+
+```json
+{ "remotes": { "sandbox": { "url": "https://sandbox.example.com", "token": "…" } } }
+```
+
+`run`, `sessions`, `ps`, `web` and `mcp` then take `--remote sandbox`, and `--project <folder>` is a folder there (`~/` is the home there):
+
+```sh
+mitt run --remote sandbox --project ~/work/lamp --create "Model a desk lamp"
+mitt web --remote sandbox              # its sessions, on a page on this computer
+claude mcp add --scope user sandbox -- mitt mcp --remote sandbox
+```
+
+- `"approve": true` beside the token lets whoever drives it from here answer for you there, without `--approve`. Leave it out and the driver is told to send you to `mitt web --remote sandbox`.
+- Without it, a driver starts work there only in the projects Mitt knows there and in new folders it makes, none with a hidden name.
+- A token goes to the address it was given with and nowhere else. Mitt doesn't follow a redirect, asks for the token again when the address leads to another host, and warns when it would travel unencrypted.
+
+### Setting one up
+
+On that computer Mitt needs a config of its own, with a model key and a token that you make up (`openssl rand -hex 32`):
+
+```json
+{
+  "model": "anthropic/claude-sonnet-5-6",
+  "providers": { "anthropic": { "apiKey": "sk-ant-…" } },
+  "server": { "token": "…" },
+  "permission": { "bash": "allow" }
+}
+```
+
+`"bash": "allow"` lets it run commands without asking. That is for a machine with nothing on it that you'd miss. What always asks (see [Configure](#configure)) still does. Its agent can use whatever the machine can reach, so give it only the keys and networks its work needs.
+
+The model key is in reach of what runs there, so make one for this machine alone, with a limit on what it may spend.
+
+Then run `mitt serve --port 4150`, or put it in a container. This Dockerfile goes at the root of this repository, beside a `.dockerignore` with the lines `.git`, `**/node_modules` and `**/.env*`:
+
+```dockerfile
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep && rm -rf /var/lib/apt/lists/*
+COPY . /opt/mitt
+WORKDIR /opt/mitt
+RUN corepack enable && pnpm install --frozen-lockfile
+RUN ln -s /opt/mitt/packages/mitt/bin/mitt.mjs /usr/local/bin/mitt
+USER node
+RUN mkdir -p /home/node/.config/mitt /home/node/.local/share/mitt /home/node/work
+WORKDIR /home/node/work
+CMD ["mitt", "serve", "--host", "0.0.0.0", "--port", "4150"]
+```
+
+```sh
+docker build -t mitt .
+docker run -d --init --name mitt --restart unless-stopped --stop-timeout 30 -p 127.0.0.1:4150:4150 \
+  -v "$PWD/mitt-config:/home/node/.config/mitt" \
+  -v mitt-data:/home/node/.local/share/mitt -v mitt-work:/home/node/work mitt
+```
+
+`mitt-config` is a folder with that `config.json` in it, and with your kits, plugins and skills if you like. It has to belong to the user in the container (uid 1000). The two volumes keep Mitt's sessions and its work. A daemon that is stopped ends its turns first, and Docker's own ten seconds can be too short for that, hence `--stop-timeout`. Add what the work needs, such as Blender, to the `apt-get` line.
+
+The token must not travel in the open, so put something that ends TLS in front. With Caddy that is the whole Caddyfile:
+
+```
+sandbox.example.com {
+  reverse_proxy 127.0.0.1:4150
+}
+```
+
+Anything else has to pass on events as they come and files of any size: for nginx, `proxy_buffering off;`, `proxy_read_timeout 90s;` and `client_max_body_size 1g;`. If only you use the machine, a tunnel does without all that: `ssh -NL 4150:127.0.0.1:4150 sandbox`, with `http://127.0.0.1:4150` as its `url`.
+
+## What it is made of
+
+Mitt is a Foundry application with one agent definition, `agents/coder/agent.ts`, hosted by **mitt-daemon** (`packages/mitt-daemon`): one long-running process per user that runs the app's Foundry runtime and serves its API. The daemon knows nothing about Mitt or the work it does. It manages projects, threads and turns, and plugins do the rest:
+
+| Mitt | Daemon | Foundry |
+| --- | --- | --- |
+| a project | a **project**, known by its folder | an **instance** of the `coder` definition |
+| a session | a **thread**, in the project or in a workspace a plugin provisions (a worktree) | a **conversation**, with a durable transcript (`src/state/file-store.ts`) |
+| a message | a **turn**: plugins hear it start, see files change, and hear it end | a **run**: a fresh process that assembles the agent from the project's current files, so config edits apply on the next message |
+| asking before a command | | **approvals**: stored, resumable; the run waits up to 30 minutes, and a later answer resumes it at the call that asked |
+| Ctrl-C | | run **cancellation** |
+
+The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
+
+- **checkpoints**: the snapshots behind `/diff` and `/undo`
+- **worktrees**: provisions a session's git worktree
+- **lsp**: language servers per project, and the diagnostics after an edit
+- **mcp**: MCP server connections, held across a session's runs
+- **browser**: the Chrome each session's agent drives
+- **files**: finds a project's files by part of their name, for a client that completes `@` as you type
+- **git**: a workspace's branch and uncommitted files, for the web page
+- **outputs**: what sessions hand over, every version of it, and what each is asked for
+- **uploads**: the files a session is given
+- **web**: the web front's servers, one for this computer and one for each other computer you look at, started on first `mitt web` and stopped with the daemon (Mitt's own, in `src/daemon/web/`)
+
+The agent sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
+
+### What clients can call
+
+Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`): `POST /daemon/app/<method>` with `{ "params": … }`, or `callApp` on the daemon's client. `projectId` is a project's instance id. Without it a method is about your own setup, everywhere, and nothing of any project is read. A bad parameter answers 400 and a missing thing 404, each with a message to show. The answers' types are in `src/setup/types.ts` and `src/project/user-config.ts`.
+
+| Method | What it does |
+| --- | --- |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `web` and `remotes`. In `web`, `hosts` is the list read without asking and `"search": null` turns searching off. In `remotes`, `null` forgets one, and what isn't said stays. `config.get` also says how this computer runs `mitt`, as `command` |
+| `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
+| `models.list { provider?, refresh? }` | the models your providers offer |
+| `session.info { projectId, threadId }`, `session.image { projectId, threadId, image }` | what a session runs on and has spent, and its kit with that kit's commands when it isn't the project's; an image its agent looked at |
+| `kits.list { projectId? }`, `kits.use { projectId?, kit }` | the kits there are and the one in use; which one new sessions begin with, in a project or everywhere (`null` takes the choice back) |
+| `kits.add { path }`, `kits.remove { id }` | your kits |
+| `setup.get { projectId? }` | skills, commands, agents, plugins, hooks and MCP servers: where each comes from, whether it is on, whether Mitt may change it |
+| `setup.read { projectId?, id }`, `setup.save { projectId?, kind, name, text, replace? }`, `setup.remove { projectId?, id }` | a skill, command or agent as it is written |
+| `setup.toggle { projectId?, id, on }` | switches one off or on, with a project only there |
+| `plugins.add { path }`, `plugins.remove { id }` | your plugins |
+| `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
+| `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
+| `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
+| `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
+
+No answer holds the value of a key, an `env` variable or a header, not even part of one: clients get their names, and whether a key is set. A command, argument or address that looks like it carries a key shows `[redacted]` in its place, and a server saved back that way keeps what it had. Only the trust list has a project's commands whole, because there you decide whether they run.
+
+A call that goes to the person arrives on the run's stream as `mitt.ask`, with what "always" would allow: command patterns for the project's `allowedCommands` setting, or for an MCP server's tool its full name and `mcp: { server, tool }`, which `mcp.permit` takes. A file mentioned with `@` is a message of its own in the transcript, just before yours: `<attached-files>` with a `<file>` or `<folder>` for each, marked `framework_context: "host"` and `is_skill_injection` like a skill's text, for a client to leave out.
+
+From Glove it uses tool permission gates, the task list (`glove_update_tasks`), compaction near the model's window with instructions on what to keep, a read-only `explorer` subagent and plugins' agents, content skills, `/name` directives for plugins' commands, and per-request runtime context (git status), all per run.
+
+The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, when configured, `web_search`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
+
+**Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
+
+State lives outside your projects, in files under `$MITT_HOME/daemon` (default `~/.local/share/mitt/daemon`): where the daemon listens, its token, Foundry's data for every project, transcripts (each a small state file beside an append-only log of its messages, so a long session doesn't rewrite all its history at every message), the event log and every run (`history/`), and each plugin's own folder. Nothing a session needs is held only in memory, so after a restart the web still shows each session's runs, its change cards and what each turn reported. One daemon per home, as Foundry needs one runtime per data store.
+
+### Your data and its versions
+
+Mitt's formats will change, and what you have keeps working:
+
+- **Mitt's data** (sessions, transcripts, the daemon's records) is migrated by the daemon as it starts, before anything reads it. Each change is a named migration, run once, and `migrations.json` in the daemon's home records it. Every file a migration changes is first copied to `backups/` there. A daemon won't start on data a newer Mitt has migrated: update Mitt, or give the older one its own `MITT_HOME`.
+- **Your config** says which version it is (`"version": 1`; a file without it is version 1). Mitt reads older versions as they are, and when it next changes the file it writes the current version, keeping the old file beside it as `config.json.v<n>.bak`, also readable only by you. A config from a newer Mitt is refused rather than half-read.
+- **A project's `mitt.json`** is read the same way. Mitt never rewrites it: it is the project's file.
+- **Caches** (model lists, remembered check results) are rebuilt when their version changes.
+
+`mitt migrate status` shows what format each is in and which migrations have run or will run. `mitt migrate` upgrades your config and starts the daemon if it isn't running, which migrates the data. To change a format in Mitt's code, see [Migrations in mitt-daemon](../mitt-daemon/README.md#migrations): Mitt's own migrations are in `src/daemon/migrations.ts`, and the config's versions in `ConfigDocument` (`src/project/config.ts`).
+
+```
+bin/mitt.mjs             the command (loads TypeScript through tsx, as Foundry's runs do)
+src/cli/                 the terminal client: commands, the interactive session, approvals, trust
+src/client/              Mitt for programs (mitt-agent/client), which the terminal and `mitt mcp` go through too:
+                         a computer's Mitt, its projects and sessions, one turn, files in and results out
+src/mcp/                 `mitt mcp`: its tools and what they say, and which folders it may use
+src/daemon/              Mitt as a daemon app (projects, what waits for trust, what is yours to answer), its API
+                         for clients (methods/), the web front's servers (web/), starting it, moving old sessions in
+src/setup/               what extends Mitt, as clients see and change it: skills, commands, agents, plugins,
+                         MCP servers, permissions
+src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
+                         redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
+                         load.ts reads all a project is worked on with
+src/models/              choosing a model; the scripted models and reviewer for the tests
+src/state/               where state lives; the transcript store
+src/protocol.ts          event names and notes shared by the agent and its clients
+src/notices.ts           what there is to know of a turn besides its reply, in words
+kits/                    the kits Mitt comes with: coding and 3D modelling
+agents/coder/            the definition: prompt, tools, explorer, auto mode, the turn around a run (run.ts: hooks,
+                         checks, what was asked for), a message made ready (admit.ts) and one that joins a turn
+                         (joining.ts), files mentioned with @ (mentions.ts), what changed (changes.ts), the host
+                         interface, MCP tools, hooks
+foundry.application.ts   the data adapter and approvals
+```
+
+## Tests
+
+```sh
+pnpm --filter mitt-agent test        # unit tests, then end to end
+```
+
+The end-to-end tests run a real daemon, a real Foundry runtime, real run processes and real tools on a git project. Scripted models stand in for a provider (`MITT_DEMO=1`). `test/e2e.ts` covers:
+
+- finding the root from a subdirectory, one instance per project, one daemon per home
+- a bug fixed with reads, edits and an approved command; the transcript kept
+- the turn's changes seen and undone
+- plan mode offering no write tools; auto mode's reviewer; a denied command refused without asking
+- stopping a turn killing the command it started
+- sessions surviving a restart of the daemon
+- a session in a worktree changing its own copy
+- checks waiting for trust, then sending the agent back until they pass
+- hooks waiting for trust, then a prompt hook refusing a message
+- a project's MCP server waiting until it is allowed, then running in the daemon: its read-only tool at once, its other tool after asking, its secrets masked; only the read-only tool in plan mode; asking again when its definition changes
+- an MCP tool always allowed while its call waits, which then runs and doesn't ask again; a denied one not offered
+- a plugin's `/command` run by its short and its full name, with its arguments, at the start of a message and inside one
+- a file named with `@` reaching the agent just before the message, and a client finding it by part of its name
+- a client reading the setup and switching a plugin off and on
+- a session keeping the kit it began with, a kit that is gone giving way to coding, and `mitt kits` listing, choosing and checking them
+
+`test/e2e-driving.ts` has Mitt driven by `mitt mcp`, by `mitt-agent/client` and as if on another computer:
+
+- work given with files, waited for, and its results fetched, each version as it was handed over
+- a result that doesn't fit refused, and the agent sent back for one that is missing, twice at most
+- a file handed in being the agent's to read, and nothing else of the daemon's
+- approvals waiting for the person, a driver that may answer answering all but what is theirs, and hearing when they were first
+- a session leaving auto mode for a driver that may not answer, also in the middle of a turn
+- messages that join a turn, come too late for it, or are refused by a hook
+- no work started in a folder a driver may not choose
+- waits that go on past a restart of the daemon, and `mitt mcp` ending with the agent that started it
+
+## Compared with opencode, today
+
+Mitt has what Foundry gives it:
+- durable sessions and approvals that survive a closed terminal
+- an inspector showing every run, model request and tool call
+- an OpenAI-compatible API over the same sessions
+
+The basic loop matches opencode's:
+- build and plan modes
+- allow/ask/deny permissions with patterns
+- AGENTS.md
+- a subagent
+- a task list
+
+Not built yet, roughly in order:
+- a full-screen TUI (today it's a line-based terminal UI)
+- provider login flows
+- GitHub mode (an issue or PR comment as a session, through a Foundry transmission)
+
+For commands, "always allow" by pattern is on the web front only: the terminal's "always" still covers one command or file for the session. Its prompt stays up when the web or the reviewer answers first.

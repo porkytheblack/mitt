@@ -1,0 +1,1 @@
+`parseCsv` (src/csv.js) breaks on quoted fields: `name,quote\n"Smith, J","He said ""hi"""\n` should give `[["name", "quote"], ["Smith, J", "He said \"hi\""]]`. Make it handle quoting as RFC 4180 describes: commas, doubled quotes and line breaks inside quoted fields, with LF or CRLF line endings. Input without quotes must parse exactly as it does now.

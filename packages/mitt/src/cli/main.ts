@@ -1,0 +1,92 @@
+import { parseArgs } from "node:util";
+import { plain } from "mitt-daemon/client";
+import type { Mode } from "../client/turn.js";
+import type { Place } from "./place.js";
+
+/** The commands that also work with another computer's Mitt. */
+const REMOTE = new Set(["run", "sessions", "ps", "web", "mcp"]);
+
+/** `mitt …`, to its exit code. */
+export async function main(argv: string[]): Promise<number> {
+  try {
+    return await run(argv);
+  } catch (error) {
+    process.stderr.write(plain(`mitt: ${error instanceof Error ? error.message : String(error)}\n`));
+    return 1;
+  }
+}
+
+/** Runs the command. Each loads what it needs and no more: some are run often, and one stays for as long as another agent works. */
+async function run(argv: string[]): Promise<number> {
+  const { values, positionals } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      continue: { type: "boolean", short: "c" },
+      session: { type: "string", short: "s" },
+      worktree: { type: "boolean", short: "w" },
+      plan: { type: "boolean" },
+      auto: { type: "boolean" },
+      kit: { type: "string" },
+      yes: { type: "boolean", short: "y" },
+      remote: { type: "string" },
+      project: { type: "string" },
+      create: { type: "boolean" },
+      approve: { type: "boolean" },
+      host: { type: "string" },
+      port: { type: "string" },
+      dev: { type: "boolean" },
+      all: { type: "boolean", short: "a" },
+      refresh: { type: "boolean" },
+      force: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+    },
+  });
+  if (values.help) {
+    process.stdout.write(`${(await import("./help.js")).HELP}\n`);
+    return 0;
+  }
+  if (values.version) {
+    process.stdout.write(`${await (await import("../state/version.js")).mittVersion()}\n`);
+    return 0;
+  }
+  const [command, ...rest] = positionals;
+  if (values.remote !== undefined && !REMOTE.has(command ?? "")) {
+    throw new Error(command === undefined
+      ? "A session in the terminal is with this computer's Mitt. mitt run --remote sends one message, and mitt web --remote opens its page."
+      : `mitt ${command} is about this computer's Mitt; --remote is for ${[...REMOTE].join(", ")}.`);
+  }
+  const place: Place = { remote: values.remote, project: values.project, create: values.create };
+  const mode: Mode = values.plan ? "plan" : values.auto ? "auto" : "build";
+  const session = { session: values.session, latest: values.continue, worktree: values.worktree, kit: values.kit };
+  switch (command) {
+    case undefined:
+      return (await import("./interactive.js")).interactiveCommand({ ...place, ...session, mode });
+    case "run":
+      return (await import("./run.js")).runCommand(rest, { ...place, ...session, mode, yes: values.yes ?? false });
+    case "sessions":
+      return (await import("./sessions.js")).sessionsCommand(place, values.all ?? false);
+    case "ps":
+      return (await import("./ps.js")).psCommand(values.all ?? false, values.remote);
+    case "web":
+      return (await import("./web.js")).webCommand(rest[0], { remote: values.remote, port: values.port, dev: values.dev ?? false });
+    case "mcp":
+      return (await import("./mcp.js")).mcpCommand({ remote: values.remote, project: values.project, approve: values.approve ?? false });
+    case "kits":
+      return (await import("./kits.js")).kitsCommand(rest, values.all ?? false);
+    case "config":
+      return (await import("./config.js")).configCommand(rest);
+    case "models":
+      return (await import("./config.js")).modelsCommand(rest, values.refresh ?? false);
+    case "migrate":
+      return (await import("./migrate.js")).migrateCommand(rest);
+    case "daemon":
+      return (await import("./daemon.js")).daemonCommand(rest[0], { host: values.host, port: values.port }, values.force ?? false);
+    case "serve":
+      return (await import("./daemon.js")).runInForeground({ host: values.host, port: values.port ?? "4150" });
+    default:
+      process.stderr.write(`Unknown command ${JSON.stringify(command)}.\n\n${(await import("./help.js")).HELP}\n`);
+      return 2;
+  }
+}

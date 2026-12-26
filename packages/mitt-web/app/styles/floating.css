@@ -1,0 +1,343 @@
+/* What opens over the page: menus and trays. Each grows out of the control that
+   opened it and goes back into it. */
+
+.floating-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.floating {
+  position: absolute;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--radius-l);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-tray);
+  outline: none;
+  animation: grow 0.38s var(--spring);
+}
+
+.floating[data-centred] {
+  left: 50%;
+  top: min(16vh, 150px);
+  max-height: 70vh;
+  translate: -50% 0;
+}
+
+.floating[data-state="closed"] {
+  animation: shrink 0.16s var(--leave) forwards;
+  pointer-events: none;
+}
+
+@keyframes grow {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes shrink {
+  to {
+    opacity: 0;
+    transform: scale(0.88);
+  }
+}
+
+/* A sheet from the bottom, on a narrow page. */
+.floating-layer[data-sheet] {
+  pointer-events: auto;
+  background: var(--backdrop);
+  animation: appear 0.2s ease;
+}
+
+.floating-layer[data-sheet][data-state="closed"] {
+  animation: vanish 0.2s ease forwards;
+}
+
+.floating-layer[data-sheet] > .floating {
+  left: 8px;
+  right: 8px;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  max-height: min(82dvh, 720px);
+  border-radius: 28px;
+  animation: sheet-in 0.46s var(--spring);
+}
+
+.floating-layer[data-sheet] > .floating[data-state="closed"] {
+  animation: sheet-out 0.22s var(--leave) forwards;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes sheet-out {
+  to {
+    transform: translateY(105%);
+  }
+}
+
+/* ── Tray ─────────────────────────────────────────────────────────────────── */
+
+.tray {
+  border-radius: 22px;
+}
+
+.tray-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 14px 14px 10px 20px;
+  touch-action: none;
+}
+
+.tray-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  animation: swap 0.3s var(--glide);
+}
+
+.tray-close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  transition: transform 0.35s var(--spring), background 0.15s ease;
+}
+
+.tray-close:hover {
+  background: var(--bg-press);
+  color: var(--text);
+}
+
+.tray-close:active {
+  transform: scale(0.86);
+}
+
+.tray-close .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.tray-close[data-back] {
+  order: -1;
+  margin-left: -8px;
+}
+
+.tray-smooth {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tray-body {
+  padding: 0 8px 10px;
+}
+
+.tray-body[data-from="right"] {
+  animation: from-right 0.4s var(--glide);
+}
+
+.tray-body[data-from="left"] {
+  animation: from-left 0.4s var(--glide);
+}
+
+.tray-pad {
+  padding: 0 12px;
+}
+
+.tray-text {
+  padding: 0 12px 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.tray-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0 4px 8px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+}
+
+.tray-search input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  background: none;
+  outline: none;
+  color: var(--text);
+}
+
+.tray-search input::placeholder {
+  color: var(--text-3);
+}
+
+.tray-search:focus-within {
+  box-shadow: inset 0 0 0 1.5px var(--focus);
+}
+
+/* ── Rows to choose from ──────────────────────────────────────────────────── */
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background 0.12s ease, transform 0.35s var(--spring);
+}
+
+.choice:hover:not(:disabled),
+.choice[data-active] {
+  background: var(--bg-hover);
+}
+
+.choice:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.choice[aria-current="true"] {
+  background: var(--bg-hover);
+}
+
+.choice-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.choice-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.choice-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.choice-mark {
+  color: var(--blue);
+}
+
+/* ── Menu ─────────────────────────────────────────────────────────────────── */
+
+.menu {
+  display: inline-flex;
+}
+
+.menu-list {
+  padding: 5px;
+  border-radius: 14px;
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.menu-item .icon {
+  color: var(--text-3);
+}
+
+.menu-item > span {
+  flex: 1;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--bg-hover);
+  outline: none;
+}
+
+.menu-item[data-danger] {
+  color: var(--clay-text);
+}
+
+.menu-item[data-danger] .icon {
+  color: inherit;
+}
+
+/* ── Switch ───────────────────────────────────────────────────────────────── */
+
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--line-2);
+  transition: background 0.25s ease;
+}
+
+.switch > span {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: left 0.4s var(--spring), width 0.2s ease;
+}
+
+.switch[aria-checked="true"] {
+  background: var(--moss);
+}
+
+.switch[aria-checked="true"] > span {
+  left: 19px;
+}
+
+/* It leans the way it is about to go. */
+.switch:active:not(:disabled) > span {
+  width: 23px;
+}
+
+.switch[aria-checked="true"]:active:not(:disabled) > span {
+  left: 14px;
+}
+
+.switch:disabled {
+  opacity: 0.45;
+}

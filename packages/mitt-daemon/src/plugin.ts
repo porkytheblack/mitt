@@ -1,0 +1,172 @@
+import type { Readable } from "node:stream";
+import type { Migration } from "./migrations/store.js";
+
+/**
+ * What a daemon plugin is. The daemon hosts one agent app; plugins give that
+ * app's projects what an agent alone can't keep: language servers that stay
+ * warm, worktrees for threads, snapshots of each turn, MCP connections that
+ * outlive a run. The agent never imports a plugin. It reports what happens (a
+ * turn starts, files change, a turn ends) and calls plugin methods by name;
+ * the daemon fans those out here.
+ */
+
+/** Where a thread works: its project's root, or a workspace a plugin provisioned for it. */
+export interface Workspace {
+  /** The project's instance: the app's agent for that one project. */
+  readonly instanceId: string;
+  /** The project the instance belongs to. */
+  readonly projectRoot: string;
+  /** Where the thread's files are: `projectRoot`, or a worktree of it. */
+  readonly root: string;
+  /** The thread (Foundry conversation), when the workspace is a thread's. */
+  readonly threadId?: string;
+}
+
+/**
+ * Something in a project the person must allow before it runs, because it is
+ * the project's code or widens what runs without asking: a language server
+ * that loads the project's plugins, an MCP server from `.mcp.json`, a hook.
+ */
+export interface TrustItem {
+  /**
+   * Stable while what would run stays the same, e.g. `lsp:` and a hash of the
+   * command and root. When the definition changes so does the key, and the
+   * item waits for the person again.
+   */
+  readonly key: string;
+  /** A short kind clients group by: `lsp`, `mcp`, `hooks`, `settings`. */
+  readonly kind: string;
+  /** What it is, in a few words: "typescript-language-server". */
+  readonly title: string;
+  /** What would run or change: a command line, a URL, the permissions it adds. */
+  readonly detail: string;
+  /** Where it is defined: ".mcp.json", "mitt.json", "installed on this computer". */
+  readonly source: string;
+}
+
+/** One turn: a run of the app's agent in a thread. */
+export interface Turn {
+  readonly runId: string;
+  readonly workspace: Workspace;
+  /** The thread the run belongs to. */
+  readonly threadId: string;
+}
+
+export type TurnStatus = "completed" | "failed" | "cancelled" | "suspended";
+
+export interface TurnEnd extends Turn {
+  readonly status: TurnStatus;
+}
+
+/** Files a turn changed, as the agent reports them right after it changes them. */
+export interface FilesChanged extends Turn {
+  /** Absolute paths. */
+  readonly files: ReadonlyArray<string>;
+  readonly signal: AbortSignal;
+}
+
+/** A request for a thread's own workspace, such as `{ kind: "worktree" }`. */
+export interface ProvisionRequest {
+  /** The project's own workspace the new one comes from. */
+  readonly project: Workspace;
+  readonly threadId: string;
+  readonly kind: string;
+  readonly title?: string;
+}
+
+export interface ProvisionedWorkspace {
+  readonly root: string;
+  /** What clients show about it, e.g. `{ branch: "mitt/fix-login" }`. */
+  readonly detail?: Readonly<Record<string, unknown>>;
+}
+
+/** What a plugin method is called with besides its params. */
+export interface CallContext {
+  /** Aborts when the caller goes away. */
+  readonly signal: AbortSignal;
+}
+
+export interface DaemonEvent {
+  /** Namespaced by plugin: `checkpoints.saved`, `lsp.started`. */
+  readonly type: string;
+  readonly data: unknown;
+  readonly runId?: string;
+  readonly agentId?: string;
+  readonly conversationId?: string;
+}
+
+/** What the daemon gives a plugin when it starts. */
+export interface PluginContext {
+  /** A directory only this plugin writes to. */
+  readonly home: string;
+  log(message: string): void;
+  /** Whether the person has allowed this trust key in the project. */
+  isTrusted(instanceId: string, key: string): Promise<boolean>;
+  /** Puts an event on the daemon's event stream, where clients see it. */
+  emit(event: DaemonEvent): void;
+}
+
+/** A method clients and runs call as `<plugin>.<method>` with JSON params; it returns JSON. */
+export type PluginMethod = (params: unknown, call: CallContext) => Promise<unknown>;
+
+/** The query a file is asked for, or sent, with: `?threadId=…&id=…`. */
+export type FileQuery = Readonly<Record<string, string>>;
+
+/** A file on this machine that a plugin hands to a client. */
+export interface ServedFile {
+  /** Where it is: an absolute path. */
+  readonly path: string;
+  /** What to call it when it is saved: the part after the last `/`. */
+  readonly name: string;
+  readonly mediaType: string;
+  /** What the query names will never be anything else (an exact version, say): a client may keep it. */
+  readonly lasting?: boolean;
+}
+
+export type FileMethod = (query: FileQuery, call: CallContext) => Promise<ServedFile>;
+export type UploadMethod = (query: FileQuery, body: Readable, call: CallContext) => Promise<unknown>;
+
+export interface DaemonPlugin {
+  /** Lowercase, unique: the prefix of its methods and events. */
+  readonly name: string;
+  start?(context: PluginContext): Promise<void> | void;
+  /** Stops everything the plugin started: processes, connections, timers. */
+  stop?(): Promise<void> | void;
+  /** Callable over HTTP as POST /daemon/call/<plugin>.<method>. Validate params: they come from outside. */
+  readonly methods?: Readonly<Record<string, PluginMethod>>;
+  /** Files clients read: GET (or HEAD) /daemon/files/<plugin>.<name>?<query> streams the one it names. */
+  readonly files?: Readonly<Record<string, FileMethod>>;
+  /** Files clients send: PUT /daemon/files/<plugin>.<name>?<query>, the file as the body. What it returns is the answer's `result`. */
+  readonly uploads?: Readonly<Record<string, UploadMethod>>;
+  /**
+   * What whoever drives a thread should know of it from this plugin, as fields
+   * of its state: what it handed over, say. Asked each time the state is.
+   */
+  threadState?(threadId: string): Promise<Readonly<Record<string, unknown>>>;
+  /**
+   * For the plugin that keeps what threads are to hand over. Reads the list
+   * someone gives with a message, throws InvalidRequestError for one it won't
+   * take, and returns how to ask a thread for it.
+   */
+  expecting?(expects: unknown): (threadId: string) => Promise<void>;
+  /** What in this workspace waits for the person before the plugin runs it. */
+  trustItems?(workspace: Workspace): Promise<ReadonlyArray<TrustItem>>;
+  /** Changes to the plugin's files as their formats change, run once each before the plugin starts. Their directory is the plugin's own folder. */
+  readonly migrations?: ReadonlyArray<Migration>;
+  /** Makes a thread's workspace of `request.kind`, or returns undefined when this plugin doesn't make that kind. */
+  provision?(request: ProvisionRequest): Promise<ProvisionedWorkspace | undefined>;
+  /** The thread that owned this provisioned workspace is gone. */
+  release?(workspace: Workspace): Promise<void>;
+  /**
+   * A turn is about to change files. Awaited before the agent starts work.
+   * A suspended run that resumes starts the same turn again: be idempotent per runId.
+   */
+  onTurnStart?(turn: Turn): Promise<void>;
+  /**
+   * A turn ended. Returns what clients should know about it, e.g. how many
+   * files it changed. Also called when a run dies without saying so.
+   */
+  onTurnEnd?(turn: TurnEnd): Promise<Readonly<Record<string, unknown>> | void>;
+  /** Files changed. Returns notes for the model, such as type errors in them; empty when there's nothing to say. */
+  onFilesChanged?(change: FilesChanged): Promise<ReadonlyArray<string>>;
+}

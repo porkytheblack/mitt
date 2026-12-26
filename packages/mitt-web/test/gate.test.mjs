@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { daemonIn, passOn, refusal } from "../gate.mjs";
+
+/** A server for one test, and its port. */
+async function serving(t, answer) {
+  const server = createServer(answer);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return server.address().port;
+}
+
+/** A daemon that says back what it was asked, behind the gate; `get` asks the gate for a path as it is written. */
+async function gated(t, { base = "", answer } = {}) {
+  const asked = [];
+  const daemon = await serving(t, (req, res) => {
+    asked.push({ url: req.url, authorization: req.headers.authorization, headers: req.headers });
+    if (answer) answer(req, res);
+    else req.pipe(res);
+  });
+  const target = { url: new URL(`http://127.0.0.1:${daemon}${base}`), token: "secret" };
+  const gate = await serving(t, (req, res) => void passOn(req, res, target, req.url).catch((error) => {
+    res.statusCode = 502;
+    res.end(error.code);
+  }));
+  const get = (path, { body, headers, method = body ? "PUT" : "GET" } = {}) =>
+    new Promise((resolve, reject) => {
+      const sent = request({ host: "127.0.0.1", port: gate, path, method, headers }, async (res) => {
+        // Sending the rest of a body nobody reads any more may fail once there is an answer.
+        sent.off("error", reject).on("error", () => undefined);
+        let text = "";
+        try {
+          for await (const chunk of res) text += chunk;
+        } catch (error) {
+          return resolve({ status: res.statusCode, text, broken: error.code });
+        }
+        // What it sent was taken to its end, also when nobody wanted the rest.
+        if (!sent.writableFinished) await once(sent, "finish");
+        resolve({ status: res.statusCode, text, headers: res.headers });
+      });
+      sent.on("error", reject);
+      sent.end(body);
+    });
+  return { asked, get, target };
+}
+
+test("a path that names another host still goes to the daemon", async (t) => {
+  let elsewhereAsked = 0;
+  const elsewhere = await serving(t, (_req, res) => {
+    elsewhereAsked += 1;
+    res.end("<script>stolen()</script>");
+  });
+  const { asked, get } = await gated(t);
+  const paths = [`//127.0.0.1:${elsewhere}/x`, `/\\127.0.0.1:${elsewhere}/x`, `///127.0.0.1:${elsewhere}/x`, `/@127.0.0.1:${elsewhere}/x`, `http://127.0.0.1:${elsewhere}/x`];
+  for (const path of paths) assert.equal((await get(path)).text, "");
+  assert.equal(elsewhereAsked, 0);
+  assert.deepEqual(asked.map(({ url }) => url), paths);
+});
+
+test("the daemon gets the token and the body, and nothing about the browser", async (t) => {
+  const { asked, get } = await gated(t);
+  const { text } = await get("/daemon/files/uploads.put?name=a%20b", {
+    body: "what is in the file",
+    headers: { authorization: "Bearer guessed", cookie: "a=b", referer: "http://127.0.0.1:4151/s/1/2", "x-mitt": "1", range: "bytes=0-9" },
+  });
+  assert.equal(text, "what is in the file");
+  const [{ url, authorization, headers }] = asked;
+  assert.equal(url, "/daemon/files/uploads.put?name=a%20b");
+  assert.equal(authorization, "Bearer secret");
+  assert.equal(headers.range, "bytes=0-9");
+  for (const name of ["cookie", "referer", "origin", "x-mitt"]) assert.equal(headers[name], undefined, name);
+});
+
+test("what the daemon answers is no page of ours, whatever it says", async (t) => {
+  const file = { "content-type": "video/mp4", "content-length": "4", "content-range": "bytes 0-3/9", "content-disposition": "inline", "accept-ranges": "bytes", "cache-control": "no-store" };
+  const { get } = await gated(t, {
+    answer: (req, res) => {
+      if (req.url === "/file") res.writeHead(206, { ...file, "content-security-policy": "default-src 'none'" });
+      else res.writeHead(200, { "content-type": "text/html", "set-cookie": "session=theirs", "clear-site-data": '"cookies"', location: "https://evil.example" });
+      res.end("text");
+    },
+  });
+  const { headers: page } = await get("/page");
+  assert.equal(page["content-security-policy"], "sandbox");
+  assert.equal(page["x-content-type-options"], "nosniff");
+  for (const name of ["set-cookie", "clear-site-data", "location"]) assert.equal(page[name], undefined, name);
+
+  const { status, headers } = await get("/file");
+  assert.equal(status, 206);
+  for (const [name, value] of Object.entries(file)) assert.equal(headers[name], value, name);
+  assert.equal(headers["content-security-policy"], "default-src 'none', sandbox", "both hold");
+});
+
+test("a daemon at an address with a path is asked under it", async (t) => {
+  const { asked, get } = await gated(t, { base: "/mitt/" });
+  await get("/daemon/info?x=1");
+  assert.equal(asked[0].url, "/mitt/daemon/info?x=1");
+});
+
+test("a stream the daemon breaks off ends for the page too", { timeout: 5_000 }, async (t) => {
+  const { get } = await gated(t, {
+    answer: (_req, res) => {
+      res.write("event: one\n\n");
+      setTimeout(() => res.destroy(), 20);
+    },
+  });
+  assert.deepEqual(await get("/events"), { status: 200, text: "event: one\n\n", broken: "ECONNRESET" });
+});
+
+test("a file the daemon refuses before it has all of it still gets its answer", { timeout: 5_000 }, async (t) => {
+  const { get } = await gated(t, {
+    // As the daemon does it: the rest comes in and is let go. Hanging up at once could take the answer with it.
+    answer: (req, res) => {
+      req.resume();
+      res.writeHead(413);
+      res.end("too large");
+    },
+  });
+  const { status, text } = await get("/daemon/files/uploads.put", { body: Buffer.alloc(16_000_000) });
+  assert.deepEqual({ status, text }, { status: 413, text: "too large" });
+});
+
+test("a daemon that hangs up on a file it has begun to answer for leaves that answer as it was", { timeout: 5_000 }, async (t) => {
+  const { get } = await gated(t, {
+    answer: (req, res) => {
+      res.writeHead(413);
+      res.write("too large");
+      setTimeout(() => req.socket.resetAndDestroy(), 20);
+    },
+  });
+  assert.deepEqual(await get("/daemon/files/uploads.put", { body: Buffer.alloc(16_000_000) }), { status: 413, text: "too large", broken: "ECONNRESET" });
+});
+
+test("a daemon nobody answers for is said to be gone", async (t) => {
+  const { get, target } = await gated(t);
+  target.url = new URL("http://127.0.0.1:1");
+  const { status, text } = await get("/daemon/info");
+  assert.deepEqual({ status, text }, { status: 502, text: "ECONNREFUSED" });
+});
+
+test("only the page itself gets through", () => {
+  const from = (headers, method = "GET") => refusal({ method, headers: { host: "127.0.0.1:4151", ...headers } }, 4151);
+  assert.equal(from({}), undefined);
+  assert.equal(from({ host: "localhost:4151" }), undefined);
+  assert.equal(from({ "sec-fetch-site": "same-origin", origin: "http://127.0.0.1:4151", "x-mitt": "1" }, "POST"), undefined);
+  assert.equal(from({ "sec-fetch-site": "none" }), undefined, "opened from the address bar");
+
+  assert.match(from({ host: "evil.example" }), /Unknown host/, "a name that was pointed at this computer");
+  assert.match(from({ host: undefined }), /Unknown host/);
+  assert.match(from({ origin: "https://evil.example" }), /Cross-site/);
+  assert.match(from({ origin: "null" }), /Cross-site/, "a sandboxed frame");
+  assert.match(from({ "sec-fetch-site": "cross-site" }), /Cross-site/, "a picture, a link or a frame on another page, which has no origin");
+  assert.match(from({ "sec-fetch-site": "same-site" }), /Cross-site/, "another server on this computer");
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) assert.match(from({}, method), /x-mitt/);
+});
+
+test("the daemon is found from its home, and not when it is gone", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "mitt-gate-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  assert.equal(await daemonIn(home), undefined);
+  await writeFile(join(home, "daemon.json"), JSON.stringify({ url: "http://127.0.0.1:52011" }));
+  assert.equal(await daemonIn(home), undefined, "no token yet");
+  await writeFile(join(home, "token"), "secret\n");
+  assert.deepEqual(await daemonIn(home), { url: new URL("http://127.0.0.1:52011"), token: "secret" });
+});
+
+test("a page isn't called after another computer without the way to it", () => {
+  const { status, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url)), "--remote", "farm"], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(status, 2);
+  assert.match(stderr, /--daemon-home/);
+});

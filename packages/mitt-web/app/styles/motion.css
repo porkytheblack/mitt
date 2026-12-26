@@ -1,0 +1,234 @@
+/* How things come, go and change. What is on the page moves to its new place,
+   what is new comes from the thing that opened it, and leaving is quicker than
+   arriving. With reduced motion everything still happens, at once. */
+
+@keyframes sewing {
+  0% {
+    background-position: 100% 0;
+  }
+  60%,
+  100% {
+    background-position: 0 0;
+  }
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes vanish {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Up into place: a new row, a new message. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes unpop {
+  to {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* From one side, for steps that have an order. */
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes unfold {
+  from {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+@keyframes fold {
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* A word swapped for another in the same place. */
+@keyframes swap {
+  from {
+    opacity: 0;
+    filter: blur(3px);
+    transform: translateY(0.4em);
+  }
+}
+
+@keyframes nudge {
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+
+/* Opens to the height of what is in it. What is in it is cut off only while
+   it moves, so shadows and things on their way out show once it is open. */
+.unfold {
+  display: grid;
+  grid-template: 1fr / minmax(0, 1fr);
+  animation: unfold 0.42s var(--glide);
+}
+
+.unfold > * {
+  min-height: 0;
+  animation: cut-off 0.42s;
+}
+
+@keyframes cut-off {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+
+.unfold[data-state="closed"] {
+  animation: fold 0.24s var(--glide) forwards;
+}
+
+.unfold[data-state="closed"] > * {
+  overflow: hidden;
+}
+
+.swap {
+  display: inline-block;
+  animation: swap 0.3s var(--glide);
+}
+
+/* A box that follows the height of what is in it. */
+.smooth[data-moving] {
+  overflow: clip;
+}
+
+/* One choice of a few, with a thumb that slides to it. */
+.segmented {
+  position: relative;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+}
+
+.segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  border-radius: 999px;
+  background: var(--thumb);
+  box-shadow: 0 1px 3px rgba(20, 20, 18, 0.12), 0 0 0 1px rgba(20, 20, 18, 0.05);
+}
+
+.segmented[data-ready] .segmented-thumb {
+  transition: transform 0.42s var(--spring), width 0.42s var(--spring);
+}
+
+.segment {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--text-2);
+  transition: color 0.2s ease;
+}
+
+.segment:hover {
+  color: var(--text);
+}
+
+.segment[aria-checked="true"],
+.segment[aria-selected="true"] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Digits that roll to their next value. */
+.ticker {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ticker-digit {
+  display: inline-block;
+  height: 1.2em;
+  overflow: hidden;
+}
+
+.ticker-digit > span {
+  display: block;
+  transform: translateY(calc(var(--digit) * -1.2em));
+  transition: transform 0.6s var(--glide);
+}
+
+.ticker-digit > span > i {
+  display: block;
+  height: 1.2em;
+  font-style: normal;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    animation-play-state: running !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}

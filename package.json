@@ -1,0 +1,18 @@
+{
+  "name": "mitt-repository",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Mitt, an agent for your projects, with its daemon and its web front.",
+  "type": "module",
+  "scripts": {
+    "mitt": "node packages/mitt/bin/mitt.mjs",
+    "build": "pnpm --filter mitt-web build",
+    "typecheck": "pnpm -r --workspace-concurrency=1 typecheck",
+    "lint": "pnpm -r --workspace-concurrency=1 lint",
+    "test": "node --test scripts/*.test.mjs && pnpm -r --workspace-concurrency=1 test"
+  },
+  "engines": {
+    "node": ">=22.13"
+  },
+  "packageManager": "pnpm@10.28.2"
+}

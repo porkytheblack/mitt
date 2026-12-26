@@ -1,0 +1,303 @@
+/* The work, a line for each thing done, each with its kind's app tile. */
+
+.rows {
+  border-radius: 17px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+.row[data-fresh] {
+  animation: row-in 0.44s var(--glide);
+}
+
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.row-line {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 46px;
+  padding: 7px 14px 7px 12px;
+  text-align: left;
+}
+
+button.row-line {
+  transition: background 0.15s ease;
+}
+
+button.row-line:hover {
+  background: var(--bg-hover);
+}
+
+button.row-line:active .row-tile {
+  transform: scale(0.9);
+}
+
+.row-tile {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  transition: transform 0.35s var(--spring);
+}
+
+/* How it went, on its tile's corner, when that isn't simply "done". */
+.row-mark {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--bg-raised);
+  border-radius: 50%;
+  background: var(--clay);
+  scale: 0;
+  transition: scale 0.4s var(--bounce);
+}
+
+.row[data-status="error"] > .row-line .row-mark,
+.row[data-status="denied"] > .row-line .row-mark,
+.row[data-status="asking"] > .row-line .row-mark {
+  scale: 1;
+}
+
+.row[data-status="denied"] > .row-line .row-mark {
+  background: var(--text-3);
+}
+
+.row[data-status="asking"] > .row-line .row-mark {
+  background: var(--sun);
+}
+
+.row[data-status="stopped"] > .row-line .tile {
+  opacity: 0.6;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.row-verb {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+
+.row[data-fresh] > .row-line .row-verb {
+  animation: swap 0.3s var(--glide);
+}
+
+/* Light runs over the word while it works. */
+.row[data-status="running"] > .row-line .row-verb {
+  color: transparent;
+  background: linear-gradient(100deg, var(--text) 38%, var(--sun) 50%, var(--text) 62%) 0 0 / 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: shimmer 1.9s linear infinite paused;
+}
+
+.row[data-status="running"] > .row-line .tile::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 10px;
+  border: 1.5px solid var(--sun);
+  animation: ring 1.5s ease-out infinite paused;
+}
+
+@keyframes ring {
+  from {
+    opacity: 0.8;
+    transform: scale(0.92);
+  }
+  80%,
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+
+.row-target {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.row-target-plain {
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.row-detail {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+.row-detail[data-tone="ok"] {
+  background: var(--moss-wash);
+  color: var(--moss-text);
+}
+
+.row-detail[data-tone="bad"],
+.row[data-status="error"] > .row-line .row-word {
+  background: var(--clay-wash);
+  color: var(--clay-text);
+}
+
+.row-word {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.row[data-status="asking"] > .row-line .row-word {
+  background: var(--sun-wash);
+  color: var(--sun-text);
+}
+
+.row-auto {
+  flex-shrink: 0;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--blue-wash);
+  font-size: 12px;
+  color: var(--blue-text);
+}
+
+.row-body {
+  padding: 2px 12px 12px 49px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.row-review {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.row-group {
+  margin: 0 -4px 0 -10px;
+}
+
+.row-group .row {
+  border-top: 0;
+}
+
+.row-group .row-line {
+  min-height: 34px;
+  padding: 3px 10px;
+  border-radius: 10px;
+}
+
+.row-group .row-body {
+  padding: 4px 0 10px 40px;
+}
+
+/* As large as it is, but never so tall that it pushes the thread away: a tall one shows its top. */
+.seen {
+  --inset: 62px;
+  width: min(var(--wide, 420px), max(180px, 300px * var(--ratio, 1.5)), 100% - var(--inset));
+  aspect-ratio: max(var(--ratio, 1.5), 0.6);
+  margin: 0 12px 12px 49px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+}
+
+.seen .picture {
+  width: 100%;
+  height: 100%;
+}
+
+/* What a tool was given, by name. */
+.given {
+  display: grid;
+  gap: 7px;
+  padding: 10px 14px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 12px;
+  background: var(--bg-sunk);
+  font-size: 13px;
+}
+
+.given > div {
+  display: grid;
+  grid-template-columns: minmax(74px, max-content) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.given dt {
+  color: var(--text-3);
+}
+
+.given dt::first-letter {
+  text-transform: uppercase;
+}
+
+.given dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.call-path {
+  margin-bottom: 6px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.tool-error {
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--clay-wash);
+  color: var(--clay-text);
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 820px) {
+  .row-body {
+    padding-left: 12px;
+  }
+
+  .seen {
+    --inset: 24px;
+    margin-left: 12px;
+  }
+}

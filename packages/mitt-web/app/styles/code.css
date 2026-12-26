@@ -1,0 +1,365 @@
+/* Written text, and code in it or beside it. */
+
+.prose {
+  font-size: 15px;
+  line-height: 1.62;
+  overflow-wrap: anywhere;
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose > :last-child {
+  margin-bottom: 0;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose .code,
+.prose .table-wrap,
+.prose pre {
+  margin: 0 0 0.8em;
+}
+
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin: 1.25em 0 0.4em;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 1.35;
+}
+
+.prose h1 {
+  font-size: 18px;
+}
+
+.prose h2 {
+  font-size: 16.5px;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+
+.prose ul {
+  list-style: disc;
+}
+
+.prose ol {
+  list-style: decimal;
+}
+
+.prose li {
+  margin: 0.25em 0;
+}
+
+.prose li::marker {
+  color: var(--text-3);
+}
+
+.prose strong {
+  font-weight: 600;
+}
+
+.prose a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.prose a:hover {
+  text-decoration-color: currentColor;
+}
+
+.prose :not(pre) > code,
+code {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.86em;
+}
+
+.prose :not(pre) > code {
+  padding: 0.1em 0.4em;
+  border-radius: 5px;
+  background: var(--bg-press);
+}
+
+.prose blockquote {
+  padding-left: 1em;
+  border-left: 3px solid var(--line-2);
+  color: var(--text-2);
+}
+
+.prose hr {
+  margin: 1.4em 0;
+  border: 0;
+  border-top: 1px solid var(--line-2);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.prose th,
+.prose td {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose tr:last-child td {
+  border-bottom: 0;
+}
+
+.prose th {
+  font-weight: 600;
+  background: var(--bg-hover);
+}
+
+.code,
+.file,
+.diff,
+.plain {
+  border-radius: 12px;
+  background: var(--bg-sunk);
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.reply .code,
+.panel .file,
+.panel .diff {
+  background: var(--bg-raised);
+}
+
+.code code,
+.file code,
+.plain code {
+  font-size: inherit;
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 6px 5px 14px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.code-body,
+.code-body pre,
+.file-body,
+.file-body pre {
+  margin: 0;
+  background: transparent !important;
+}
+
+.code-body pre,
+pre.code-body {
+  padding: 12px 14px;
+  overflow-x: auto;
+}
+
+.file {
+  max-height: 420px;
+  overflow: auto;
+}
+
+.file-body pre,
+pre.file-body {
+  min-width: max-content;
+  padding: 10px 14px 10px 0;
+}
+
+.numbered .line {
+  counter-increment: line;
+}
+
+.numbered .line::before {
+  content: counter(line);
+  display: inline-block;
+  width: 3.4em;
+  margin-right: 1.2em;
+  text-align: right;
+  color: var(--text-3);
+  opacity: 0.7;
+  user-select: none;
+}
+
+.diff {
+  margin: 0;
+  padding: 8px 0;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.diff-line {
+  display: block;
+  min-width: max-content;
+  padding-right: 14px;
+  white-space: pre;
+}
+
+.diff-mark {
+  display: inline-block;
+  width: 2.4em;
+  text-align: center;
+  color: var(--text-3);
+  user-select: none;
+}
+
+.diff-same {
+  color: var(--text-2);
+}
+
+.diff-add {
+  background: var(--moss-wash);
+}
+
+.diff-add .diff-mark {
+  color: var(--moss-text);
+}
+
+.diff-del {
+  background: var(--clay-wash);
+}
+
+.diff-del .diff-mark {
+  color: var(--clay-text);
+}
+
+.diff-hunk {
+  margin-top: 6px;
+  color: var(--text-3);
+}
+
+.diff-hunk:first-child {
+  margin-top: 0;
+}
+
+/* A terminal is dark whatever the page is. */
+.terminal {
+  --text-2: rgba(238, 236, 228, 0.72);
+  --text-3: rgba(238, 236, 228, 0.5);
+  --line: rgba(255, 255, 250, 0.1);
+  --bg-hover: rgba(255, 255, 250, 0.1);
+  overflow: hidden;
+  border-radius: 12px;
+  background: #232321;
+  color: #eeece4;
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+[data-theme="dark"] .terminal {
+  background: #111110;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.terminal-command {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 8px 10px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-prompt {
+  flex-shrink: 0;
+  color: var(--sun);
+}
+
+.terminal-command .copy {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.terminal .copy:hover {
+  color: #eeece4;
+}
+
+.terminal-output {
+  margin: 0;
+  padding: 0 14px 12px;
+  max-height: 360px;
+  overflow: auto;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.terminal-exit {
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+}
+
+.terminal-exit[data-tone="ok"] {
+  color: #93d49d;
+}
+
+.terminal-exit[data-tone="bad"] {
+  color: #f2977c;
+}
+
+.plain {
+  margin: 0;
+  padding: 10px 14px;
+  max-height: 360px;
+  overflow: auto;
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.copy {
+  flex-shrink: 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--text-3);
+  transition: transform 0.35s var(--spring), background 0.12s ease, color 0.12s ease;
+}
+
+.copy:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.copy:active {
+  transform: scale(0.94);
+}
+
+.copy .swap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.copy .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--moss);
+}

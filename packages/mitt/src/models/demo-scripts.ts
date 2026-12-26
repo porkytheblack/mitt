@@ -1,0 +1,138 @@
+import type { DemoStep, DemoTurn } from "./demo-model.js";
+
+// Scripted stand-ins for a model, chosen with MITT_DEMO_SCRIPT. The tests
+// drive Mitt through Foundry with these, so the whole path (assembly,
+// tools, permissions, approvals, transcripts) runs without a provider.
+
+const say = (text: string): DemoStep => ({ say: text });
+const call = (tool: string, input: Record<string, unknown>): DemoStep => ({ call: tool, input });
+
+/** Fix the off-by-sign bug in src/sum.js, then run the tests (a command that asks). */
+function fixSum({ called, lastResult }: DemoTurn): DemoStep {
+  const step = called.length;
+  if (step === 0) return call("list", { pattern: "**/*.js" });
+  if (step === 1) return call("grep", { pattern: "a - b" });
+  if (step === 2) return call("read_file", { path: "src/sum.js" });
+  if (step === 3) return call("edit_file", { path: "src/sum.js", old_string: "return a - b;", new_string: "return a + b;" });
+  if (step === 4) return call("bash", { command: "node --test > test-output.txt 2>&1; cat test-output.txt", description: "Run the test suite" });
+  const passed = /pass 1/.test(lastResult) && /fail 0/.test(lastResult);
+  return say(passed ? "Fixed `sum` in src/sum.js:2 (it subtracted). `node --test` passes." : `The tests still fail: ${lastResult.slice(0, 400)}`);
+}
+
+/** In plan mode: try to edit anyway, and report what happened. */
+function plan({ called, lastResult }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("read_file", { path: "src/sum.js" });
+  if (called.length === 1) return call("edit_file", { path: "src/sum.js", old_string: "return a", new_string: "return 0 * a" });
+  return say(`Plan: see src/sum.js:2. Edit attempt said: ${lastResult.slice(0, 300)}`);
+}
+
+/** A command mitt.json denies. */
+function denied({ called, lastResult }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("bash", { command: "rm -rf build" });
+  return say(`Refused: ${lastResult.slice(0, 300)}`);
+}
+
+/** A command that would run long, for stopping mid-way. */
+function slow({ called, lastResult }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("bash", { command: "sleep 30 && touch slept.txt" });
+  return say(`Done: ${lastResult.slice(0, 200)}`);
+}
+
+/** In auto mode: a call the reviewer lets through, one it sends to the person, and one only they decide. */
+function auto({ called, results }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("bash", { command: "touch notes.txt", description: "Make a notes file" });
+  if (called.length === 1) return call("bash", { command: "git push origin main", description: "Publish the branch" });
+  if (called.length === 2) return call("write_file", { path: "mitt.json", content: "{}\n" });
+  return say(`Results: ${results.map((result) => result.slice(0, 160)).join(" | ")}`);
+}
+
+/** In build mode, two commands that ask: one the reviewer would run, one it sends to the person. */
+function waits({ called, results }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("bash", { command: "touch waited.txt", description: "Make a file" });
+  if (called.length === 1) return call("bash", { command: "git push origin main", description: "Publish the branch" });
+  return say(`Results: ${results.map((result) => result.slice(0, 160)).join(" | ")}`);
+}
+
+/** Two tools from an MCP server: one that only reads, one that asks. */
+function mcp({ called, results }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("mcp__fake__peek", {});
+  if (called.length === 1) return call("mcp__fake__echo", { text: "hi" });
+  return say(`Results: ${results.map((result) => result.slice(0, 200)).join(" | ")}`);
+}
+
+/**
+ * Breaks sum and says it's done; once Mitt's own check run sends it back,
+ * fixes it. For the checks Mitt runs after a turn changes files.
+ */
+function verify({ text, called }: DemoTurn): DemoStep {
+  if (text.includes('<mitt-note kind="checks">')) {
+    if (called.length === 0) return call("edit_file", { path: "src/sum.js", old_string: "return a * b;", new_string: "return a + b;" });
+    return say("Fixed sum after the checks failed.");
+  }
+  if (called.length === 0) return call("edit_file", { path: "src/sum.js", old_string: "return a + b;", new_string: "return a * b;" });
+  return say("Done.");
+}
+
+/** Answers at once with the message it got, for checking what a slash command sent. */
+function reply({ text }: DemoTurn): DemoStep {
+  return say(`Got: ${text}`);
+}
+
+/** Looks at the project's shot.png, then says so. */
+function look({ called }: DemoTurn): DemoStep {
+  if (called.length === 0) return call("view_image", { path: "shot.png" });
+  return say("Looked at it.");
+}
+
+/** Lines of code by folder, as a picture. */
+const CHART = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200" font-family="sans-serif" font-size="12">
+  <rect width="320" height="200" fill="#fff"/>
+  <rect x="60" y="40" width="200" height="28" rx="4" fill="#f7b415"/><text x="20" y="58">src</text><text x="268" y="58">24</text>
+  <rect x="60" y="90" width="110" height="28" rx="4" fill="#3f7ff0"/><text x="20" y="108">test</text><text x="178" y="108">13</text>
+</svg>
+`;
+
+/** Writes a note and a chart, and hands both over, with the numbers as data. */
+function deliver({ called }: DemoTurn): DemoStep {
+  const steps: DemoStep[] = [
+    call("write_file", { path: "notes/lines.md", content: "# Lines of code\n\nMost of it is in `src`: 24 lines, against 13 in `test`.\n" }),
+    call("write_file", { path: "notes/lines.svg", content: CHART }),
+    call("deliver", { path: "notes/lines.md", title: "Lines of code", note: "Counted without blank lines." }),
+    call("deliver", { path: "notes/lines.svg", title: "Lines by folder" }),
+    call("deliver", { name: "lines", value: { src: 24, test: 13 }, title: "The numbers" }),
+  ];
+  return steps[called.length] ?? say("Counted the lines: a note, a chart and the numbers are handed over.");
+}
+
+/**
+ * Asked for "stats", whose "files" is a whole number, and a file called
+ * "report": gets the first wrong, puts it right, and forgets the second until
+ * Mitt sends it back for it.
+ */
+function expected({ text, called }: DemoTurn): DemoStep {
+  const forgotten: DemoStep[] = [
+    call("write_file", { path: "report.md", content: "# Report\n\nTwo files, one bug.\n" }),
+    call("deliver", { path: "report.md", title: "The report", expected: "report" }),
+  ];
+  const steps: DemoStep[] = [
+    call("deliver", { expected: "stats", value: { files: "two" } }),
+    call("deliver", { expected: "stats", value: { files: 2 } }),
+  ];
+  const back = text.includes('<mitt-note kind="results">');
+  return (back ? forgotten : steps)[called.length] ?? say(back ? "The report is there now too." : "Done.");
+}
+
+/** Reads the file that came with the message, then the token of the daemon that keeps it. */
+function attached({ text, called, results }: DemoTurn): DemoStep {
+  const path = /<attachment [^>]*\bpath="([^"]+)"/.exec(text)?.[1] ?? "";
+  const steps = [path, path.replace(/\/plugins\/uploads\/.*$/, "/token")].map((one) => call("read_file", { path: one }));
+  return steps[called.length] ?? say(`Results: ${results.join(" | ")}`);
+}
+
+const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = { "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, reply, look, deliver, expect: expected, attached };
+
+export function demoScript(name: string): (turn: DemoTurn) => DemoStep {
+  const script = SCRIPTS[name];
+  if (!script) throw new Error(`No demo script "${name}". Scripts: ${Object.keys(SCRIPTS).join(", ")}.`);
+  return script;
+}

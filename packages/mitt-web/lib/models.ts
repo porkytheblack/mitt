@@ -1,0 +1,88 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import type { ModelPricing, ProviderModels, SessionInfo, Thinking } from "./types";
+
+export const THINKING_LABEL: Record<Thinking, string> = { auto: "Auto", off: "Off", low: "Low", medium: "Medium", high: "High" };
+
+/** 1M, 131k, 8.2k. */
+export function shortTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${+(tokens / 1_000_000).toFixed(tokens % 1_000_000 ? 1 : 0)}M`;
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(tokens >= 10_000 ? 0 : 1)}k`;
+  return String(tokens);
+}
+
+/** $0.42, $12.30; a spend under a cent reads as one. */
+export function money(dollars: number): string {
+  if (dollars > 0 && dollars < 0.01) return "<$0.01";
+  return `$${dollars.toFixed(2)}`;
+}
+
+/** A price per million tokens: $3, $0.44, $0.075. */
+function perMillion(dollars: number): string {
+  return `$${dollars >= 1 ? +dollars.toFixed(2) : +dollars.toFixed(3)}`;
+}
+
+/** "$0.44 in · $0.87 out", per million tokens. */
+export function priceText(pricing: ModelPricing): string {
+  return `${perMillion(pricing.input)} in · ${perMillion(pricing.output)} out`;
+}
+
+/** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
+export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
+
+/**
+ * Where a context window sits between 8k and 2M tokens, on a log scale, as a
+ * share of the gauge: a 1M window and a 200k one look different at a glance.
+ */
+export function windowShare(tokens: number): number {
+  const share = Math.log(tokens / 8_000) / Math.log(2_000_000 / 8_000);
+  return Math.min(1, Math.max(0.04, share));
+}
+
+/** Every model the config's providers list, read once per opening. */
+export function useModelLists(open: boolean) {
+  const [lists, setLists] = useState<ReadonlyArray<ProviderModels>>();
+  const [error, setError] = useState<string>();
+  const [refreshing, setRefreshing] = useState(false);
+  const read = useCallback(async (refresh: boolean) => {
+    setError(undefined);
+    if (refresh) setRefreshing(true);
+    try {
+      setLists(await api.models(refresh));
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure));
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (open) void read(false);
+  }, [open, read]);
+  return { lists, error, refreshing, refresh: () => void read(true) };
+}
+
+/**
+ * What the session on screen runs on and has spent: read when it opens, when
+ * a turn ends, and when its model changes.
+ */
+export function useSessionInfo(projectId: string | null, sessionId: string | null, running: boolean, version: unknown) {
+  const [info, setInfo] = useState<SessionInfo>();
+  const asked = useRef(0);
+  const read = useCallback(() => {
+    if (!projectId || !sessionId) {
+      setInfo(undefined);
+      return;
+    }
+    const ask = ++asked.current;
+    api.sessionInfo(projectId, sessionId).then(
+      (found) => ask === asked.current && setInfo(found),
+      () => undefined,
+    );
+  }, [projectId, sessionId]);
+  useEffect(() => {
+    setInfo(undefined);
+  }, [sessionId]);
+  // A turn's end is when its spend is written; the start shows the model it runs on.
+  useEffect(read, [read, running, version]);
+  return { info, reload: read };
+}

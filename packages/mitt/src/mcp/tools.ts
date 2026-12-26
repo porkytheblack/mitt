@@ -1,0 +1,217 @@
+import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
+import { DaemonError } from "mitt-daemon/client";
+import { z } from "zod";
+import type { Mitt } from "../client/mitt.js";
+import type { Folders } from "./folders.js";
+import { giveOutput } from "./results.js";
+import type { Roots } from "./roots.js";
+import { paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
+import { pageOf } from "./transcript.js";
+
+/** What a tool answers with. A text is Mitt's own to put into words; anything else goes as it is. */
+export type Answer = string | CallToolResult["content"];
+
+/** One call of a tool: the Mitt it reaches, and who asks. */
+export interface Visit extends Listener {
+  readonly mitt: Mitt;
+  readonly roots: Roots;
+  readonly signal: AbortSignal;
+}
+
+export interface Tool<Takes extends z.ZodRawShape = z.ZodRawShape> {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+  /** What it does to the world, for a client that asks its user before some. */
+  readonly annotations: ToolAnnotations;
+  readonly takes: Takes;
+  run(given: z.output<z.ZodObject<Takes>>, visit: Visit): Promise<Answer>;
+}
+
+/** What the tools are made for. */
+export interface Setting {
+  /** Whether the driver may answer for the person. */
+  readonly approve: boolean;
+  /** Whose Mitt it is, in words: `this computer`. */
+  readonly where: string;
+  /** Where files come from and results go on this computer. */
+  readonly folders: Folders;
+  /** Where work is done when the driver names no project. */
+  readonly project?: string;
+}
+
+/** Lets a tool's `run` know what it takes, among others that take something else. */
+const tool = <Takes extends z.ZodRawShape>(one: Tool<Takes>): Tool => one as unknown as Tool;
+
+const LOOKS: ToolAnnotations = { readOnlyHint: true, openWorldHint: false };
+const WORKS: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true };
+
+const session = z.string().min(1).describe("The session's id, as mitt_start or mitt_projects gave it");
+const files = z.array(z.string().min(1)).max(50).optional().describe("Paths of files on this computer that go with the message. The session gets copies");
+const message = z.string().trim().min(1);
+const expects = z.array(z.strictObject({
+  name: z.string().describe('What it goes by: "report", "model", "stats"'),
+  kind: z.enum(["file", "json"]).describe("A file, or a JSON value"),
+  description: z.string().optional().describe("What it must be, for the session's agent"),
+  required: z.boolean().optional().describe("Whether the work isn't done without it. Default true"),
+  match: z.array(z.string()).optional().describe('A file: patterns for its name, such as ["*.glb"]'),
+  atLeast: z.number().int().min(1).optional().describe("Files: how many. Default 1"),
+  schema: z.record(z.string(), z.unknown()).optional().describe("JSON: the JSON Schema it must meet"),
+}));
+
+const WAIT = "mitt_wait tells you when it is done or needs something.";
+
+export const toolsFor = (setting: Setting): Tool[] => [
+  projects(setting),
+  start(setting),
+  send(setting),
+  wait(),
+  read,
+  ...(setting.approve ? [answer] : []),
+  output(setting),
+  stop,
+];
+
+const projects = ({ where, project }: Setting): Tool => tool({
+  name: "mitt_projects",
+  title: "Mitt's projects, kits and sessions",
+  description: "What there is to work in and with: the projects Mitt knows and which other folders it takes, the kits that set a session up for a kind of work, and the latest sessions.",
+  annotations: LOOKS,
+  takes: {},
+  async run(_given, { mitt, roots }) {
+    const known = await mitt.projects();
+    const [kits, sessions] = await Promise.all([mitt.kits(), mitt.sessions(20)]);
+    return tellAll({ where, roots: roots.told, projects: known, kits, sessions, ...(project ? { start: project } : {}) });
+  },
+});
+
+const modes = ({ approve }: Setting) => z.enum(approve ? ["build", "plan", "auto"] : ["build", "plan"]).optional();
+const about = ({ approve }: Setting): string =>
+  `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${approve ? "; auto has a reviewer answer what build would ask, and leaves the rest to you" : ""}`;
+
+const start = (setting: Setting): Tool => tool({
+  name: "mitt_start",
+  title: "Start a Mitt session",
+  description: `Gives Mitt work in a project's folder, in a session of its own. It works by itself from then on; ${WAIT}`,
+  annotations: WORKS,
+  takes: {
+    message: message.describe("What to do, with all its agent needs to know: it sees nothing of your conversation"),
+    project: z.string().min(1).optional().describe(`The folder to work in${setting.project ? `. Default: ${setting.project}` : ""}`),
+    create: z.boolean().optional().describe("Makes the folder when it isn't there"),
+    kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
+    mode: modes(setting).describe(`Default: build. ${about(setting)}`),
+    files,
+    expects: expects.optional().describe("What it is to hand over. That is checked, and its agent sent back for what is missing"),
+    title: z.string().optional().describe("What to call the session. Default: how the message begins"),
+    worktree: z.boolean().optional().describe("Works in a git worktree of its own, apart from the user's checkout and from other sessions"),
+  },
+  async run({ project = setting.project, files: paths, ...work }, { mitt, roots, signal }) {
+    if (project === undefined) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
+    try {
+      const { id } = await mitt.start({ ...work, project, files: paths?.map((path) => setting.folders.file(path)), signal });
+      return `Session ${quoted(id)} is at work. ${WAIT}`;
+    } catch (error) {
+      if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });
+      throw error;
+    }
+  },
+});
+
+const send = (setting: Setting): Tool => tool({
+  name: "mitt_send",
+  title: "Send a Mitt session a message",
+  description: "Gives a session more to do, or an answer. While it works, its agent reads the message at its next step; otherwise its next turn starts.",
+  annotations: WORKS,
+  takes: {
+    session,
+    message,
+    files,
+    expects: expects.optional().describe("What it is to hand over from now on, instead of what was asked of it before"),
+    mode: modes(setting).describe(`Default: the one it is in. ${about(setting)}`),
+  },
+  async run({ session: id, message: text, files: paths, ...more }, { mitt, signal }) {
+    const { joined, leftAuto } = await mitt.session(id).send(text, { ...more, files: paths?.map((path) => setting.folders.file(path)), signal });
+    return [
+      joined ? "It is at work already, and its agent reads this at its next step." : "It is at work on this.",
+      ...(leftAuto ? ["It was in auto mode, which is only for who may answer for the user, so it is in build mode now: what it can't check asks them."] : []),
+      WAIT,
+    ].join(" ");
+  },
+});
+
+function wait(): Tool {
+  /**
+   * What the driver has heard of each session, to tell its user: the approvals
+   * only they can give, for which waiting again is waiting for them, and what
+   * they haven't allowed the project, which needs no saying twice.
+   */
+  const told = new Map<string, { readonly approvals: ReadonlyArray<string>; readonly untrusted: string }>();
+  return tool({
+    name: "mitt_wait",
+    title: "Wait for a Mitt session",
+    description: "Waits until a session is done or needs something, and tells how it stands: what it did, what it handed over, what it waits for, and what to do next. When the time is up before that, it works on: call this again.",
+    annotations: LOOKS,
+    takes: { session, seconds: z.number().min(0).max(3_600).default(45).describe("The longest to wait, which must be less than your tools may take. 0 only looks") },
+    async run({ session: id, seconds }, visit) {
+      const before = told.get(id);
+      const state = await visit.mitt.session(id).wait({ seconds, known: before?.approvals, signal: visit.signal });
+      const theirs = state.approvals.filter(({ reserved }) => reserved || !visit.approve);
+      const untrusted = JSON.stringify(state.untrusted ?? []);
+      told.set(id, { approvals: theirs.map((approval) => approval.id), untrusted });
+      return tellState(untrusted === before?.untrusted ? { ...state, untrusted: [] } : state, visit);
+    },
+  });
+}
+
+const read = tool({
+  name: "mitt_read",
+  title: "Read a Mitt session",
+  description: "What was said and done in a session: the latest page of it or, with before, the page before one you have read.",
+  annotations: LOOKS,
+  takes: { session, before: z.string().optional().describe("Where the page is to end, as the last one said") },
+  async run({ session: id, before }, { mitt }) {
+    const page = await pageOf(mitt.session(id), before);
+    const earlier = page.before ? ` mitt_read with before ${quoted(page.before)} has what came before.` : "";
+    return paragraphs([`Messages ${page.first} to ${page.last} of ${page.total}.${earlier} All that follows was said and done there; long inputs and results of tools are cut.`], [page.text || "(Nothing to read in these.)"]);
+  },
+});
+
+const answer = tool({
+  name: "mitt_answer",
+  title: "Answer a Mitt session for the user",
+  description: "Answers what a session waits for, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
+  annotations: WORKS,
+  takes: { session, approval: z.string().min(1).describe("Its id, as mitt_wait gave it"), decision: z.enum(["approve", "deny"]) },
+  async run({ session: id, approval, decision }, { mitt }) {
+    const { status, already } = await mitt.session(id).answer(approval, decision);
+    return already ? `It needed no answer any more: it was ${status} before yours came. ${WAIT}` : `It is ${status}, and the session goes on. ${WAIT}`;
+  },
+});
+
+const output = ({ folders }: Setting): Tool => tool({
+  name: "mitt_output",
+  title: "Get what a Mitt session handed over",
+  description: "One result of a session: a text or a picture as it is, anything else saved to a file. With folder it is saved there whatever it is, under its own name; no file that is there is replaced.",
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  takes: {
+    session,
+    result: z.string().min(1).describe("Its name, as mitt_wait gave it"),
+    version: z.number().int().min(1).optional().describe("Default: the latest"),
+    folder: z.string().min(1).optional().describe("A folder on this computer to save it in"),
+  },
+  async run({ session: id, result, version, folder }, { mitt, signal }) {
+    const of = mitt.session(id);
+    return giveOutput(of, await of.output(result, signal), folders, folder, { version, signal });
+  },
+});
+
+const stop = tool({
+  name: "mitt_stop",
+  title: "Stop a Mitt session",
+  description: "Stops what a session is doing. What it did stays, and mitt_send has it go on.",
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  takes: { session },
+  async run({ session: id }, { mitt }) {
+    return (await mitt.session(id).stop()) ? "It is stopped. What it did until then is kept." : "It wasn't at work.";
+  },
+});

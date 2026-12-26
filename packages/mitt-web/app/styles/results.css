@@ -1,0 +1,119 @@
+/* What a session hands back, as cards in the thread where it happened. Each
+   shows what it is: see previews.css. */
+
+/* Several handed over together lie two to a row; one on its own takes it all. */
+.results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.result {
+  container: result / inline-size;
+  align-self: start;
+  overflow: hidden;
+  border-radius: 17px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.25s ease;
+}
+
+.result:hover {
+  box-shadow: var(--shadow-float);
+}
+
+.result[data-replaced],
+.result:nth-child(odd of :not([data-replaced])):nth-last-child(1 of :not([data-replaced])) {
+  grid-column: 1 / -1;
+}
+
+/* Put on the bench: it comes up from below, a little askew, and settles. */
+.result[data-fresh] {
+  transform-origin: 20% 100%;
+  animation: hand-over 0.7s var(--spring);
+}
+
+.result[data-fresh] .tile {
+  animation: pop 0.55s var(--bounce) 0.22s both;
+}
+
+@keyframes hand-over {
+  from {
+    opacity: 0;
+    transform: translateY(34px) rotate(-1.8deg) scale(0.94);
+  }
+}
+
+.result-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 9px 9px 12px;
+}
+
+.result-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.result-text {
+  min-width: 0;
+  display: grid;
+}
+
+.result-title,
+.result-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-title {
+  font-weight: 500;
+}
+
+.result-about {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.result-foot .pill {
+  margin: 0 4px;
+}
+
+.result-note {
+  padding: 0 16px 14px 49px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  text-wrap: pretty;
+}
+
+/* Handed over again since: what is left of it is a line. */
+.result[data-replaced] {
+  background: var(--bg-hover);
+  box-shadow: none;
+}
+
+.result[data-replaced] .result-foot {
+  padding: 5px 9px 5px 12px;
+}
+
+.result[data-replaced] .tile {
+  filter: grayscale(1);
+  opacity: 0.6;
+}
+
+.result[data-replaced] .result-title {
+  color: var(--text-2);
+}
+
+@media (max-width: 560px) {
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

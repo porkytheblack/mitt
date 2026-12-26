@@ -1,0 +1,50 @@
+/* The glove. Painted small and scaled up, so its pixels stay square. */
+
+.mitt {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.mitt-mark {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.mitt-mark > .mitt,
+.mitt-body > .mitt {
+  position: absolute;
+  max-width: none;
+  pointer-events: none;
+}
+
+/* Its ledge has no height: it is the top edge of whatever comes next. */
+.mitt-ledge {
+  position: relative;
+  z-index: 4;
+  height: 0;
+  margin: 0 14px;
+  pointer-events: none;
+}
+
+.mitt-body {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.mitt-body:active {
+  cursor: grabbing;
+}
+
+.mitt-body[data-resizing],
+.mitt-body[data-resizing] > .mitt {
+  transition: width 0.5s var(--glide), height 0.5s var(--glide), left 0.5s var(--glide), top 0.5s var(--glide), transform 0.5s var(--glide);
+}

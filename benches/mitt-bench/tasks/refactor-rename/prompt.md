@@ -1,0 +1,1 @@
+Rename the exported function fmtPrice (src/money.js) to formatPrice everywhere it is defined, imported, re-exported or called, tests included. Behaviour must not change and no alias for the old name may remain. The tests must pass.

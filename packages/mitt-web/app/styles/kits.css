@@ -1,0 +1,137 @@
+/* Kits: what Mitt is set up for. Each is a card with the glove in it, on a
+   shelf in the kit's colour. */
+
+.kits {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: 14px;
+  padding-top: 3px;
+}
+
+.kit {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 19px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  animation: rise 0.45s var(--spring) backwards;
+  transition: transform 0.4s var(--spring), box-shadow 0.25s ease;
+}
+
+.kit:nth-child(2) {
+  animation-delay: 0.05s;
+}
+
+.kit:nth-child(n + 3) {
+  animation-delay: 0.1s;
+}
+
+.kit[data-used] {
+  box-shadow: var(--shadow-card), 0 0 0 2px color-mix(in srgb, var(--kit) 62%, transparent);
+}
+
+/* The one that isn't there yet. */
+.kit-own {
+  --kit: var(--sun);
+}
+
+.kit-shelf {
+  position: relative;
+  height: 92px;
+  padding: 14px 16px;
+  overflow: hidden;
+  background: radial-gradient(circle, color-mix(in srgb, var(--kit) 26%, transparent) 1px, transparent 1.4px) 0 0 / 12px 12px, color-mix(in srgb, var(--kit) 13%, var(--bg-raised));
+}
+
+.kit-shelf > .mitt {
+  position: absolute;
+  right: 10px;
+  bottom: -4px;
+}
+
+.kit-text {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  padding: 14px 18px 0;
+}
+
+.kit-text h3 {
+  font-size: 15.5px;
+  font-weight: 600;
+  letter-spacing: -0.006em;
+}
+
+.kit-text > p {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.kit-text > .set-note {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.kit-text > .problem {
+  margin-top: 6px;
+}
+
+.kit-needs {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.kit-need {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.kit-need > .icon {
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  color: var(--clay-text);
+}
+
+.kit-need[data-optional] > .icon {
+  color: var(--text-3);
+}
+
+.kit-need[data-found] > .icon {
+  color: var(--moss-text);
+}
+
+.kit-need code {
+  font-size: 12px;
+}
+
+.kit-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 0 12px 0 16px;
+}
+
+.kit-foot .pill {
+  min-height: 28px;
+  padding: 0 12px 0 9px;
+  font-size: 12.5px;
+}
+
+.kit-foot .pill .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.set-lead.kits-note {
+  margin: 6px 6px 0;
+}

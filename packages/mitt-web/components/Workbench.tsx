@@ -1,0 +1,568 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { activeTasks } from "@/lib/activity";
+import { useAlerts } from "@/lib/alerts";
+import { api } from "@/lib/api";
+import type { Attachment } from "@/lib/attachments";
+import { useTurnChanges } from "@/lib/changes";
+import { useConversation, useSession } from "@/lib/chat";
+import { useConfig, useKitChoice, useMode, useModelChoice } from "@/lib/choices";
+import { useComputer } from "@/lib/computer";
+import { hasPart, useDaemon } from "@/lib/daemon";
+import { driverOf } from "@/lib/drivers";
+import { useFollow } from "@/lib/follow";
+import { useGitStatus } from "@/lib/git";
+import type { EventHub, HubStatus } from "@/lib/hub";
+import { SessionImages } from "@/lib/images";
+import { KIT_SETTING, PLAIN_KIT, threadOf } from "@/lib/kits";
+import { KnownNames, useKnown } from "@/lib/known";
+import { useMoments, useMood } from "@/lib/moments";
+import { usePresence } from "@/lib/motion";
+import { usePanel } from "@/lib/panel";
+import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
+import { useProject } from "@/lib/project";
+import { SessionResults, useResults } from "@/lib/results";
+import type { Place, Section, StagePlace } from "@/lib/routes";
+import { useRunCounts } from "@/lib/runs";
+import { isArchived } from "@/lib/session-list";
+import { useSessions } from "@/lib/sessions";
+import { useSetup, useSlashCommands } from "@/lib/setup";
+import { useShortcuts } from "@/lib/shortcuts";
+import { useStart, type ProjectChoice } from "@/lib/start";
+import { latestTasks, type Item, type ToolItem } from "@/lib/timeline";
+import { commandsOf, type ListedSession } from "@/lib/types";
+import { useDrop } from "@/lib/use-drop";
+import { UndoTray } from "./chat/Changes";
+import { Thread, type RunFooters } from "./chat/Thread";
+import { Approvals, type Decide } from "./dock/Approvals";
+import { Composer, type ComposerHandle, type Spot } from "./dock/Composer";
+import { SessionPlace, StartPlace } from "./dock/Place";
+import { StatusStrip } from "./dock/Status";
+import { Travels } from "./dock/Travels";
+import { TrustStrip, TrustTray } from "./dock/Trust";
+import { HomeBelow, HomeWords } from "./home/Home";
+import { Sky } from "./home/Sky";
+import { MittStage, type MittHandle } from "./mitt/MittStage";
+import { SettingsNav } from "./settings/Nav";
+import { SettingsPage } from "./settings/Settings";
+import { usePageActions, usePalette } from "./shell/actions";
+import { Palette } from "./shell/Palette";
+import { Sidebar } from "./shell/Sidebar";
+import { SidePanel } from "./shell/SidePanel";
+import { TopBar } from "./shell/TopBar";
+import { ExpectTray } from "./trays/ExpectTray";
+import { HelpTray } from "./trays/HelpTray";
+import { KitTray } from "./trays/KitTray";
+import { ModelTray } from "./trays/ModelTray";
+import { ProjectTray } from "./trays/ProjectTray";
+import { Icon } from "./ui/Icon";
+import type { MenuItem } from "./ui/Menu";
+import { useTray } from "./ui/Tray";
+
+/** Where Mitt sums up earlier work when the model's window isn't known. */
+const COMPACT_AT = 150_000;
+/** How many CSS pixels one of the glove's own takes: whole ones on the screen, or it blurs. */
+const mittScale = (wanted: number) => Math.max(1, Math.round(wanted * window.devicePixelRatio) / window.devicePixelRatio);
+const MITT_ON_HOME = 3;
+const MITT_IN_SESSION = 1.5;
+
+const waitingCalls = (items: ReadonlyArray<Item>): ToolItem[] => items.filter((item): item is ToolItem => item.kind === "tool" && item.approval?.status === "pending");
+
+function lastSaid(items: ReadonlyArray<Item>): string | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.kind === "user" && !item.event) return item.text;
+  }
+  return undefined;
+}
+
+/** "Not now" on what a project wants to run, by key: anything new that waits shows again. */
+function useDismissed<T extends { readonly key: string }>(waiting: ReadonlyArray<T>) {
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const left = useMemo(() => waiting.filter((item) => !dismissed.has(item.key)), [waiting, dismissed]);
+  return { left, dismiss: () => setDismissed(new Set(waiting.map((item) => item.key))) };
+}
+
+/** Under the thread's end, once the person has scrolled away from it. */
+function Latest({ away, running, onJump }: { away: boolean; running: boolean; onJump: () => void }) {
+  const { ref, present, state } = usePresence<HTMLButtonElement>(away);
+  if (!present) return null;
+  return (
+    <button type="button" className="jump" ref={ref} data-state={state} onClick={onJump} aria-label="Go to the latest">
+      <Icon name="arrowDown" />
+      {running ? "Latest" : null}
+    </button>
+  );
+}
+
+export interface WorkbenchProps {
+  readonly place: Place;
+  readonly navigate: (place: Place, how?: "push" | "replace") => void;
+  readonly hub: EventHub;
+  readonly hubStatus: HubStatus;
+}
+
+/**
+ * The page once the daemon answers: every project's sessions on the left, the
+ * one on screen (or a new one) in the middle, its details on the right. The
+ * settings open over the middle, which stays as it was under them.
+ */
+export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
+  // The last place that isn't the settings: what is under them.
+  const [stage, setStage] = useState<StagePlace>(place.kind === "settings" ? { kind: "home" } : place);
+  if (place.kind !== "settings" && place !== stage) setStage(place);
+  const settings = place.kind === "settings" ? place : undefined;
+
+  const sessions = useSessions(hub);
+  const daemon = useDaemon(hub);
+  const computer = useComputer();
+  const [pinned, togglePin] = usePinned();
+  const [theme, setTheme] = usePreference<Theme>("theme");
+  const [, setSidebar] = usePreference<"open" | "closed">("sidebar");
+  const [zen, setZen] = usePreference<"on" | "off">("zen");
+  const [glove, setGlove] = usePreference<"on" | "off">("mitt");
+  const { config, putConfig } = useConfig();
+  const [renameAsked, setRenameAsked] = useState(0);
+  const [palette, setPalette] = useState(false);
+  const projectTray = useTray("project");
+  const kitTray = useTray("kit");
+  const modelTray = useTray("model");
+  const trustTray = useTray("trust");
+  const undoTray = useTray("undo");
+  const expectTray = useTray("expect");
+  const helpTray = useTray("help");
+  const composer = useRef<ComposerHandle>(null);
+  const mitt = useRef<MittHandle>(null);
+
+  // ── The session on screen, or where the next one starts ────────────────
+  const inSession = stage.kind === "session";
+  const sessionId = inSession ? stage.sessionId : null;
+  const start = useStart(stage, (sessions.listed[0] ?? sessions.sessions?.[0])?.instance);
+  const session = useSession(stage, sessions.sessions);
+  const archived = session !== undefined && isArchived(session);
+  const projectId = inSession ? stage.projectId : start.choice?.id ?? null;
+  const { project, trust, allow } = useProject(projectId, hub);
+  const { state, controller } = useConversation(stage, hub, {
+    onCreated: (created) => {
+      sessions.put(created);
+      start.setKit(undefined);
+      start.setExpects([]);
+      navigate({ kind: "session", projectId: created.instance.id, sessionId: created.id }, "replace");
+    },
+    onSettled: sessions.refresh,
+    onUnsent: (message) => composer.current?.restore(message),
+  });
+  const { items, running } = state;
+  // The first message is in the thread before its session exists.
+  const atHome = !inSession && items.length === 0;
+  const at = atHome ? "home" : "session";
+  const [mode, setMode] = useMode(stage, session, project, projectId);
+  const model = useModelChoice(stage, { session, project, config, running, onChanged: sessions.refresh });
+  const changes = useTurnChanges(session, hub);
+  const git = useGitStatus(session?.workspace.root, hub);
+  const counts = useRunCounts(sessionId, hub);
+  const images = useMemo(() => (sessionId && projectId ? { projectId, sessionId } : null), [sessionId, projectId]);
+
+  const changed = changes.records.some((record) => !record.undoneAt && record.files.length > 0);
+  const { app, show: showApp, toggle: togglePanel } = usePanel(sessionId, changed);
+
+  // ── What it hands back ─────────────────────────────────────────────────
+  const results = useResults(sessionId, hub);
+  const [whole, setWhole] = useState<{ readonly sessionId: string; readonly result: string | undefined }>();
+  const showResult = useCallback(
+    (result: string | undefined) => {
+      if (!sessionId) return;
+      setWhole({ sessionId, result });
+      if (result) showApp("results");
+    },
+    [sessionId, showApp],
+  );
+  const handed = useMemo(() => (sessionId ? { sessionId, open: showResult } : null), [sessionId, showResult]);
+  const keepsResults = hasPart(daemon, "outputs");
+  const expect = useMemo(() => (keepsResults ? () => expectTray.show() : undefined), [keepsResults, expectTray]);
+
+  // ── What it is set up for, and what can be used here ───────────────────
+  // While the settings are open, what they are about; read again after them,
+  // and after a turn, since the agent may have written a skill.
+  const setup = useSetup(settings ? settings.projectId : projectId, running);
+  // Kits are chosen and added in the settings too, so they are read again once those close.
+  const kits = useKitChoice(stage, { session, projectId, start, info: model.info, version: settings === undefined, onSession: sessions.refresh, onProject: setup.reload });
+  const { kit } = kits;
+  // The helpers of the project's kit aren't there in a session that began with another.
+  const agents = useMemo(() => (setup.setup?.agents ?? []).filter((agent) => agent.on && !agent.shadowed && (!agent.kit || agent.kit === kit?.id)), [setup.setup, kit?.id]);
+  const commands = useSlashCommands(setup.setup, commandsOf(project), model.info?.commands);
+  const known = useKnown(commands, agents);
+  const waitingTrust = useMemo(() => (trust ?? []).filter((item) => !item.allowed), [trust]);
+  const { left: askTrust, dismiss: dismissTrust } = useDismissed(waitingTrust);
+  const allowWaiting = useCallback(() => allow(waitingTrust.map((item) => item.key)), [allow, waitingTrust]);
+
+  // ── The glove ──────────────────────────────────────────────────────────
+  const [writing, setWriting] = useState(false);
+  const mood = useMood(state, writing);
+  useMoments(state, mitt);
+  const onWriting = useCallback((spot: Spot | undefined) => {
+    setWriting(spot !== undefined);
+    mitt.current?.watch(spot);
+  }, []);
+  const dropping = useDrop({
+    enabled: !settings,
+    onOver: (x) => mitt.current?.chase(x),
+    onLeave: () => mitt.current?.play("glance"),
+    onDrop: (files) => {
+      composer.current?.attach(files);
+      mitt.current?.play("caught");
+    },
+  });
+
+  // ── Going places ───────────────────────────────────────────────────────
+  const focus = useCallback(() => requestAnimationFrame(() => composer.current?.focus()), []);
+  /** On a narrow page the sidebar lies over the rest: choosing something in it closes it. */
+  const closeOnNarrow = useCallback(() => {
+    if (window.matchMedia("(max-width: 820px)").matches) setSidebar("closed");
+  }, [setSidebar]);
+  const open = useCallback(
+    (listed: ListedSession) => {
+      navigate({ kind: "session", projectId: listed.instance.id, sessionId: listed.id });
+      closeOnNarrow();
+    },
+    [navigate, closeOnNarrow],
+  );
+  const alerts = useAlerts({ sessions: sessions.sessions, waiting: sessions.waiting, computer, onOpen: open });
+  const goHome = useCallback(() => {
+    navigate({ kind: "home" });
+    start.setKit(undefined);
+    closeOnNarrow();
+  }, [navigate, start, closeOnNarrow]);
+  const newSession = useCallback(() => {
+    navigate({ kind: "new", projectId: null });
+    start.setKit(undefined);
+    start.readProjects();
+    closeOnNarrow();
+    focus();
+  }, [navigate, start, closeOnNarrow, focus]);
+  const openSettings = useCallback(
+    (section: Section, within: string | null = null) => {
+      modelTray.close();
+      kitTray.close();
+      navigate({ kind: "settings", section, projectId: within });
+    },
+    [navigate, modelTray, kitTray],
+  );
+  const closeSettings = useCallback(() => navigate(stage), [navigate, stage]);
+  /** A session on the coding kit, whose skill writes others: what the new one is for is the person's to say. */
+  const makeKit = useCallback(() => {
+    start.setKit(PLAIN_KIT);
+    navigate({ kind: "new", projectId: settings?.projectId ?? null });
+    requestAnimationFrame(() => (composer.current?.empty() ? composer.current.fill("/make-a-kit ") : composer.current?.focus()));
+  }, [start, navigate, settings?.projectId]);
+  const chooseProject = useCallback(
+    (chosen: ProjectChoice) => {
+      start.choose(chosen);
+      projectTray.close();
+      if (chosen.id) navigate({ kind: "new", projectId: chosen.id }, "replace");
+      focus();
+    },
+    [start, projectTray, navigate, focus],
+  );
+  const pickProject = useCallback(
+    (from?: HTMLElement) => {
+      start.readProjects();
+      projectTray.show(from);
+    },
+    [start, projectTray],
+  );
+
+  // ── Talking to it ──────────────────────────────────────────────────────
+  const follow = useFollow(atHome ? "home" : sessionId ?? "new");
+  const sentFrom = useRef<DOMRect>(undefined);
+  const send = useCallback(
+    (text: string, after: boolean, attachments: ReadonlyArray<Attachment>) => {
+      const talking = controller.current;
+      if (!talking) return;
+      if (!talking.id && !start.choice) {
+        // Nowhere to start it yet: the message waits in the box while a project is chosen.
+        composer.current?.restore({ text, files: attachments });
+        pickProject();
+        return;
+      }
+      // Writing in one that was put away brings it back.
+      if (session && archived) sessions.archive(session, false);
+      sentFrom.current = composer.current?.place();
+      follow.jump("instant");
+      const chosen = { ...model.pending, ...(start.kit ? { [KIT_SETTING]: start.kit } : {}) };
+      const beginning = start.choice && !talking.id ? { start: { root: start.choice.root, worktree: start.worktree, settings: chosen, expects: start.expects } } : {};
+      void talking.send(text, mode, { after, attachments, ...beginning });
+      focus();
+    },
+    [controller, session, archived, sessions, start.choice, start.worktree, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
+  );
+  const stop = useCallback(() => void controller.current?.stop(), [controller]);
+  const decide = useCallback<Decide>(
+    (tool, decision, always) => {
+      void controller.current?.decide(tool, decision, always);
+      // Back to writing, unless another question follows.
+      if (waitingCalls(controller.current?.getState().items ?? []).length === 0) focus();
+    },
+    [controller, focus],
+  );
+  const rename = useCallback(
+    async (title: string) => {
+      if (!session) return;
+      try {
+        await api.renameSession(session.instanceId, session.id, title);
+        const listed = sessions.sessions?.find((item) => item.id === session.id);
+        if (listed) sessions.put({ ...listed, title });
+        else sessions.refresh();
+      } catch {
+        // The title stays as it was.
+      }
+    },
+    [session, sessions],
+  );
+  const askRename = useCallback(() => setRenameAsked((count) => count + 1), []);
+  /** Puts the session on screen away, and leaves it; or takes it out again. */
+  const archive = useCallback(() => {
+    if (!session) return;
+    sessions.archive(session, !archived);
+    if (!archived) goHome();
+  }, [session, archived, sessions, goHome]);
+
+  // ── Looks ──────────────────────────────────────────────────────────────
+  const turnTheme = useCallback(
+    (from?: { x: number; y: number }) => openTheme(() => setTheme(resolveTheme(theme) === "dark" ? "light" : "dark"), from ?? { x: window.innerWidth / 2, y: 0 }),
+    [theme, setTheme],
+  );
+  const toggleSidebar = useCallback(() => setSidebar((value) => (value === "open" ? "closed" : "open")), [setSidebar]);
+  const toggleZen = useCallback(() => setZen((value) => (value === "on" ? "off" : "on")), [setZen]);
+
+  // ── What the page can do, for `/`, the palette and the keys ─────────────
+  const title = session?.title || "Untitled session";
+  const lastTurn = changes.records.find((record) => !record.undoneAt);
+  const actions = usePageActions({
+    mode,
+    setMode,
+    newSession,
+    chooseModel: useCallback(() => modelTray.show(), [modelTray]),
+    chooseKit: useMemo(() => (kit && (sessionId || start.choice) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, kitTray]),
+    settings: openSettings,
+    expect,
+    help: useCallback(() => helpTray.show(), [helpTray]),
+    turnTheme: useCallback(() => turnTheme(), [turnTheme]),
+    toggleSidebar,
+    toggleZen,
+    zen: zen === "on",
+    stop: running ? stop : undefined,
+    undo: useMemo(() => (lastTurn && !running ? () => undoTray.show() : undefined), [lastTurn, running, undoTray]),
+    rename: session ? askRename : undefined,
+    archive: session && !running ? archive : undefined,
+    archived,
+    cost: useMemo(() => (sessionId ? () => document.querySelector<HTMLElement>("[data-tray=spend]")?.click() : undefined), [sessionId]),
+    togglePanel: sessionId ? togglePanel : undefined,
+  });
+  const paletteCommands = usePalette(actions, sessions.listed, open);
+  useShortcuts({
+    palette: () => setPalette((value) => !value),
+    sidebar: toggleSidebar,
+    zen: toggleZen,
+    panel: togglePanel,
+    settings: () => (settings ? closeSettings() : openSettings("model")),
+    newSession,
+    help: () => helpTray.show(),
+    escape: settings ? closeSettings : running ? stop : undefined,
+    write: () => composer.current?.focus(),
+  });
+
+  const anyWaiting = sessions.waiting.size > 0;
+  useEffect(() => {
+    const where = settings ? "Settings" : inSession ? title : "New session";
+    document.title = `${anyWaiting ? "◆ Waiting for you · " : running ? "… " : ""}${where} · Mitt${computer ? ` on ${computer}` : ""}`;
+  }, [settings, inSession, title, anyWaiting, running, computer]);
+
+  // ── What is on screen ──────────────────────────────────────────────────
+  const asks = useMemo(() => waitingCalls(items), [items]);
+  const tasks = useMemo(() => latestTasks(items), [items]);
+  const going = useMemo(() => activeTasks(items), [items]);
+  const said = useMemo(() => lastSaid(items), [items]);
+  const footers = useMemo<RunFooters | undefined>(
+    () => (session ? { session, records: changes.records, notices: state.notices, marks: state.marks, onChanged: changes.reload } : undefined),
+    [session, changes.records, changes.reload, state.notices, state.marks],
+  );
+  const isPinned = sessionId ? pinned.has(sessionId) : false;
+  const menu = useMemo<MenuItem[]>(() => {
+    if (!sessionId || !session) return [];
+    return [
+      { label: isPinned ? "Unpin" : "Pin to the top", icon: "arrowUp", run: () => togglePin(sessionId) },
+      { label: "Rename", icon: "pencil", run: askRename },
+      ...(running ? [] : [{ label: archived ? "Take out of the archive" : "Archive", icon: "box", run: archive } as const]),
+      { label: "What this project may run", icon: "shield", run: () => trustTray.show() },
+    ];
+  }, [sessionId, session, isPinned, togglePin, askRename, running, archived, archive, trustTray]);
+  const summary = project?.agent.context.summary;
+  const contextTokens = state.tokenCount ?? model.info?.contextTokens;
+  const modelChip = { choice: model, tray: modelTray, onKeys: () => openSettings("model") };
+  const kitChip = { kit, kitProblem: kits.problem, kitTray };
+
+  return (
+    <KnownNames.Provider value={known}>
+      <div className="shell" data-panel-there={inSession && session && !settings ? (app ? "open" : "rail") : undefined}>
+        <aside className="sidebar" aria-label={settings ? "Settings" : "Sessions"}>
+          {settings ? (
+            <SettingsNav place={settings} setup={setup.setup} onGo={navigate} onBack={closeSettings} />
+          ) : (
+            <Sidebar
+              sessions={sessions.sessions}
+              currentId={sessionId}
+              pinned={pinned}
+              waiting={sessions.waiting}
+              daemon={daemon}
+              hub={hubStatus}
+              onHome={goHome}
+              onNew={newSession}
+              onOpen={open}
+              onPin={togglePin}
+              onRename={(listed) => {
+                open(listed);
+                askRename();
+              }}
+              theme={theme}
+              onArchive={(listed, away) => {
+                sessions.archive(listed, away);
+                if (away && listed.id === sessionId) goHome();
+              }}
+              onTheme={setTheme}
+              onSettings={() => openSettings("model")}
+              onDaemon={() => openSettings("daemon")}
+            />
+          )}
+        </aside>
+        <div className="scrim" onClick={toggleSidebar} aria-hidden />
+        <main className="main">
+          <div className="bench" hidden={settings !== undefined}>
+            <TopBar
+              title={atHome ? undefined : title}
+              driver={driverOf(session?.settings)}
+              onRename={session ? (value) => void rename(value) : undefined}
+              renameAsked={renameAsked}
+              menu={menu}
+              context={sessionId && contextTokens ? { tokens: contextTokens, compactAt: model.info?.compactAt ?? summary?.compactAt ?? COMPACT_AT } : undefined}
+              usage={sessionId ? model.info?.usage : undefined}
+              hub={hubStatus}
+              onSidebar={toggleSidebar}
+              onPanel={sessionId ? togglePanel : undefined}
+              onPalette={() => setPalette(true)}
+            />
+            <div className="stage" data-at={at}>
+              <Sky open={atHome} dark={resolveTheme(theme) === "dark"} onTurn={turnTheme} />
+              {atHome ? (
+                <div className="above" key="home">
+                  <HomeWords choice={start.choice} onPick={pickProject} />
+                </div>
+              ) : (
+                <div className="above scroller" key="session" ref={follow.scroller} onScroll={follow.onScroll}>
+                  <div className="column" ref={follow.content}>
+                    {state.loading ? <p className="opening">Opening the session…</p> : null}
+                    {state.error ? <p className="problem">{state.error}</p> : null}
+                    <SessionImages.Provider value={images}>
+                      <SessionResults.Provider value={handed}>
+                        <Thread items={items} running={running} waiting={state.waiting} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
+                      </SessionResults.Provider>
+                    </SessionImages.Provider>
+                  </div>
+                </div>
+              )}
+              <Travels at={at} className="dock">
+                <Latest away={!atHome && follow.away} running={running} onJump={() => follow.jump()} />
+                <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
+                  {glove === "on" ? <MittStage ref={mitt} mood={mood} scale={mittScale(atHome ? MITT_ON_HOME : MITT_IN_SESSION)} thread={threadOf(kit)} /> : null}
+                  <Approvals asks={asks} onDecide={decide} />
+                  <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allowWaiting} onDismiss={dismissTrust} />
+                  <StatusStrip tasks={tasks} going={going} running={running} />
+                  <Composer
+                    ref={composer}
+                    draft={sessionId ?? (start.kit ? "kit" : "new")}
+                    mode={mode}
+                    onMode={setMode}
+                    running={running}
+                    lastSent={said}
+                    actions={actions}
+                    commands={commands}
+                    agents={agents}
+                    root={session?.workspace.root ?? project?.root ?? start.choice?.root}
+                    anyFile={hasPart(daemon, "uploads")}
+                    onSend={send}
+                    onStop={stop}
+                    onWriting={onWriting}
+                    onExpect={expect}
+                  />
+                </div>
+                {atHome ? (
+                  <StartPlace start={start} projectTray={projectTray} expectTray={expectTray} {...kitChip} {...modelChip} />
+                ) : (
+                  <SessionPlace session={session} project={project} status={git} wanted={results.expects} expectTray={expectTray} onProject={() => openSettings("servers", projectId)} {...kitChip} {...modelChip} />
+                )}
+              </Travels>
+              {atHome ? (
+                <div className="below">
+                  {state.error ? <p className="problem">{state.error}</p> : null}
+                  <HomeBelow starters={kit?.starters} recents={stage.kind === "home" ? sessions.listed : []} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
+                </div>
+              ) : null}
+            </div>
+          </div>
+          {settings ? (
+            <SettingsPage
+              place={settings}
+              onGo={navigate}
+              onClose={closeSettings}
+              onMenu={toggleSidebar}
+              projects={start.projects}
+              setup={setup}
+              hub={hubStatus}
+              daemon={daemon}
+              config={config}
+              onConfig={(next) => {
+                putConfig(next);
+                model.readInfo();
+              }}
+              theme={theme}
+              onTheme={setTheme}
+              glove={glove}
+              onGlove={setGlove}
+              alerts={alerts}
+              onMakeKit={makeKit}
+            />
+          ) : null}
+        </main>
+        {inSession && session && !settings ? (
+          <SidePanel
+            app={app}
+            onApp={showApp}
+            session={session}
+            project={project}
+            records={changes.records}
+            status={git}
+            results={results}
+            result={whole?.sessionId === sessionId ? whole?.result : undefined}
+            onResult={showResult}
+            onExpect={expect}
+            tasks={tasks}
+            going={going}
+            running={running}
+            waiting={state.waiting}
+            counts={counts}
+            onSettings={() => openSettings("servers", projectId)}
+          />
+        ) : null}
+        <Palette open={palette} commands={paletteCommands} onClose={() => setPalette(false)} />
+        <ProjectTray tray={projectTray} projects={start.projects} chosen={start.choice?.root} onChoose={chooseProject} />
+        <KitTray tray={kitTray} choice={kits} project={start.choice?.name} onManage={() => openSettings("kits", projectId)} />
+        <ModelTray tray={modelTray} choice={model} fallback={config?.chosen} own={sessionId !== null} onSettings={() => openSettings("model")} />
+        <ExpectTray tray={expectTray} expects={sessionId ? results.expects : start.expects} onExpect={sessionId ? results.expect : start.setExpects} />
+        <TrustTray tray={trustTray} items={trust ?? []} onAllow={allowWaiting} />
+        <HelpTray tray={helpTray} />
+        {session && lastTurn ? <UndoTray tray={undoTray} session={session} record={lastTurn} onChanged={changes.reload} /> : null}
+      </div>
+    </KnownNames.Provider>
+  );
+}

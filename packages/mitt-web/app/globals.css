@@ -1,0 +1,29 @@
+/* Mitt, in the browser. Colours, type and curves first, then the parts every
+   screen is made of, then each screen's own. */
+
+@import "./styles/tokens.css";
+@import "./styles/base.css";
+@import "./styles/motion.css";
+@import "./styles/floating.css";
+@import "./styles/palette.css";
+@import "./styles/picture.css";
+@import "./styles/mitt.css";
+@import "./styles/shell.css";
+@import "./styles/sidebar.css";
+@import "./styles/home.css";
+@import "./styles/thread.css";
+@import "./styles/work.css";
+@import "./styles/code.css";
+@import "./styles/dock.css";
+@import "./styles/composer.css";
+@import "./styles/panel.css";
+@import "./styles/results.css";
+@import "./styles/previews.css";
+@import "./styles/results-panel.css";
+@import "./styles/wishes.css";
+@import "./styles/trays.css";
+@import "./styles/settings.css";
+@import "./styles/things.css";
+@import "./styles/auto.css";
+@import "./styles/look.css";
+@import "./styles/kits.css";

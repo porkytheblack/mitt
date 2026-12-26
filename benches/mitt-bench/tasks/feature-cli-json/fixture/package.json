@@ -1,0 +1,12 @@
+{
+  "name": "wordcount",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "wc": "bin/wc.js"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

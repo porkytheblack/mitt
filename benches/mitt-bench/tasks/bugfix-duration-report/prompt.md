@@ -1,0 +1,1 @@
+A user reports: `parseDuration("1h30m")` returns 1800000 (30 minutes) instead of 5400000, and `parseDuration("2m 15s")` returns 15000. The test suite passes, so nothing catches it. Find and fix the bug, and add a regression test.

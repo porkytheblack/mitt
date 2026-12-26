@@ -1,0 +1,445 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  /* The code font would draw `!==` as one symbol: what was typed or printed is shown as it is. */
+  font-variant-ligatures: no-contextual;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--blue) 22%, transparent);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+a.button {
+  text-decoration: none;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+kbd {
+  font-family: var(--font-sans), system-ui, sans-serif;
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+}
+
+/* No keys to press on a touch screen, except where they are what one asked to see. */
+@media (hover: none) and (pointer: coarse) {
+  kbd:not(.keys *) {
+    display: none;
+  }
+}
+
+.mono {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.92em;
+}
+
+/* Said to screen readers only. */
+.aside {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+/* Everything that can be pressed gives a little under the finger. */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 15px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.35s var(--spring), background 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.button:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg-raised) 92%, var(--text));
+}
+
+.button:active:not(:disabled) {
+  transform: scale(0.965);
+  transition-duration: 0.08s;
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.button.primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  box-shadow: none;
+}
+
+.button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 88%, var(--bg-raised));
+}
+
+.button.sun {
+  background: var(--sun);
+  color: var(--on-sun);
+  box-shadow: none;
+}
+
+.button.sun:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sun) 88%, #fff);
+}
+
+.button.quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-2);
+}
+
+.button.quiet:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.button.danger {
+  color: var(--clay-text);
+}
+
+.button.small {
+  min-height: 28px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.button kbd {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  color: inherit;
+  opacity: 0.72;
+}
+
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--text-2);
+  transition: transform 0.35s var(--spring), background 0.15s ease, color 0.15s ease;
+}
+
+.icon-button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.icon-button:active {
+  transform: scale(0.9);
+  transition-duration: 0.08s;
+}
+
+.link {
+  color: var(--blue);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--blue) 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ── Small marks ──────────────────────────────────────────────────────────── */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--bg-hover);
+}
+
+.pill[data-tone="sun"] {
+  color: var(--sun-text);
+  background: var(--sun-wash);
+}
+
+.pill[data-tone="ok"] {
+  color: var(--moss-text);
+  background: var(--moss-wash);
+}
+
+.pill[data-tone="bad"] {
+  color: var(--clay-text);
+  background: var(--clay-wash);
+}
+
+.pill[data-tone="blue"] {
+  color: var(--blue-text);
+  background: var(--blue-wash);
+}
+
+.dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+
+.dot[data-tone="ok"] {
+  background: var(--moss);
+}
+
+.dot[data-tone="sun"] {
+  background: var(--sun);
+}
+
+.dot[data-tone="bad"] {
+  background: var(--clay);
+}
+
+.chevron {
+  flex-shrink: 0;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 3px 2px;
+  border-right: 1.5px solid var(--text-3);
+  border-bottom: 1.5px solid var(--text-3);
+  transform: rotate(45deg);
+  opacity: 0.6;
+  transition: transform 0.4s var(--spring), margin 0.4s var(--spring), opacity 0.15s ease;
+}
+
+[aria-expanded="true"] > .chevron {
+  transform: rotate(-135deg);
+  margin-bottom: -3px;
+  opacity: 1;
+}
+
+/* An app icon: a coloured, rounded square with a white glyph. */
+.tile {
+  --tile-a: #bfc3c7;
+  --tile-b: #8b9197;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  color: #fff;
+  background: linear-gradient(160deg, var(--tile-a), var(--tile-b));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 0.5px rgba(0, 0, 0, 0.08);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.tile-small {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 10.5px;
+}
+
+.tile-small .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.tile-large {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+.tile-large .icon {
+  width: 21px;
+  height: 21px;
+}
+
+.tile[data-kind="shell"],
+.tile[data-hue="0"] {
+  --tile-a: #4d4d4b;
+  --tile-b: #222221;
+}
+
+.tile[data-kind="edit"],
+.tile[data-hue="1"] {
+  --tile-a: #62a0ff;
+  --tile-b: #2e6de4;
+}
+
+.tile[data-kind="read"] {
+  --tile-a: #63c8fb;
+  --tile-b: #279ae6;
+}
+
+.tile[data-kind="search"],
+.tile[data-hue="2"] {
+  --tile-a: #ad94ff;
+  --tile-b: #7351e8;
+}
+
+.tile[data-kind="check"],
+.tile[data-hue="3"] {
+  --tile-a: #5ed582;
+  --tile-b: #25a14b;
+}
+
+.tile[data-kind="image"],
+.tile[data-hue="4"] {
+  --tile-a: #ffa375;
+  --tile-b: #ef6239;
+}
+
+.tile[data-kind="web"],
+.tile[data-hue="5"] {
+  --tile-a: #55d6ca;
+  --tile-b: #169e94;
+}
+
+.tile[data-kind="plug"],
+.tile[data-hue="6"] {
+  --tile-a: #ff92ba;
+  --tile-b: #e2467f;
+}
+
+.tile[data-kind="git"] {
+  --tile-a: #ffac5a;
+  --tile-b: #ef721b;
+}
+
+.tile[data-kind="agent"],
+.tile[data-kind="ask"] {
+  --tile-a: #ffd965;
+  --tile-b: #f2a20c;
+  color: #4d3100;
+}
+
+.tile[data-kind="mitt"] {
+  --tile-a: #dd9b57;
+  --tile-b: #a8662f;
+}
+
+/* Stitches: how far the work is. */
+.stitches {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.stitch {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line-2);
+  transition: background 0.3s ease, transform 0.5s var(--bounce);
+}
+
+.stitch[data-state="completed"] {
+  background: var(--sun);
+}
+
+.stitch[data-state="in_progress"] {
+  background: linear-gradient(90deg, var(--sun) 50%, var(--line-2) 50%) 0 0 / 200% 100%;
+  animation: sewing 1.4s ease-in-out infinite paused;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 25px;
+  letter-spacing: -0.01em;
+  line-height: 1;
+}

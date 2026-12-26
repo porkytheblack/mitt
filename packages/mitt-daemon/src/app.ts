@@ -1,0 +1,114 @@
+import type { AgentInstance, FoundryApproval, FoundryEvent } from "glove-foundry";
+import type { ApprovalNote } from "./driving/index.js";
+import type { Migration } from "./migrations/store.js";
+import type { TrustItem } from "./plugin.js";
+import type { Settings } from "./settings.js";
+import type { Thread } from "./threads.js";
+
+/**
+ * The agent app a daemon hosts: a Foundry project with one definition, of
+ * which every project gets an instance. The daemon runs its Foundry runtime
+ * and knows nothing else about it; what the app needs from the daemon it reads
+ * from the instance and thread it runs in, and from the daemon's HTTP API.
+ */
+export interface DaemonApp {
+  /** Shown in logs and on /daemon/info. */
+  readonly name: string;
+  /** The Foundry project: where `agents/`, `foundry.application.ts` and `foundry.config.ts` are. */
+  readonly foundry: {
+    readonly rootDir: string;
+    readonly agentsDir?: string;
+    readonly applicationFile?: string;
+    readonly configFile?: string;
+  };
+  /** The definition each project gets an instance of, such as "coder". */
+  readonly route: string;
+  /**
+   * Runs once before the runtime starts, with the daemon's data directory:
+   * the place to tell the app's run processes where the data is.
+   */
+  prepare?(dataDir: string): void | Promise<void>;
+  /**
+   * Changes to the app's data as its formats change, run once each in order
+   * as the daemon starts, after `prepare` (see migrations/store.ts). Their
+   * directory is the daemon's data directory.
+   */
+  readonly migrations?: ReadonlyArray<Migration>;
+  /** Name and starting context for a project's new instance. */
+  createInstance?(root: string): Promise<NewInstance> | NewInstance;
+  /**
+   * What clients show about an instance, such as the commands its plugins add.
+   * Kept on the instance's context as `summary`: refreshed when a client opens
+   * the instance, when its settings or what it trusts change, and after each turn.
+   */
+  describe?(instance: ProjectInstance): Promise<Readonly<Record<string, unknown>>>;
+  /** What in the project the app itself waits on the person for: its MCP servers, hooks, settings that widen permissions. */
+  trustItems?(instance: ProjectInstance): Promise<ReadonlyArray<TrustItem>>;
+  /**
+   * How a message sent to a turn under way reaches its agent: as an event from
+   * this source, with what the app needs to know of it. `context` is what the
+   * message came with, for the app's runs.
+   */
+  joining?(message: { readonly settings: Settings; readonly context?: Readonly<Record<string, unknown>> }): JoiningEvent;
+  /** What to tell whoever may answer a call that waits: why it asks, and whether only the person may allow it. */
+  aboutApproval?(approval: FoundryApproval, where: ApprovalPlace): Promise<ApprovalNote>;
+  /** What there is to know of a turn besides what its agent said, such as that a message was refused, from what the turn reported. */
+  aboutTurn?(events: ReadonlyArray<FoundryEvent>): ReadonlyArray<string>;
+  /**
+   * The app's own API, for its clients: `POST /daemon/app/:method` with
+   * `{ params }` answers `{ result }`. A method throws InvalidRequestError for
+   * params it won't take (HTTP 400) and NotFoundError for what isn't there (404).
+   */
+  readonly methods?: Readonly<Record<string, AppMethod>>;
+}
+
+export interface JoiningEvent {
+  readonly source: string;
+  readonly metadata?: Readonly<Record<string, unknown>>;
+}
+
+/** Where a call waits. */
+export interface ApprovalPlace {
+  readonly instance: ProjectInstance;
+  readonly thread: Thread;
+  /** What its run has reported so far, oldest first. */
+  readonly events: ReadonlyArray<FoundryEvent>;
+}
+
+/** One of the app's methods. */
+export type AppMethod = (params: unknown, call: AppCall) => Promise<unknown>;
+
+/** What an app method can reach of the daemon. */
+export interface AppCall {
+  /** Aborted when the client goes away. */
+  readonly signal: AbortSignal;
+  /** A project the daemon hosts, by its instance id. */
+  instance(id: string): Promise<ProjectInstance>;
+  /** A thread of that project: its conversation id and the settings clients keep on it. */
+  thread(instanceId: string, threadId: string): Promise<{ readonly id: string; readonly settings: Settings }>;
+  /**
+   * Changes a project's settings. `changes` is given the current ones and
+   * returns what to merge in (`null` removes a key). Changes to one project
+   * happen one after another, so a change to part of a value never undoes
+   * another client's.
+   */
+  configure(instanceId: string, changes: (current: Settings) => Settings): Promise<ProjectInstance>;
+  /** Asks the app to describe a project again, or every project when none is named: something its summary shows has changed. */
+  refreshSummary(instanceId?: string): Promise<void>;
+  /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
+  plugin<T = unknown>(method: string, params: unknown): Promise<T>;
+}
+
+/** A project as the daemon hosts it: the app's agent instance for that root. */
+export interface ProjectInstance {
+  readonly id: string;
+  readonly root: string;
+  readonly name: string;
+  readonly agent: AgentInstance;
+}
+
+/** What an app adds to a project's instance when it is first opened. */
+export interface NewInstance {
+  readonly name?: string;
+  readonly context?: Readonly<Record<string, unknown>>;
+}

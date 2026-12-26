@@ -1,0 +1,1 @@
+Convert `loadConfig` (src/config.js) and `describeServer` (src/server.js) from callbacks to promises: each becomes an async function that takes only its path, and resolves with its result or rejects with the same errors as now. Update every caller, bin/describe.js included, and the tests. No callback-style API may remain.

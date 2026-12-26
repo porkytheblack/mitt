@@ -1,0 +1,321 @@
+# mitt-daemon
+
+A long-running host for one [Glove Foundry](https://glove.dterminal.net/foundry/docs) agent app whose agents work in folders. It runs the app's Foundry runtime once per user, so every project and every client (a terminal, a web page, another agent) shares it. Plugins hold what a run can't, because each run is a fresh process: language servers kept warm, MCP connections, browsers, worktrees, snapshots of each turn, and what each thread is given and hands over.
+
+Mitt (`packages/mitt`) is its first app. The daemon knows nothing about Mitt or the kind of work it does: it manages projects, threads and turns, and leaves the rest to the app and the plugins.
+
+```
+daemon ── runs one app's Foundry runtime, serves its API, holds the plugins
+  └─ project ── a folder, with an instance of the app's agent definition for it
+       └─ thread ── a Foundry conversation, in the project or in a workspace a plugin provisions
+            └─ turn ── one run: plugins hear it start, see files change, and hear it end
+```
+
+## Start one
+
+```ts
+import { startDaemon } from "mitt-daemon";
+import { checkpointsPlugin } from "mitt-daemon/plugins/checkpoints";
+import { lspPlugin } from "mitt-daemon/plugins/lsp";
+import { mcpPlugin } from "mitt-daemon/plugins/mcp";
+import { outputsPlugin } from "mitt-daemon/plugins/outputs";
+import { uploadsPlugin } from "mitt-daemon/plugins/uploads";
+import { worktreesPlugin } from "mitt-daemon/plugins/worktrees";
+
+const daemon = await startDaemon({
+  home: "/home/me/.local/share/my-agent/daemon",
+  app: {
+    name: "My agent",
+    foundry: { rootDir: "/path/to/foundry/project" },   // agents/, foundry.application.ts, foundry.config.ts
+    route: "helper",                                     // the definition every project gets an instance of
+  },
+  plugins: [checkpointsPlugin(), worktreesPlugin(), lspPlugin(), mcpPlugin(), outputsPlugin(), uploadsPlugin()],
+});
+// daemon.url, daemon.token; await daemon.stop()
+```
+
+- **One daemon per home.** It takes a lock; a second one for the same home, in any process, is refused with `DaemonRunningError`. Foundry needs one runtime per data store, or schedules and runs would be armed twice. A lock left by a daemon that died is taken over, also when another process has its number since, as in a container that starts again.
+- **Loopback by default.** It listens on `127.0.0.1` on a free port and writes the address to `<home>/daemon.json`. It listens elsewhere only with a `token` you pass.
+- **A token, always.** Without one it makes a token and keeps it in `<home>/token`, readable only by you. Every route but `/health` needs it, Foundry's own API included. Whoever has it can do all you can, so treat it as a key.
+- **What ran outlasts it.** See [What it keeps](#what-it-keeps).
+
+## What it keeps
+
+Everything lives in files under the home, so a restart, a crash or a reboot loses nothing a client needs. Each store is one of Foundry's [four persistence boundaries](https://glove.dterminal.net/foundry/docs/persistence), or the daemon's own record:
+
+| Where | What | Kept by |
+| --- | --- | --- |
+| `<home>/data/` | projects (instances), threads (conversations), approvals, the event journal, transcripts | the app's Foundry data adapter and transcript store |
+| `<home>/history/events.jsonl` | Foundry's event log: what each run did and reported, plugins' events | `FileEventLog`, given to Foundry as its observability adapter |
+| `<home>/history/runs.jsonl` | every run: its thread, message, status and times | `RunHistory`, built from Foundry's run events |
+| `<home>/plugins/<name>/` | each plugin's own state (checkpoints, worktrees, what threads were given and handed over, what each MCP server last said, …) | the plugin |
+| `<home>/migrations.json` | which data migrations have run, by owner | the daemon (see [Migrations](#migrations)) |
+| `<home>/backups/` | every file a migration changed, as it was before | the daemon |
+
+Foundry keeps two things in memory by design ([Durability](https://glove.dterminal.net/foundry/docs/durability)): its run queue and run status, which are lost with its process (work its journal holds is delivered again), and its event log, unless it is given an observability adapter. The daemon gives it `FileEventLog`, and keeps `RunHistory` beside it, so clients still see a thread's runs and what they reported after a restart.
+
+- **The event log** writes each event as it happens, except the model's (its streamed text and request snapshots: many, large, and held by the transcript or useful only live), which stay in memory with a limit of their own. It keeps the newest 10,000 (Foundry config's `observability.maxEvents`) in at most 64 MiB, rewriting the file when it has grown. Event numbers keep rising across restarts, so a client resuming "after N" misses nothing.
+- **The run history** keeps the newest 10,000 runs. A run the daemon was in the middle of when it stopped is recorded as failed, "The daemon stopped while this ran."; Foundry delivers its work again as a new run if its journal holds it.
+- Both are written by the daemon alone (it holds the home's lock), readable only by you, and a line a crash cut short is dropped when they are next opened.
+
+Clients find it from the home:
+
+```ts
+import { DaemonClient, ensureDaemon } from "mitt-daemon/client";
+
+// Connects, or starts one in the background (detached, logging to logFile) and waits for it.
+const client = await ensureDaemon(home, { command: process.execPath, args: ["my-agent.mjs", "daemon", "run"], logFile });
+const project = await client.open("/path/to/project");
+const thread = await client.createThread(project.id, { title: "Fix login", workspace: "worktree" });
+const run = await client.foundry.send(project.id, thread.id, "fix the login redirect");
+for await (const event of client.runEvents(run.id)) console.log(event.type);
+```
+
+`client.foundry` is Foundry's typed client on the same address and token. A daemon on another machine has a client too, `new DaemonClient(url, token)`, and its address may have a path (`https://host/agents`). The client sends its token to that address only: it joins paths to it as text and never follows a redirect. `DaemonError` is an answer that says no, and `UnreachableError` is none at all. It says whether the request may have arrived.
+
+## The app
+
+```ts
+interface DaemonApp {
+  name: string;
+  foundry: { rootDir: string; agentsDir?; applicationFile?; configFile? };
+  route: string;
+  prepare?(dataDir): void | Promise<void>;          // once, before the runtime starts
+  migrations?: Migration[];                         // changes to its data as formats change
+  createInstance?(root): NewInstance | Promise<…>;  // name and starting context for a new project
+  describe?(instance): Promise<Record<string, unknown>>;   // kept as context.summary
+  trustItems?(instance): Promise<TrustItem[]>;      // what in the project waits for the person
+  joining?({ settings, context }): { source, metadata? };   // how a message reaches a turn under way
+  aboutApproval?(approval, where): Promise<{ reason?, reserved? }>;   // why a call asks, and whose it is to allow
+  aboutTurn?(events): string[];                     // what there is to know of a turn besides its reply
+  methods?: Record<string, (params: unknown, call: AppCall) => Promise<unknown>>;   // the app's own API
+}
+```
+
+The app's own Foundry data adapter decides where its data lives; `prepare` receives the daemon's data directory (`<home>/data`) to point it there. `describe` is what clients show about a project, such as the commands its plugins add. The daemon refreshes it when a client opens the instance, when the project's settings or what it trusts change, and after each turn.
+
+`methods` are the app's own API for its clients: `POST /daemon/app/<name>` with `{ params }` calls one, and `client.callApp(name, params)` does the same. Validate the params, and throw `InvalidRequestError` or `NotFoundError` as a plugin's method does. What a method can reach of the daemon comes in its second argument:
+
+```ts
+interface AppCall {
+  signal: AbortSignal;                             // aborted when the client goes away
+  instance(id): Promise<ProjectInstance>;
+  thread(instanceId, threadId): Promise<{ id, settings }>;
+  configure(instanceId, (settings) => changes): Promise<ProjectInstance>;
+  refreshSummary(instanceId?): Promise<void>;      // describe one project again, or every one
+  plugin(method, params): Promise<unknown>;        // a plugin's method, such as "mcp.check"
+}
+```
+
+`configure` hands `changes` the project's current settings and merges in what it returns. Changes to one project happen one after another, so adding to a list in them never loses what another client added at the same time.
+
+`joining`, `aboutApproval` and `aboutTurn` are for [threads that are driven](#driving-a-thread). The daemon knows neither what a mode is nor which calls only a person may allow, so it asks the app. When `aboutApproval` fails, the call counts as the person's.
+
+### Another kind of work: a kit, or another app
+
+Most new kinds of work need no new app. Mitt takes [kits](../mitt/README.md#kits): a folder that says what the agent does and how it goes about it, which tools it has no use for, and what it may run unasked, with skills, commands and MCP servers of its own. A kit is enough while the work is what Mitt does, an agent in a folder with files, programs and the web that hands back files or data. Code, 3D models, films, reports and data are all that.
+
+Write another `DaemonApp` when the agent itself has to be different:
+
+- it needs tools that can't be a program, a skill or an MCP server, or it must not get at files at all;
+- other rules decide what runs without asking;
+- its model, its prompt as a whole or its loop is put together in another way;
+- its transcripts and data live somewhere else.
+
+One daemon hosts one app, and two apps are two daemons, each with its own home. An agent whose work has no folder needs neither: run it on Foundry itself.
+
+## Plugins
+
+A plugin is an object. Every hook is optional:
+
+```ts
+interface DaemonPlugin {
+  name: string;                       // lowercase; prefixes its methods and events
+  start?(context: PluginContext): void | Promise<void>;
+  stop?(): void | Promise<void>;
+  methods?: Record<string, (params: unknown, call: { signal }) => Promise<unknown>>;
+  files?: Record<string, (query, call) => Promise<ServedFile>>;           // files clients read
+  uploads?: Record<string, (query, body: Readable, call) => Promise<unknown>>;   // files clients send
+  threadState?(threadId): Promise<Record<string, unknown>>;               // its part of a thread's state
+  expecting?(expects): (threadId) => Promise<void>;                       // takes what a thread is to hand over
+  trustItems?(workspace): Promise<TrustItem[]>;
+  provision?(request): Promise<ProvisionedWorkspace | undefined>;
+  release?(workspace): Promise<void>;
+  onTurnStart?(turn): Promise<void>;
+  onFilesChanged?(change): Promise<string[]>;      // notes for the model
+  onTurnEnd?(turn): Promise<Record<string, unknown> | void>;
+  migrations?: Migration[];                        // changes to its own folder's files
+}
+```
+
+- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)` and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
+- **`methods`** are called as `<plugin>.<method>` with JSON params, over HTTP or from a run. Validate the params: they come from outside. Throw `InvalidRequestError` (400) for params the caller can fix and `NotFoundError` (404) for what doesn't exist; anything else is a 500.
+- **`files` and `uploads`** are for what is too big or too binary for JSON. `GET /daemon/files/<plugin>.<name>?<query>` streams the file a method names, as `{ path, name, mediaType, lasting? }`; `PUT` to one of the `uploads` streams the request's body in and answers `{ result }`. See [Files](#files).
+- **`threadState`** adds fields to the state a driver gets of a thread, and **`expecting`** reads the `expects` a message comes with. Both are how `outputs` takes part without the daemon knowing what a result is.
+- **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. Check `isTrusted` before running anything a project names.
+- **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can.
+- **Turn hooks.** `onTurnStart` is awaited before the agent starts work; a run that resumes after an approval starts the same turn again, so make it idempotent per run id. `onFilesChanged` returns notes for the model, such as type errors in the files. `onTurnEnd` returns what clients should know, and is also called when a run dies without saying so.
+
+A plugin that throws in a turn hook is logged and skipped; the turn goes on.
+
+### The plugins here
+
+| Plugin | Does | Methods |
+| --- | --- | --- |
+| `checkpoints` | snapshots the workspace into a shadow git repository before and after each turn; keeps each root's newest 100 turns from the last 30 days (`retention`) | `list {root, threadId?}`, `diff {root, runId, path?}`, `undo {root, runId, force?}` |
+| `worktrees` | provisions `worktree` workspaces: a git worktree on its own branch per thread | `list {projectRoot}`, `remove {root}` |
+| `lsp` | language servers per project, started on demand, stopped when idle; diagnostics after an edit | `diagnostics {root, files}`, `status`, `stop` |
+| `mcp` | MCP connections, held across a thread's runs and stopped when idle. What each server last listed, or why it failed, is kept in a file per definition, so a client can show a server nobody is using | `tools {servers}`, `call {key, tool, input}`, `check {server}` (connects now, or asks the connected one again), `known {keys}` (starts nothing), `status`, `close {key}` |
+| `browser` | a Chrome per thread for the app's agents, opened when one first asks and kept between its turns, with an empty profile of its own; closed when idle | `open {instanceId, threadId}`, `get {id}`, `release {id}`, `list {instanceId?, threadId?}` |
+| `files` | finds files and folders by part of their name, as someone types it; only reads names | `search {root, query, limit?}` |
+| `git` | a workspace's branch and uncommitted files; only reads (no index lock, no fsmonitor or diff programs) | `status {root}` |
+| `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips and JSON values, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the file `file?threadId&id[&version]` |
+| `uploads` | files people give a thread, up to 1 GB each, in a folder of its own outside the project | `list {threadId}`; the upload `put?threadId&name` |
+
+`files.search` answers `{ matches: [{ path, kind: "file" | "folder" }], truncated? }`, paths relative to `root` and the best match first: the name before the folders it is in, the start before the middle, letters merely in order last. It finds what git tracks or would track; where git has nothing to say, a walk that leaves out `node_modules`, `.git` and build output. An empty query answers the files changed last, then the folders at the top. `limit` is 20 unless given, at most 100; `truncated` says more matched, or that the folder holds more than was looked at.
+
+`outputs.list` answers `{ outputs, expects }`, newest first. An output has an `id`, a `name`, a `kind` (`file` or `json`), its `mediaType`, `bytes` and `version`, and a JSON value of up to 64 KB as `value`. Each version is a copy, so a later edit in the project doesn't change what was handed over. The same name handed over again is the next version.
+
+`expects` is what a thread is asked for. Each is held to as it is handed over:
+
+```jsonc
+[
+  { "name": "model", "kind": "file", "match": ["*.glb"], "description": "the lamp, in metres" },
+  { "name": "views", "kind": "file", "match": ["*.png"], "atLeast": 3, "required": false },
+  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } }
+]
+```
+
+`match` is one or more patterns for a file's name, and `schema` a JSON Schema. `deliver` answers `{ refused: { expected, problem } }` for a value that doesn't fit, and keeps nothing of it. In a list each expectation also says whether it is `met`. The events `outputs.delivered` `{ threadId, output }` and `outputs.expected` `{ threadId, expects }` tell clients of changes. What an app does about a result that is missing is its own affair.
+
+A plugin's options are set when the daemon starts. `browserPlugin` also takes a function that returns them, read each time a browser opens, for settings a person can change while the daemon runs.
+
+## Driving a thread
+
+A person watches a thread's events. A program, a script or another agent that gives it work needs less: to start it, to hear when it is done or needs something, and to get what it made. Each of those is one request, from this machine or another:
+
+| Route | |
+| --- | --- |
+| `POST /daemon/start` | `{ root, create?, knownOnly?, title?, workspace?, settings?, expects?, message?, context? }` → `{ instance, thread, run? }`. Makes a thread in the project and sends it its message. What is asked for is checked before anything is made |
+| `POST /daemon/threads/:id/messages` | `{ message, settings?, expects?, context? }` → `{ run }`, or `{ joined: true }` when a turn is under way: its agent reads the message at its next step |
+| `GET /daemon/threads/:id/state?wait=45&known=…` | how the thread stands. With `wait`, the answer comes once it stops working or needs someone, or after that many seconds, at most 60 |
+| `POST /daemon/threads/:id/answer` | `{ approvalId, decision: "approve" \| "deny" }` → `{ status, already? }` |
+| `POST /daemon/threads/:id/stop` | `{ stopped }`, false when there was nothing to stop |
+
+```ts
+interface ThreadState {
+  instanceId; threadId; title?; root;
+  state: "new" | "working" | "waiting" | "done" | "failed" | "stopped";
+  run?: { id, startedAt, finishedAt? };
+  reply?: string;            // the agent's last words, once it stopped: what it did, or what it asks
+  error?: string;
+  notices?: string[];        // what else there is to know of the turn, in the app's words
+  doing?: { tool, input, since };                                             // while it works
+  approvals: { id, runId, callUid?, tool, input, since, reason?, reserved? }[];   // what waits for an answer
+  untrusted?: { kind, title, detail, source }[];                              // what the person hasn't allowed the project
+  outputs?; expects?;        // from the outputs plugin
+}
+```
+
+- **The folder.** `root` is a path on the daemon's machine and may begin with `~/`, the home there. `create` makes it when it isn't there. With `knownOnly` it must be a project already or, with `create`, a folder this request makes, with no hidden name in its path. Anything else is a 403. That is for a client that takes the folder from someone who may not choose freely, since who has work done in a folder can have it read and changed.
+- **What is said.** A `message` is text, or a list of parts (text, images, video, documents) as Foundry's own API takes them, up to 32 MB. `settings` are merged into the thread's [settings](#settings), and `context` goes to the run that reads the message.
+- **Files first.** Without a `message` the thread is made and waits, so files can be handed in before it hears what to do with them.
+- **Waiting.** `known` lists approvals (their ids, with commas) that are no reason to answer, for whoever waits on a person to settle them. When the time is up, ask again; how a thread stands is worked out from what is on disk, so a daemon that restarted meanwhile gives the same answer.
+- **Answers.** Whoever comes first decides. When someone else has settled an approval by then, the answer says how, with `already: true`, and nothing changes. An approval marked `reserved` is only the person's to allow: approving it here is a 403, denying it isn't. That holds on this route. The token itself opens Foundry's API too, where the person's own clients answer.
+- **Stopping** ends the thread's turns and takes back what it hadn't read by then: messages that joined, and answers given just before. Foundry would otherwise start a turn for them, at once or when the daemon next starts. It answers when that is done. A message sent afterwards starts a turn as ever.
+- What is asked of one thread is done one after another, so of two messages at once the second joins the turn the first one starts.
+
+With `DaemonClient` these are `start`, `say`, `state`, `answer` and `stopThread`.
+
+## Files
+
+`GET` (or `HEAD`) `/daemon/files/<plugin>.<name>?<query>` streams a file, and `Range` gets a part of it. `?download=1` has a browser save it. `PUT` to the same kind of address sends one, as the body, with no limit but the plugin's:
+
+```sh
+curl -T lamp.step -H "authorization: Bearer $TOKEN" "$DAEMON/daemon/files/uploads.put?threadId=$THREAD&name=lamp.step"
+curl -OJ -H "authorization: Bearer $TOKEN" "$DAEMON/daemon/files/outputs.file?threadId=$THREAD&id=$OUTPUT&download=1"
+```
+
+A client may show these from the address of its own page, and an agent may have written anything in them. So each answer tells the browser to take a file for what it is said to be and to run nothing in it. `DaemonClient` has `file` and `upload`.
+
+## Migrations
+
+Formats change. Two tools keep old data readable and move it forward, both in `src/migrations/`:
+
+**Data the daemon owns: migrations with a ledger.** The daemon, its app and each plugin list `migrations`. Each one is a named change, run once, in order, as the daemon starts: after it takes the home's lock, before anything reads the data. `<home>/migrations.json` records each one as it finishes.
+
+```ts
+const migrations: Migration[] = [
+  {
+    id: "runs-by-thread",                    // names it in the ledger forever
+    note: "Runs are kept in a file per thread",
+    async run({ dir, write, backup, log }) { /* read the old files, write the new ones */ },
+  },
+  {
+    id: "thread-mode-setting",
+    note: "A thread's mode moves into its settings",
+    stage: "records",                        // with Foundry's runtime, before it starts
+    async run({ runtime }) { /* listAgentInstances, listConversations, updateConversation */ },
+  },
+];
+```
+
+- **`files`** migrations (the default) run before Foundry opens its data. Their `dir` is the owner's folder: `<home>` for the daemon, `<home>/data` for the app, `<home>/plugins/<name>` for a plugin. **`records`** migrations run with Foundry's runtime, before it starts any run. They change what is kept on projects and threads through the runtime's API, not by editing Foundry's file.
+- `write(path, text)` replaces a file through a temporary file. It backs up what was there into `<home>/backups/<time>-<owner>-<id>/` and keeps the old file's mode. `backup(path)` saves a file or folder before you change it some other way.
+- A migration that throws stops the daemon from starting and isn't recorded. It runs again at the next start, so make it safe to run twice. One that can't finish yet returns `{ retry: "why" }`: it isn't recorded, and the owner's later migrations wait for it.
+- **Newer data is refused.** If the ledger lists a migration this version doesn't know, a newer version has been here. The daemon won't start, rather than misread what it changed (`NewerDataError`).
+- **Never rename, reorder or edit a migration that has shipped.** A migration knows the format it reads, frozen inside it, and writes exactly the format of its time. A later change is another migration.
+
+**Files people write or carry: versioned documents.** A config file can be edited by hand, committed to a repository or copied between machines, so it says which version it is, and a reader understands every version since the first:
+
+```ts
+const Config = Versioned.of({ name: "config", first: { version: 1, note: "first format", schema: ConfigV1 } })
+  .then(2, { note: "`verify` became an object", schema: ConfigV2, up: (v1) => ({ ...v1, verify: { checks: v1.verify } }) });
+
+const { value, from, migrated } = Config.read(JSON.parse(text), file);   // always the latest format
+await writeFile(file, JSON.stringify(Config.stamp(value)));             // { "version": 2, ... }
+```
+
+A file without the field is the first version, or `unversioned` if you say so. A schema is a zod schema or any `{ parse }`. Each step's result is checked by the next version's schema, so a wrong step is caught where it happens. A file newer than the reader throws `NewerVersionError`. A version a reader has retired (a data migration upgraded every such file) throws `RetiredVersionError`. A version's schema never changes once it has shipped: a change is a new version.
+
+Caches need neither: give them a version and rebuild them when it doesn't match.
+
+## Settings
+
+A project and a thread each keep settings that clients set and the app reads: a flat JSON object, at most 16 KB. A `PATCH` merges keys in, and `null` removes one; an app's method changes part of a value with `call.configure`. The daemon doesn't read them. It only keeps them apart from what it owns: a thread's workspace and a project's trust and summary. Mitt keeps a session's mode, model and kit on its thread, and on the project the commands and MCP tools someone always allows and what they switched off there. A run reads them while it works, so a change applies to work in progress.
+
+## The API
+
+Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "error": "…" }` with 400 for a request the client can fix, 403 for what is only the person's to do, 404 for something that doesn't exist, 500 otherwise.
+
+| Route | |
+| --- | --- |
+| `GET /health` | `{ ok, app }` |
+| `GET /daemon/info` | `{ app, pid, startedAt, plugins }` |
+| `GET /daemon/instances`, `POST {root, create?, knownOnly?}` | projects; opening a folder makes its instance once |
+| `GET /daemon/instances/:id`, `PATCH {settings}` | one project, with `agent.context.summary`; merging settings into `agent.context.settings` |
+| `GET /daemon/instances/:id/trust`, `POST {keys}` | what waits for the person, and allowing it (only offered keys) |
+| `GET /daemon/instances/:id/threads`, `POST {title?, workspace?}` | threads, newest first; a new one, in a provisioned workspace if asked |
+| `GET /daemon/instances/:id/threads/:threadId`, `PATCH {settings}` | one thread; merging settings into its `settings` |
+| `GET /daemon/threads?limit=n` | every project's threads, newest first, each with its instance and whether a run of it is under way |
+| `GET /daemon/threads/:id/runs` | the thread's runs, oldest first, from before the daemon's last restart too (`RunRecord`) |
+| `POST /daemon/start`, and `messages`, `state`, `answer` and `stop` of a thread | see [Driving a thread](#driving-a-thread) |
+| `GET /daemon/folders?path=` | the folders in a folder on the daemon's machine (home by default), marking likely projects: for a client's "open a folder" |
+| `POST /daemon/turns/:runId/start` | the run's turn starts (the agent calls this) |
+| `POST /daemon/turns/:runId/files {files}` | files changed; returns the plugins' notes |
+| `POST /daemon/turns/:runId/end {status}` | the turn ended; returns what the plugins said |
+| `POST /daemon/call/:plugin.:method {params}` | a plugin method: `{ result }` |
+| `GET`, `HEAD`, `PUT /daemon/files/:plugin.:name` | a file a plugin serves or takes, see [Files](#files) |
+| `POST /daemon/app/:method {params}` | one of the app's own methods: `{ result }` |
+| `POST /daemon/stop` | stops the daemon |
+| `/api/*`, `/v1/*` | Foundry's whole HTTP API and event stream |
+
+Turn routes accept only live runs of the app's agents. When a turn ends, the daemon emits `daemon.turn.ended` with what the plugins returned.
+
+## Tests
+
+```sh
+pnpm --filter mitt-daemon test
+```
+
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.

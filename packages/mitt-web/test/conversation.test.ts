@@ -1,0 +1,481 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, test } from "node:test";
+import type { Attachment } from "../lib/attachments";
+import { ConversationController, type Unsent } from "../lib/conversation";
+import type { EventHub } from "../lib/hub";
+import { noticeLine } from "../lib/notices";
+import type { MittEvent, Run, StoredMessage } from "../lib/types";
+
+type Stored = Pick<StoredMessage, "sender" | "text">;
+
+const NOTES = [{ id: "a", name: "notes.md", kind: "text", bytes: 3, parts: [{ type: "text", text: '<attachment name="notes.md">\nhi\n</attachment>' }] }] satisfies Attachment[];
+
+/** The daemon as the page's calls see it: one session, whose runs a test moves along by hand. */
+class Daemon {
+  readonly stopped: string[] = [];
+  readonly transcript: Stored[] = [];
+  /** What was sent into the work, by event id. */
+  readonly injected: string[] = [];
+  readonly runs = new Map<string, Run>();
+  /** Refuses the calls that match, as a daemon that can't be reached does. */
+  refuses: RegExp | undefined;
+  /** What happens between a stop's request and its answer. */
+  stopping: () => void = () => undefined;
+  private readonly followers = new Map<string, (event: MittEvent) => void>();
+  private readonly events = new Map<string, MittEvent[]>();
+  private sequence = 0;
+
+  readonly hub = {
+    followRun: (id: string, receive: (event: MittEvent) => void) => {
+      this.followers.set(id, receive);
+      return () => this.followers.delete(id);
+    },
+  } as unknown as EventHub;
+
+  /** A run in the session's line, for a message sent there. */
+  add(message: unknown, source = "direct"): Run {
+    const run: Run = { id: `r${this.runs.size + 1}`, status: "pending", conversationId: "s1", createdAt: String(this.runs.size), input: { message, source: { kind: source } } };
+    this.runs.set(run.id, run);
+    return run;
+  }
+
+  emit(runId: string, type: string, data: Record<string, unknown> = {}): void {
+    const event = { id: String(++this.sequence), sequence: this.sequence, runId, type, timestamp: "2026-12-25T10:00:00.000Z", data } as MittEvent;
+    this.events.set(runId, [...(this.events.get(runId) ?? []), event]);
+    this.followers.get(runId)?.(event);
+  }
+
+  start(runId: string): void {
+    this.runs.set(runId, { ...this.runs.get(runId)!, status: "running" });
+    this.emit(runId, "run.started");
+  }
+
+  /** It has its message, which is in the transcript from then on. */
+  reads(runId: string): void {
+    this.transcript.push({ sender: "user", text: String(this.runs.get(runId)!.input!.message) });
+    this.emit(runId, "agent.turn_start");
+  }
+
+  says(runId: string, text: string): void {
+    this.emit(runId, "agent.text_delta", { text, request_id: runId });
+  }
+
+  end(runId: string, status: "completed" | "cancelled" | "failed", error?: string): void {
+    this.runs.set(runId, { ...this.runs.get(runId)!, status, ...(error ? { error } : {}) });
+    this.emit(runId, `run.${status}`, error ? { error } : {});
+  }
+
+  readonly fetch = async (address: string, init: RequestInit = {}): Promise<Response> => {
+    const path = new URL(address, "http://page").pathname.replace("/api/mitt", "");
+    const call = `${init.method ?? "GET"} ${path}`;
+    if (this.refuses?.test(call)) return Response.json({ error: "No." }, { status: 500 });
+    return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
+  };
+
+  private answer(call: string, body: { message?: unknown; event?: { id: string } }): unknown {
+    const [, id, events] = /^GET \/(?:api|v1)\/runs\/(\w+)(\/events)?$/.exec(call) ?? [];
+    if (id) return events ? this.events.get(id) ?? [] : this.runs.get(id);
+    switch (call) {
+      case "GET /api/conversations/s1/messages": return { messages: this.transcript };
+      case "GET /daemon/threads/s1/runs": return [...this.runs.values()];
+      case "POST /api/conversations/s1/messages": return this.add(body.message);
+      case "POST /api/events":
+        this.injected.push(body.event!.id);
+        return { messageId: body.event!.id };
+      case "POST /daemon/threads/s1/stop":
+        this.stopped.push(call);
+        this.stopping();
+        return { stopped: true };
+      default: return call.startsWith("GET") ? [] : {};
+    }
+  }
+}
+
+/** Long enough for the page to have asked and been answered, and for a hidden tab's events. */
+const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+const applied = () => settle(300);
+const { fetch } = globalThis;
+let daemon: Daemon;
+let unsent: Unsent[];
+let talk: ConversationController;
+
+/** The thread in short: the person's words, `<` for what Mitt says, `!` for notes and notices, and what a message waits for. */
+const thread = () => talk.getState().items.flatMap((item) => {
+  if (item.kind === "user") return [`${item.text}${item.queued ? " (queued)" : item.joining !== undefined ? " (joining)" : item.left !== undefined ? " (left)" : ""}`];
+  if (item.kind === "notice") return [`! ${noticeLine(item.notice).verb}`];
+  return item.kind === "text" ? [`< ${item.text}`] : item.kind === "note" ? [`! ${item.text}`] : [];
+});
+const back = () => unsent.map(({ text }) => text);
+
+async function open(): Promise<void> {
+  talk = new ConversationController({ projectId: "p1", sessionId: "s1" }, daemon.hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent: (message) => unsent.push(message) });
+  await settle();
+}
+
+beforeEach(() => {
+  daemon = new Daemon();
+  unsent = [];
+  // A tab in the background: events are applied on a timer.
+  Object.assign(globalThis, { fetch: daemon.fetch, document: { hidden: true, addEventListener: () => undefined, removeEventListener: () => undefined } });
+});
+
+afterEach(() => {
+  talk.dispose();
+  Object.assign(globalThis, { fetch, document: undefined });
+});
+
+/** At work on "Fix the sum", with something said already. */
+async function atWork(): Promise<void> {
+  daemon.add("Fix the sum");
+  daemon.start("r1");
+  daemon.reads("r1");
+  await open();
+  daemon.says("r1", "Looking ");
+  await applied();
+  assert.deepEqual(thread(), ["Fix the sum", "< Looking "]);
+}
+
+describe("messages while Mitt works", () => {
+  test("stay below what it goes on to say, which stays in one piece", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    await talk.send("Use reduce", "build");
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Use reduce (joining)", "Then the changelog (queued)"]);
+    daemon.says("r1", "at ");
+    await applied();
+    daemon.says("r1", "it.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking at it.", "Use reduce (joining)", "Then the changelog (queued)"]);
+    // Once it has read one, what it does goes below that.
+    daemon.emit("r1", "agent.event_injected", { ids: daemon.injected });
+    daemon.says("r1", "With reduce, then.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking at it.", "Use reduce", "< With reduce, then.", "Then the changelog (queued)"]);
+  });
+
+  test("one that is in line waits no longer once its run begins", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    daemon.end("r1", "completed");
+    daemon.start("r2");
+    daemon.reads("r2");
+    daemon.says("r2", "On it.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Then the changelog", "< On it."]);
+  });
+
+  test("one that came too late for the work starts the next, and stays where it is", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    daemon.end("r1", "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "Use reduce (joining)"], "the transcript doesn't have it yet");
+    talk.adopt(daemon.add("Use reduce", "agent-message"));
+    await settle();
+    daemon.start("r2");
+    daemon.says("r2", "With reduce, then.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "Use reduce", "< With reduce, then."]);
+  });
+
+  test("one of only files is no different, and is told from what the transcript has", async () => {
+    await atWork();
+    await talk.send("", "build", { attachments: NOTES });
+    daemon.end("r1", "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", " (joining)"]);
+    daemon.transcript.push({ sender: "user", text: '<attachment name="notes.md">\nhi\n</attachment>' });
+    await talk.load();
+    assert.deepEqual(thread(), ["Fix the sum", ""], "read, and nobody said so here");
+  });
+
+  test("one that says what was said before is still one more", async () => {
+    await atWork();
+    await talk.send("Fix the sum", "build");
+    daemon.end("r1", "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "Fix the sum (joining)"]);
+  });
+
+  test("two that came too late start one run together", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    await talk.send("And a test", "build");
+    daemon.end("r1", "completed");
+    talk.adopt(daemon.add("Use reduce\n\nAnd a test", "agent-message"));
+    await settle();
+    daemon.start("r2");
+    daemon.emit("r2", "agent.event_injected", { ids: daemon.injected });
+    daemon.says("r2", "Both.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Use reduce", "And a test", "< Both."]);
+  });
+});
+
+describe("a run from elsewhere", () => {
+  test("has its message in the thread, files and all, and is in line only behind other work", async () => {
+    await open();
+    talk.adopt(daemon.add('What is this?\n<attachment name="lamp.stl" path="/x/lamp.stl" bytes="2048" />'));
+    await settle();
+    assert.deepEqual(thread(), ["What is this?"]);
+    const [said] = talk.getState().items;
+    assert.deepEqual(said?.kind === "user" && said.attachments?.map(({ name }) => name), ["lamp.stl"]);
+    daemon.start("r1");
+    talk.adopt(daemon.add("And this?"));
+    await settle();
+    assert.deepEqual(thread(), ["What is this?", "And this? (queued)"]);
+  });
+
+  test("says the same as the one before, and is a message of its own", async () => {
+    await atWork();
+    daemon.transcript.push({ sender: "agent", text: "Looking at it." });
+    daemon.end("r1", "completed");
+    await settle();
+    talk.adopt(daemon.add("Fix the sum"));
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking at it.", "Fix the sum"]);
+  });
+
+  test("makes the notes about what happened last old", async () => {
+    await atWork();
+    daemon.end("r1", "cancelled");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "! Stopped."]);
+    talk.adopt(daemon.add("Try again"));
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "Try again"]);
+  });
+
+  test("a message sent into the work from elsewhere is there as it comes in, and one from here only once", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    const received = (id: string, preview: string, source = "mitt:person") => daemon.emit("r1", "agent.event_received", { id, source, disposition: "queued", preview });
+    received(daemon.injected[0]!, "Use reduce");
+    received("m-elsewhere", 'And a test <attachment name="sum.md" path="/x/sum.md" bytes="9" /> <attachment name="lam…');
+    received("t-1", "A job is done.", "somewhere:else");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Use reduce (joining)", "And a test  … (joining)"]);
+    daemon.emit("r1", "agent.event_injected", { ids: ["m-elsewhere", ...daemon.injected] });
+    daemon.end("r1", "cancelled");
+    await settle();
+    assert.deepEqual(unsent, []);
+  });
+
+  test("a late message with files, from another page, has them in the thread", async () => {
+    await open();
+    const parts = [{ type: "text", text: "Like this" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }];
+    talk.adopt(daemon.add(JSON.stringify(parts), "agent-message"));
+    await settle();
+    const [said] = talk.getState().items;
+    assert.deepEqual(said?.kind === "user" && [said.text, said.images], ["Like this", ["data:image/png;base64,AAAA"]]);
+  });
+});
+
+describe("a message a hook refuses", () => {
+  const refuse = (runId: string, messageId?: string) => daemon.emit(runId, "agent.mitt.prompt.blocked", { reason: "no deploys from here", ...(messageId ? { messageId } : {}) });
+
+  test("stays with why, while the work it was sent into goes on", async () => {
+    await atWork();
+    await talk.send("Deploy it", "build");
+    await talk.send("Test it", "build");
+    refuse("r1", daemon.injected[0]);
+    daemon.emit("r1", "agent.event_injected", { ids: [daemon.injected[1]] });
+    daemon.says("r1", "Testing.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Deploy it", "! Blocked by a hook", "Test it", "< Testing."]);
+    daemon.emit("r1", "agent.mitt.hook.halted", { reason: "enough" });
+    daemon.transcript.push({ sender: "user", text: "Test it" });
+    daemon.end("r1", "completed");
+    await settle();
+    // Halted by a hook: that stays with the run's turn, where the thread shows it.
+    assert.deepEqual(thread(), ["Fix the sum", "Test it", "Deploy it", "! Blocked by a hook"]);
+    assert.deepEqual([talk.getState().notices.map(({ notice }) => notice.kind), back()], [["hook-halted"], []]);
+  });
+
+  test("that began a run stays with all its run reported", async () => {
+    await open();
+    await talk.send("Deploy it", "build");
+    daemon.start("r1");
+    daemon.emit("r1", "agent.mitt.kit.problem", { kit: "gone", problem: "There is no such kit." });
+    refuse("r1");
+    daemon.end("r1", "completed");
+    await settle();
+    assert.deepEqual([thread(), talk.getState().notices], [["Deploy it", "! Not the kit you chose", "! Blocked by a hook"], []]);
+  });
+
+  test("stays with why through the run that what was sent right after it begins", async () => {
+    await open();
+    await talk.send("Deploy it", "build");
+    daemon.start("r1");
+    await talk.send("Use reduce", "build");
+    refuse("r1");
+    daemon.end("r1", "completed");
+    talk.adopt(daemon.add("Use reduce", "agent-message"));
+    await settle();
+    daemon.start("r2");
+    daemon.emit("r2", "agent.event_injected", { ids: daemon.injected });
+    daemon.says("r2", "With reduce, then.");
+    await applied();
+    assert.deepEqual(thread(), ["Deploy it", "! Blocked by a hook", "Use reduce", "< With reduce, then."]);
+    daemon.transcript.push({ sender: "user", text: "Use reduce" });
+    daemon.end("r2", "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Use reduce", "Deploy it", "! Blocked by a hook"]);
+    await talk.send("Go on", "build");
+    assert.deepEqual(thread(), ["Use reduce", "Go on"], "a new message makes it old");
+  });
+
+  test("that came too late for the work and began the next run is no different", async () => {
+    await atWork();
+    await talk.send("Deploy it", "build");
+    daemon.end("r1", "completed");
+    await settle();
+    const next = daemon.add("Deploy it", "agent-message");
+    talk.adopt(next);
+    await settle();
+    daemon.start(next.id);
+    refuse(next.id, daemon.injected[0]);
+    daemon.end(next.id, "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "Deploy it", "! Blocked by a hook"]);
+  });
+});
+
+describe("stopping a session", () => {
+  test("gives back what it hadn't read, sent into the work or in line behind it", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build", { attachments: NOTES });
+    await talk.send("Then the changelog", "build", { after: true });
+    // One in line would start as the one ahead of it ends, so the last goes first.
+    daemon.stopping = () => ["r2", "r1"].forEach((id) => daemon.end(id, "cancelled"));
+    await talk.stop();
+    await settle();
+    assert.equal(daemon.stopped.length, 1);
+    assert.deepEqual(back(), ["Then the changelog", "Use reduce"]);
+    assert.deepEqual(unsent[1]?.files, NOTES);
+    assert.deepEqual([thread(), talk.getState().running], [["Fix the sum", "! Stopped."], false]);
+  });
+
+  test("keeps what it had read by then", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    daemon.stopping = () => {
+      daemon.emit("r1", "agent.event_injected", { ids: daemon.injected });
+      daemon.end("r1", "cancelled");
+    };
+    await talk.stop();
+    await settle();
+    assert.deepEqual(unsent, []);
+  });
+
+  test("before it has begun gives the message back", async () => {
+    await open();
+    await talk.send("Fix the sum", "build");
+    daemon.stopping = () => daemon.end("r1", "cancelled");
+    await talk.stop();
+    await settle();
+    assert.deepEqual([back(), thread()], [["Fix the sum"], ["! Stopped."]]);
+  });
+
+  test("by somebody else gives back what was written here, and only that", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    talk.adopt(daemon.add("From the terminal"));
+    await settle();
+    daemon.end("r2", "cancelled");
+    daemon.end("r1", "cancelled");
+    await settle();
+    assert.deepEqual([back(), thread()], [["Use reduce"], ["Fix the sum", "! Stopped."]]);
+  });
+
+  test("takes back what it asked at once, or asks again when it can't", async () => {
+    await atWork();
+    daemon.emit("r1", "agent.foundry.approval.requested", { id: "a1", runId: "r1", conversationId: "s1", toolName: "bash", toolInput: { command: "git push" }, status: "pending" });
+    await applied();
+    const asked = () => talk.getState().items.flatMap((item) => (item.kind === "tool" ? [item.approval?.status] : []));
+    assert.deepEqual([asked(), talk.getState().waiting], [["pending"], true]);
+    daemon.refuses = /stop$/;
+    const stopping = talk.stop();
+    assert.deepEqual([asked(), talk.getState().waiting], [["cancelled"], false]);
+    await stopping;
+    assert.deepEqual([asked(), talk.getState().waiting], [["pending"], true]);
+  });
+
+  test("says so when it can't", async () => {
+    await atWork();
+    daemon.refuses = /stop$/;
+    await talk.stop();
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "! Couldn't stop: No."]);
+    assert.equal(talk.getState().running, true);
+  });
+});
+
+describe("a message that doesn't get through", () => {
+  test("stays in the thread while it is being sent, whatever is read meanwhile, and comes back when that fails", async () => {
+    await open();
+    const answer = daemon.fetch;
+    let fail = () => {};
+    globalThis.fetch = (async (address: string, init?: RequestInit) => {
+      if (init?.method !== "POST") return answer(address, init);
+      await new Promise<void>((resolve) => (fail = resolve));
+      return Response.json({ error: "Gone." }, { status: 502 });
+    }) as typeof fetch;
+    const sent = talk.send("Fix the sum", "build");
+    await settle();
+    await talk.load();
+    assert.deepEqual(thread(), ["Fix the sum"]);
+    fail();
+    await sent;
+    assert.deepEqual([back(), thread()], [["Fix the sum"], ["! Couldn't send: Gone."]]);
+  });
+
+  test("comes back when it can't be sent", async () => {
+    await open();
+    daemon.refuses = /^POST/;
+    await talk.send("Fix the sum", "build");
+    assert.deepEqual([back(), thread()], [["Fix the sum"], ["! Couldn't send: No."]]);
+  });
+
+  test("comes back when its run fails before it was read", async () => {
+    await open();
+    await talk.send("Fix the sum", "build");
+    daemon.start("r1");
+    daemon.end("r1", "failed", "There is no model.");
+    await settle();
+    assert.deepEqual([back(), thread()], [["Fix the sum"], ["! The run failed: There is no model."]]);
+  });
+
+  test("is left for the next run, whoever begins it, when it came too late for the work and its own run failed", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    await talk.send("And a test", "build");
+    daemon.end("r1", "completed");
+    talk.adopt(daemon.add("Use reduce\n\nAnd a test", "agent-message"));
+    await settle();
+    daemon.start("r2");
+    daemon.end("r2", "failed", "There is no model.");
+    await settle();
+    assert.deepEqual([back(), thread()], [[], ["Fix the sum", "! The run failed: There is no model.", "Use reduce (left)", "And a test (left)"]]);
+
+    await talk.send("Go on", "build");
+    daemon.start("r3");
+    daemon.transcript.push({ sender: "user", text: "Use reduce\n\nAnd a test" });
+    daemon.emit("r3", "agent.event_injected", { ids: daemon.injected });
+    daemon.reads("r3");
+    daemon.says("r3", "All three.");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "Use reduce", "And a test", "Go on", "< All three."]);
+    daemon.end("r3", "completed");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "Use reduce\n\nAnd a test", "Go on"], "as the transcript has it");
+  });
+
+  test("comes back when the daemon stopped before its turn; the work is over then", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    // It has started again: its record says how they ended, no event does.
+    for (const [id, run] of daemon.runs) daemon.runs.set(id, { ...run, status: "failed", error: "The daemon stopped." });
+    await talk.load();
+    assert.deepEqual([back(), thread(), talk.getState().running], [["Then the changelog"], ["Fix the sum", "! The run failed: The daemon stopped."], false]);
+  });
+});

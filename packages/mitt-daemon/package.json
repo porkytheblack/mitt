@@ -1,0 +1,45 @@
+{
+  "name": "mitt-daemon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A long-running host for one Foundry agent app: an instance per project, threads anyone may drive, and plugins for language servers, worktrees, checkpoints, results and MCP.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./migrations": "./src/migrations/index.ts",
+    "./plugins/browser": "./src/plugins/browser/index.ts",
+    "./plugins/checkpoints": "./src/plugins/checkpoints/index.ts",
+    "./plugins/files": "./src/plugins/files/index.ts",
+    "./plugins/git": "./src/plugins/git/index.ts",
+    "./plugins/lsp": "./src/plugins/lsp/index.ts",
+    "./plugins/mcp": "./src/plugins/mcp/index.ts",
+    "./plugins/outputs": "./src/plugins/outputs/index.ts",
+    "./plugins/uploads": "./src/plugins/uploads/index.ts",
+    "./plugins/worktrees": "./src/plugins/worktrees/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "effect": "^3.22.1",
+    "glove-foundry": "^0.16.0",
+    "glove-mcp": "^1.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "eslint": "^9.39.2",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.54.0"
+  }
+}

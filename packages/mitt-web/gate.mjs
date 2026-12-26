@@ -1,0 +1,103 @@
+// What stands between the browser and the daemon. The page's requests to
+// /api/mitt/* go through here with the daemon's token added, so the
+// browser never sees the token, and nobody but the page gets through.
+
+import { readFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { join } from "node:path";
+import { pipeline } from "node:stream";
+import { urlToHttpOptions } from "node:url";
+
+/** Sent with every page: no other site may show it in a frame, where a click could be led onto "Allow", or learn its address from a link. */
+export const PAGE_HEADERS = {
+  "content-security-policy": "frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "referrer-policy": "same-origin",
+};
+
+/** Headers between the browser and this server, which the daemon doesn't get. */
+const OWN_HEADERS = ["host", "cookie", "origin", "referer", "connection", "x-mitt"];
+
+/** What of the daemon's answer the browser gets. */
+const ANSWER_HEADERS = ["content-type", "content-length", "content-range", "content-disposition", "accept-ranges", "cache-control"];
+
+/**
+ * The daemon may be another computer's, one that runs what nobody has looked
+ * at, and its answers come from this page's address. So none is ever a page of
+ * ours: opened by itself it runs nothing, whatever it says it is, and it sets
+ * no cookie, which every server on this computer would get.
+ */
+function inert(sent) {
+  const headers = { "x-content-type-options": "nosniff", "content-security-policy": [sent["content-security-policy"], "sandbox"].filter(Boolean) };
+  for (const name of ANSWER_HEADERS) if (sent[name] !== undefined) headers[name] = sent[name];
+  return headers;
+}
+
+/**
+ * Where a daemon listens and the token it wants, from its home. Read fresh
+ * each time: daemon.json goes away when the daemon stops and comes back, maybe
+ * on another port, when it starts again. Undefined while none runs.
+ */
+export async function daemonIn(home) {
+  try {
+    const [published, token] = await Promise.all([
+      readFile(join(home, "daemon.json"), "utf8").then(JSON.parse),
+      readFile(join(home, "token"), "utf8").then((text) => text.trim()),
+    ]);
+    return typeof published?.url === "string" && token ? { url: new URL(published.url), token } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Why a request may not use the API, or undefined when it may: only this
+ * computer's browser may, from this server's own page.
+ *
+ * The Host check stops DNS rebinding. A request from another site is told by
+ * its Origin, and where there is none (a picture, a link, a frame) by what the
+ * browser says of where it comes from. Anything that changes state needs a
+ * header another site can't add without asking first, which fails here.
+ */
+export function refusal({ method, headers }, port) {
+  const own = [`127.0.0.1:${port}`, `localhost:${port}`];
+  if (!own.includes(headers.host ?? "")) return "Unknown host.";
+  const { origin, "sec-fetch-site": from = "none" } = headers;
+  const elsewhere = (origin && !own.includes(origin.replace(/^https?:\/\//, ""))) || (from !== "same-origin" && from !== "none");
+  if (elsewhere) return "Cross-site requests are refused.";
+  if (method !== "GET" && method !== "HEAD" && headers["x-mitt"] !== "1") return "Missing x-mitt header.";
+  return undefined;
+}
+
+/**
+ * Passes a request on to the daemon and its answer back, both as they come.
+ * Rejects when the daemon can't be reached, with nothing answered yet.
+ *
+ * `path` goes to the daemon's own address as it is. It is never read as an
+ * address itself: "//elsewhere/x" would name another host, which would get the
+ * token and answer from this page's address.
+ */
+export const passOn = (req, res, { url, token }, path) =>
+  new Promise((resolve, reject) => {
+    const headers = { ...req.headers, authorization: `Bearer ${token}` };
+    for (const name of OWN_HEADERS) delete headers[name];
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    const upstream = send({ ...urlToHttpOptions(url), path: url.pathname.replace(/\/+$/, "") + path, method: req.method, headers }, (answer) => {
+      res.writeHead(answer.statusCode ?? 502, inert(answer.headers));
+      // Broken off on one side, it ends on the other: the page sees that a stream stopped, and asks again.
+      pipeline(answer, res, () => resolve());
+    });
+    // Once an answer has begun, how that ends says the rest.
+    upstream.on("error", (error) => {
+      if (!res.headersSent) reject(error);
+    });
+    // The page went away before there was an answer: nobody waits for one any more.
+    res.on("close", () => {
+      resolve();
+      upstream.destroy();
+    });
+    req.pipe(upstream);
+    // Answered before all of a file was there: the browser still sends the rest, which goes nowhere.
+    upstream.on("close", () => req.resume());
+  });

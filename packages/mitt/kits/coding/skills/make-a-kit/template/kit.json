@@ -1,0 +1,17 @@
+{
+  "title": "Writing",
+  "description": "Drafts and edits text, and checks its length and how it reads",
+  "icon": "pen",
+  "color": "teal",
+  "role": "ROLE.md",
+  "starters": ["Draft a post from my notes", "Make this page half as long", "Find what is unclear in this guide"],
+  "tools": { "off": ["checks", "lsp"] },
+  "defaults": {
+    "permission": { "bash": { "node ${KIT_ROOT}/skills/measure-text/measure.mjs *": "allow" } },
+    "web": { "allow": ["en.wiktionary.org"] }
+  },
+  "needs": [
+    { "command": "node", "for": "measuring text" },
+    { "command": "pandoc", "for": "Word and PDF files", "optional": true, "install": "https://pandoc.org/installing.html", "at": ["/opt/homebrew/bin/pandoc"] }
+  ]
+}

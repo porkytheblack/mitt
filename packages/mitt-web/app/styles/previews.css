@@ -1,0 +1,358 @@
+/* What was handed over, as what it is: a picture, a model on its turntable, a
+   page, words, rows, a value. */
+
+.preview {
+  position: relative;
+  display: flow-root;
+}
+
+.result .preview {
+  overflow: clip;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A picture: all of it, on dotted paper, so one that is part transparent or
+   narrower than its card still sits somewhere. */
+.preview[data-look="image"] {
+  display: grid;
+  place-items: center;
+  background: radial-gradient(circle, var(--line-2) 1px, transparent 1.4px) 50% 50% / 15px 15px, var(--bg-sunk);
+}
+
+.preview[data-look="image"] .picture {
+  width: min(100%, calc(var(--tallest) * var(--ratio, 1.6)));
+  max-height: var(--tallest);
+  border-radius: 0;
+}
+
+.result .preview {
+  --tallest: 440px;
+}
+
+/* A model on a turntable: it answers to the hand, so it says so. */
+.turntable {
+  position: relative;
+  height: 330px;
+  background: radial-gradient(110% 80% at 50% 22%, var(--bg-raised), var(--bg-sunk));
+}
+
+.turntable canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+  outline-offset: -5px;
+  border-radius: inherit;
+  transition: opacity 0.4s ease;
+}
+
+.turntable canvas:active {
+  cursor: grabbing;
+}
+
+.turntable:not([data-state="ready"]) canvas {
+  opacity: 0;
+}
+
+.turntable[data-state="loading"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 26px;
+  height: 26px;
+  border: 2.5px solid var(--line-2);
+  border-top-color: var(--sun);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite paused;
+}
+
+.turntable-problem,
+.turntable-flat {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.turntable:not([data-flat]) .turntable-flat {
+  display: none;
+}
+
+.turntable-flat .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--text-3);
+}
+
+.turntable-size,
+.turntable-views {
+  position: absolute;
+  bottom: 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-raised) 72%, transparent);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.turntable-size {
+  left: 11px;
+  padding: 2px 10px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.turntable-views {
+  right: 11px;
+  display: flex;
+  padding: 3px;
+}
+
+.turntable-views button {
+  padding: 3px 11px;
+  border-radius: 999px;
+  transition: transform 0.35s var(--spring), background 0.15s ease, color 0.15s ease;
+}
+
+.turntable-views button:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.turntable-views button:active {
+  transform: scale(0.94);
+}
+
+.preview video {
+  display: block;
+  width: 100%;
+  max-height: var(--tallest, 62dvh);
+  background: #000;
+}
+
+.preview audio {
+  display: block;
+  width: 100%;
+}
+
+.preview[data-look="audio"] {
+  padding: 16px 14px 14px;
+}
+
+/* A document's first page, as paper lying on the bench. */
+.preview[data-look="pdf"] {
+  background: var(--bg-sunk);
+}
+
+.result .preview[data-look="pdf"] {
+  height: 290px;
+}
+
+.pdf {
+  display: grid;
+  gap: 14px;
+  width: min(100% - 48px, 380px);
+  margin: 24px auto 0;
+}
+
+.pdf canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: var(--shadow-float);
+}
+
+/* A web page, as it is laid out at twice this width. */
+.result .preview[data-look="page"] {
+  height: 280px;
+}
+
+.preview iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+
+.result .preview iframe {
+  width: 200%;
+  height: 200%;
+  transform: scale(0.5);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+/* Words, rows and values: the beginning of them, fading out where there is more. */
+.result .preview:is([data-look="writing"], [data-look="text"], [data-look="table"], [data-look="data"]) {
+  max-height: 250px;
+}
+
+.result .preview:is([data-look="writing"], [data-look="text"], [data-look="table"], [data-look="data"])::after {
+  content: "";
+  position: absolute;
+  inset: 190px 0 auto;
+  height: 60px;
+  background: linear-gradient(transparent, var(--bg-raised));
+  pointer-events: none;
+}
+
+.preview .prose {
+  padding: 16px 20px;
+  font-size: 14px;
+}
+
+.preview .file {
+  border-radius: 0;
+  background: none;
+}
+
+.result .preview .file {
+  max-height: none;
+}
+
+.preview > .quiet {
+  padding: 16px 20px;
+}
+
+.preview-none {
+  display: grid;
+  place-items: center;
+  gap: 12px;
+  padding: 44px 20px;
+  font-size: 13.5px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+/* ── Rows and values ──────────────────────────────────────────────────────── */
+
+.grid-view {
+  overflow-x: auto;
+}
+
+.grid-view table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.grid-view th,
+.grid-view td {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.grid-view :is(th, td):first-child {
+  padding-left: 20px;
+}
+
+.grid-view :is(th, td):last-child {
+  padding-right: 20px;
+}
+
+.grid-view tr:last-child td {
+  border-bottom: 0;
+}
+
+.grid-view th {
+  position: sticky;
+  top: 0;
+  border-bottom-color: var(--line-2);
+  background: var(--bg-raised);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.grid-view [data-number] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.grid-more {
+  padding: 8px 20px 12px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+  gap: 16px 24px;
+  margin: 0;
+  padding: 18px 20px;
+}
+
+.facts dt {
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.facts dt::first-letter,
+.grid-view th::first-letter {
+  text-transform: uppercase;
+}
+
+/* A word and a number beside each other stand on one line. */
+.facts dd {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.facts dd[data-number] {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fact-alone {
+  padding: 18px 20px;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
+/* ── Where there is less room: beside another card, or on a phone ─────────── */
+
+@container result (max-width: 430px) {
+  .result .preview {
+    --tallest: 230px;
+  }
+
+  .turntable,
+  .result .preview:is([data-look="pdf"], [data-look="page"]) {
+    height: 230px;
+  }
+
+  .result .preview:is([data-look="writing"], [data-look="text"], [data-look="table"], [data-look="data"]) {
+    max-height: 230px;
+  }
+
+  .result .preview:is([data-look="writing"], [data-look="text"], [data-look="table"], [data-look="data"])::after {
+    inset-block-start: 170px;
+  }
+}

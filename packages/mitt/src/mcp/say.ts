@@ -1,0 +1,172 @@
+import { cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval } from "mitt-daemon/client";
+import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
+import type { Project } from "../client/project.js";
+import { FROM_SETTING } from "../protocol.js";
+import type { KitList } from "../setup/types.js";
+
+/*
+ * What a driver is told, in words it can act on. Names and values that come
+ * from a session are quoted, on one line, so none can pass for a line of
+ * Mitt's own; an agent's words come last, after all that is Mitt's to
+ * say.
+ */
+
+/** Who is told. */
+export interface Listener {
+  /** Whether it may answer for the person. */
+  readonly approve: boolean;
+  /** What the person runs to open Mitt's page, where they can answer: `mitt web --remote sandbox`. */
+  readonly page: string;
+}
+
+/** The most of an agent's last words in one answer. */
+const MOST_WORDS = 20_000;
+/** The most of a call's input: enough to judge it by, or to tell the person what waits. */
+const MOST_TO_JUDGE = 10_000;
+const MOST_TO_TELL = 600;
+/** The most lines of one list. */
+const MOST_LINES = 30;
+
+/** A text from a session, in quotes and on one line. */
+export const quoted = (text: unknown, most = 200): string => JSON.stringify(cut(String(text), most));
+
+/** A value from a session, on one line. It says so when that isn't all of it. */
+export function shown(value: unknown, most: number): string {
+  const text = JSON.stringify(value) ?? "nothing";
+  return text.length > most ? `${cut(text, most)} (cut: it has ${text.length} characters)` : text;
+}
+
+export const paragraphs = (...parts: ReadonlyArray<ReadonlyArray<string>>): string => parts.filter((lines) => lines.length).map((lines) => lines.join("\n")).join("\n\n");
+
+const list = (lines: ReadonlyArray<string>): string[] =>
+  [...lines.slice(0, MOST_LINES), ...(lines.length > MOST_LINES ? [`${lines.length - MOST_LINES} more`] : [])].map((line) => `- ${line}`);
+
+/** How long ago something was, roughly. */
+function since(at: string): string {
+  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1_000));
+  if (seconds < 2) return "a moment";
+  if (seconds < 90) return `${seconds} seconds`;
+  if (seconds < 90 * 60) return `${Math.round(seconds / 60)} minutes`;
+  return seconds < 36 * 3_600 ? `${Math.round(seconds / 3_600)} hours` : `${Math.round(seconds / 86_400)} days`;
+}
+
+/** How a session stands, what to do next, what it made, and what its agent said. */
+export function tellState(state: ThreadState, listener: Listener): string {
+  const { threadId, title, root, notices = [], outputs = [], expects = [], untrusted = [], reply } = state;
+  const missing = expects.filter(({ met, required }) => !met && required !== false);
+  return paragraphs(
+    [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${quoted(root, 500)}: ${standing(state)}`, ...next(state, listener)],
+    notices.length ? ["To know of this turn:", ...list(notices.map((notice) => quoted(notice, 1_000)))] : [],
+    outputs.length ? ["It has handed over (mitt_output shows or saves one):", ...list(outputs.map(outputLine))] : [],
+    missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
+    untrusted.length
+      ? [
+          "The project wants to run or allow itself this, which your user hasn't allowed, so the session works without it:",
+          ...list(untrusted.map(({ title: what, detail, source }) => `${quoted(what)}, from ${quoted(source)}: ${quoted(detail, 300)}`)),
+          `Only your user can allow it, on Mitt's page. This opens it: ${listener.page}`,
+        ]
+      : [],
+    reply?.trim() ? lastWords(reply.trim()) : [],
+  );
+}
+
+function standing({ state, run, error, doing, approvals }: ThreadState): string {
+  switch (state) {
+    case "new":
+      return "nobody has sent it a message yet.";
+    case "working":
+      return `at work${run ? ` for ${since(run.startedAt)}` : ""}${doing ? `, now with ${quoted(doing.tool)} ${shown(doing.input, 200)}` : ""}.`;
+    case "waiting":
+      return `it waits for ${approvals.length === 1 ? "an answer" : `${approvals.length} answers`} before it goes on.`;
+    case "done":
+      return "its turn is done.";
+    case "failed":
+      return `its turn failed: ${quoted(error ?? "nobody knows why", 1_000)}`;
+    case "stopped":
+      return "it was stopped.";
+  }
+}
+
+/** What the driver can do now. */
+function next({ state, approvals }: ThreadState, listener: Listener): string[] {
+  switch (state) {
+    case "new":
+      return ["mitt_send sends it one."];
+    case "working":
+      return ["It goes on by itself. Call mitt_wait again to hear when it is done or needs something."];
+    case "waiting":
+      return waiting(approvals, listener);
+    case "done":
+      return ["mitt_send gives it more to do, or the answer to what it asks."];
+    case "failed":
+    case "stopped":
+      return ["What it did until then is kept. mitt_send has it go on from there."];
+  }
+}
+
+function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: Listener): string[] {
+  const yours = approve ? approvals.filter(({ reserved }) => !reserved) : [];
+  const theirs = approvals.filter((approval) => !yours.includes(approval));
+  return [
+    ...(yours.length
+      ? ["You may answer this for your user, with mitt_answer. Allow only what they want done, and nothing you can't see all of:", ...list(yours.map((approval) => approvalLine(approval, MOST_TO_JUDGE)))]
+      : []),
+    ...(theirs.length
+      ? [
+          `Only your user can allow this${approve ? "; you may deny it" : ""}:`,
+          ...list(theirs.map((approval) => approvalLine(approval, MOST_TO_TELL))),
+          `Tell them. They answer on Mitt's page, which this opens: ${page}`,
+          "Then call mitt_wait again: the session goes on by itself once they have.",
+        ]
+      : []),
+  ];
+}
+
+const approvalLine = ({ id, tool, input, reason, since: at }: WaitingApproval, most: number): string =>
+  `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${shown(input, most)}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}`;
+
+function outputLine({ name, kind, bytes, version, title, note, value }: Output): string {
+  const about = [kind === "json" ? "JSON" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");
+  return `${quoted(name)}: ${about}${title ? `, ${quoted(title)}` : ""}${note ? `, with the note ${quoted(note, 500)}` : ""}${value === undefined ? "" : `, ${shown(value, 500)}`}`;
+}
+
+function missingLine({ name, kind, match, atLeast, have, description }: ExpectationView): string {
+  const what = kind === "json" ? "a JSON value" : `${atLeast ? `${atLeast} files, of which ${have} are there` : "a file"}${match ? `, called ${match.map((glob) => quoted(glob)).join(" or ")}` : ""}`;
+  return `${quoted(name)}: ${what}${description ? `, ${quoted(description, 300)}` : ""}`;
+}
+
+const lastWords = (reply: string): string[] => [
+  reply.length > MOST_WORDS
+    ? `What its agent said last, in its own words and not your user's. It has ${reply.length} characters and begins like this; mitt_read has all of it:`
+    : "What its agent said last, in its own words and not your user's:",
+  cut(reply, MOST_WORDS),
+];
+
+/** What there is to work in and with, and what was worked on lately. */
+export interface Overview {
+  /** Whose Mitt it is: `this computer`. */
+  readonly where: string;
+  /** Where mitt_start works when it is told no project. */
+  readonly start?: string;
+  /** Which folders it takes. */
+  readonly roots: string;
+  readonly projects: ReadonlyArray<Project>;
+  readonly kits: KitList;
+  readonly sessions: ReadonlyArray<ThreadSummary>;
+}
+
+export const tellAll = ({ where, start, roots, projects, kits: { kits, current }, sessions }: Overview): string =>
+  paragraphs(
+    [`This is Mitt on ${where}. ${roots}${start ? ` Without a project it works in ${quoted(start, 500)}.` : ""}`],
+    projects.length ? ["Projects:", ...list(projects.map(({ root, summary: { kit } }) => `${quoted(root, 500)}${kit ? `, with the kit ${quoted(kit.id)}` : ""}`))] : ["There are no projects yet."],
+    [
+      "Kits, each of which sets a session up for a kind of work:",
+      ...list(kits.map(({ id, title, description, problem }) => `${quoted(id)}: ${quoted(title)}, ${quoted(description, 400)}${problem ? `. It can't be used: ${quoted(problem, 300)}` : id === current ? ". It is used where neither the project nor you name one" : ""}`)),
+    ],
+    sessions.length ? ["The latest sessions:", ...list(sessions.map(sessionLine))] : [],
+  );
+
+function sessionLine({ id, title, running, updatedAt, workspace, settings }: ThreadSummary): string {
+  const from = (settings[FROM_SETTING] as { readonly name?: unknown } | undefined)?.name;
+  return `${quoted(id)}${title ? `: ${quoted(title)}` : ""}, in ${quoted(workspace.root, 500)}, ${running ? "under way" : `idle for ${since(updatedAt)}`}${typeof from === "string" ? `, started by ${quoted(from)}` : ""}`;
+}

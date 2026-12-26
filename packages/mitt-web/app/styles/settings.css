@@ -1,0 +1,311 @@
+/* The settings: a page of cards, one subject to each. */
+
+.set {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  background: var(--bg);
+  animation: rise 0.42s var(--spring);
+}
+
+.set-page {
+  width: min(760px, 100% - 40px);
+  margin: 0 auto;
+  padding: 0 0 80px;
+}
+
+.set-top {
+  position: sticky;
+  z-index: 4;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 18px 6px 16px;
+  background: linear-gradient(var(--bg) 84%, transparent);
+}
+
+.set-menu {
+  display: none;
+}
+
+.set-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.set-heading h1 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+}
+
+.set-heading p {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.set-heading[data-from="right"],
+.set-body[data-from="right"] {
+  animation: from-right 0.42s var(--glide);
+}
+
+.set-heading[data-from="left"],
+.set-body[data-from="left"] {
+  animation: from-left 0.42s var(--glide);
+}
+
+.scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  max-width: 220px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: transform 0.35s var(--spring);
+}
+
+.scope:active {
+  transform: scale(0.96);
+}
+
+.scope > .swap {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  padding-top: 8px;
+}
+
+.set-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+
+.set-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 6px;
+}
+
+.set-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.set-about,
+.set-lead {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.set-lead {
+  margin: -14px 6px -6px;
+}
+
+.set-card {
+  overflow: hidden;
+  border-radius: 19px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.set-card > .problem {
+  margin: 4px 12px 12px;
+}
+
+.set-card > .choice {
+  min-height: 60px;
+  padding: 11px 18px;
+  border-radius: 0;
+}
+
+.set-pad {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+}
+
+.set-line {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 60px;
+  padding: 11px 18px;
+}
+
+.set-line[data-stacked] {
+  display: grid;
+  gap: 9px;
+}
+
+.set-line + .set-line,
+.set-pad + .set-line,
+.unfold .set-line,
+li + li > .set-line {
+  border-top: 1px solid var(--line);
+}
+
+.set-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.set-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-weight: 500;
+}
+
+.set-note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.set-hint {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.set-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.set-line[data-stacked] .set-control {
+  display: block;
+}
+
+.set select {
+  width: auto;
+  padding-right: 30px;
+  appearance: none;
+  background: var(--bg-hover) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23858a87' stroke-width='1.5'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 12px center;
+  cursor: pointer;
+}
+
+.set-empty {
+  padding: 16px 18px;
+  font-size: 13.5px;
+  color: var(--text-3);
+}
+
+.set-file,
+.set-foot {
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.set-path {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.set-summary {
+  min-height: 2.9em;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.set-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.set-tabs .tray-search {
+  margin: 0;
+}
+
+.tab-count {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+@media (max-width: 820px) {
+  .set-page {
+    width: calc(100% - 28px);
+  }
+
+  .set-menu {
+    display: inline-grid;
+    margin-left: -6px;
+  }
+
+  .set-top {
+    padding: 12px 6px;
+  }
+
+  .set-heading :is(.tile, p) {
+    display: none;
+  }
+
+  .set-heading h1 {
+    font-size: 18px;
+  }
+
+  .scope {
+    max-width: 150px;
+  }
+
+  /* What a group is about goes under its name and its button. */
+  .set-head:has(.button) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+  }
+
+  .set-head:has(.button) > div {
+    display: contents;
+  }
+
+  .set-head:has(.button) .set-about {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  /* A wide control goes under its words; a switch stays beside them. */
+  .set-line {
+    flex-wrap: wrap;
+  }
+
+  .set-control > .segmented:not(.decision) .segment {
+    padding: 0 11px;
+  }
+
+  .set-line > .set-text {
+    flex-basis: 200px;
+  }
+}

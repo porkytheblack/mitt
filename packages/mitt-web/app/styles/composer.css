@@ -1,0 +1,451 @@
+/* The box to write in, and the menu that `/` and `@` open over it. */
+
+.composer-wrap {
+  position: relative;
+}
+
+.composer {
+  position: relative;
+  border-radius: 26px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-float);
+  transition: box-shadow 0.25s ease;
+}
+
+.composer:focus-within {
+  box-shadow: var(--shadow-float), 0 0 0 1px var(--line-2);
+}
+
+/* A seam runs round it in the modes that aren't the usual one. */
+.composer::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1.5px dashed transparent;
+  border-radius: 22px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.99);
+  transition: opacity 0.3s ease, border-color 0.3s ease, transform 0.5s var(--spring);
+}
+
+.composer[data-mode="auto"]::after,
+.composer[data-mode="plan"]::after {
+  opacity: 1;
+  transform: none;
+}
+
+.composer[data-mode="auto"]::after {
+  border-color: var(--stitch);
+}
+
+.composer[data-mode="plan"]::after {
+  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
+}
+
+.dock-stack[data-dropping] .composer {
+  box-shadow: var(--shadow-float), 0 0 0 3px var(--sun-ring);
+}
+
+/* The marked text lies under the box's own, which is clear: they must wrap alike. */
+.writing {
+  display: grid;
+  max-height: min(38dvh, 300px);
+  overflow-y: auto;
+  padding: 17px 21px 5px;
+  cursor: text;
+}
+
+.writing > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  font-size: 15.5px;
+  line-height: 1.55;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.writing-ink {
+  pointer-events: none;
+}
+
+.writing textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  background: none;
+  color: transparent;
+  caret-color: var(--text);
+}
+
+.writing textarea::placeholder {
+  color: var(--text-3);
+}
+
+.writing textarea::selection {
+  color: transparent;
+}
+
+/* Drawn around the letters, never between them, or the caret would drift. */
+.token {
+  border-radius: 5px;
+  background: var(--blue-wash);
+  box-shadow: 0 0 0 2.5px var(--blue-wash);
+  color: var(--blue-text);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  animation: token-in 0.3s ease;
+}
+
+.token[data-kind="command"] {
+  background: var(--sun-wash);
+  box-shadow: 0 0 0 2.5px var(--sun-wash);
+  color: var(--sun-text);
+}
+
+.token[data-kind="agent"] {
+  background: var(--moss-wash);
+  box-shadow: 0 0 0 2.5px var(--moss-wash);
+  color: var(--moss-text);
+}
+
+@keyframes token-in {
+  from {
+    background: transparent;
+    box-shadow: 0 0 0 2.5px transparent;
+  }
+}
+
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 11px 11px;
+}
+
+.round {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  transition: transform 0.35s var(--spring), background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.round:active:not(:disabled) {
+  transform: scale(0.88);
+  transition-duration: 0.08s;
+}
+
+.round.add {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--text-2);
+}
+
+.round.add:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.round.add .icon {
+  transition: transform 0.45s var(--spring);
+}
+
+.round.add[aria-expanded="true"] .icon {
+  transform: rotate(135deg);
+}
+
+.round.send {
+  background: var(--ink);
+  color: var(--on-ink);
+  animation: pop 0.36s var(--spring);
+}
+
+.round.send:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.round.send:disabled {
+  background: var(--bg-press);
+  color: var(--text-3);
+}
+
+.round.stop {
+  background: var(--bg-press);
+  animation: pop 0.36s var(--spring);
+}
+
+.round.stop:hover {
+  background: var(--clay-wash);
+  color: var(--clay-text);
+}
+
+.round.stop > span {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: currentColor;
+}
+
+.composer .segment {
+  min-height: 28px;
+}
+
+.composer-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--text-3);
+  animation: appear 0.3s ease;
+}
+
+/* ── Files that go with it ────────────────────────────────────────────────── */
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 13px 14px 0;
+}
+
+.attachment {
+  position: relative;
+  display: grid;
+  grid-template: auto auto / auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  max-width: 250px;
+  min-height: 46px;
+  padding: 5px 32px 5px 6px;
+  border-radius: 13px;
+  background: var(--bg-hover);
+  font-size: 13px;
+  animation: pop 0.4s var(--bounce);
+}
+
+.attachment > .picture,
+.attachment-kind {
+  grid-row: 1 / 3;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+}
+
+.attachment-kind {
+  display: grid;
+  place-items: center;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.attachment-name {
+  align-self: end;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.attachment-meta {
+  align-self: start;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.attachment-remove {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--text-3);
+}
+
+.attachment-remove:hover {
+  background: var(--bg-press);
+  color: var(--text);
+}
+
+.attachment-remove .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.attachment-reading {
+  display: flex;
+  padding-right: 14px;
+  padding-left: 14px;
+  color: var(--text-2);
+  animation: pulse 1.2s ease-in-out infinite paused;
+}
+
+.attachment-problem {
+  display: flex;
+  max-width: 100%;
+  padding-left: 14px;
+  background: var(--clay-wash);
+  color: var(--clay-text);
+}
+
+.attachment-problem .attachment-name {
+  align-self: center;
+  white-space: normal;
+  font-weight: 400;
+}
+
+/* ── The menu ─────────────────────────────────────────────────────────────── */
+
+.suggest-unfold > div {
+  margin: -30px calc(-1 * var(--bleed)) 0;
+  padding: 30px var(--bleed) 9px;
+}
+
+.suggest {
+  border-radius: 20px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.suggest-list {
+  position: relative;
+  max-height: min(330px, 42dvh);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The chosen row's ground slides from row to row. */
+.suggest-ground {
+  position: absolute;
+  top: 0;
+  left: 6px;
+  right: 6px;
+  border-radius: 13px;
+  background: var(--bg-hover);
+  transition: transform 0.26s var(--spring), height 0.26s var(--spring);
+}
+
+.suggest-group {
+  padding: 8px 11px 4px;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.suggest-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 11px 4px 8px;
+  border-radius: 13px;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.suggest-row:active .tile {
+  transform: scale(0.9);
+}
+
+.suggest-row > .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+  animation: from-left 0.25s var(--glide);
+}
+
+.suggest-name {
+  flex-shrink: 0;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.suggest-name mark {
+  background: none;
+  color: var(--blue);
+}
+
+.suggest-within {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.suggest-about {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.suggest-hint {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* On home the glove stands on the composer and there is room under it: the menu opens down. */
+@media (min-width: 821px) {
+  .stage[data-at="home"] .dock-stack {
+    margin-top: 0;
+  }
+
+  .stage[data-at="home"] .suggest-room {
+    position: absolute;
+    z-index: 4;
+    inset: calc(100% + 9px) 0 auto;
+  }
+
+  .stage[data-at="home"] .suggest-unfold > div {
+    margin: 0 calc(-1 * var(--bleed)) -40px;
+    padding: 0 var(--bleed) 40px;
+  }
+
+  .stage[data-at="home"] .suggest-list {
+    max-height: max(170px, min(330px, 50dvh - 112px));
+  }
+}
+
+@media (max-width: 820px) {
+  .composer-hint {
+    display: none;
+  }
+
+  .stage[data-at="home"] .suggest-list {
+    max-height: min(330px, 28dvh);
+  }
+
+  .writing > * {
+    /* Smaller, and a phone zooms in on the box. */
+    font-size: 16px;
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "mitt-bench",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Small coding tasks with independent checks, run through Mitt's CLI to measure it.",
+  "scripts": {
+    "bench": "node --import tsx src/run.ts",
+    "dry": "node --import tsx src/run.ts --dry",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^25.2.3",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

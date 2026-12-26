@@ -1,0 +1,8 @@
+{
+  "title": "Coding",
+  "description": "Reads code, changes it, runs it and checks that it works",
+  "icon": "code",
+  "color": "blue",
+  "role": "ROLE.md",
+  "starters": ["Explain how this project is put together", "Run the tests and fix what fails", "Review my uncommitted changes"]
+}

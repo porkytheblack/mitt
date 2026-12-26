@@ -1,0 +1,201 @@
+/** What Mitt's daemon calls the app it hosts. */
+export const APP_NAME = "Mitt";
+
+/** The event auto mode's reviewer emits for each call it decides, for the CLI and the web front. */
+export const REVIEW_EVENT = "mitt.review";
+
+export interface ReviewEvent {
+  /** The tool call's uid: the same as on its tool events and on an approval it leads to. */
+  readonly uid?: string;
+  readonly tool: string;
+  /** `continue`: it ran without asking. `escalate`: it went to the person. */
+  readonly verdict: "continue" | "escalate";
+  /** What settled it: Mitt's floors, the classifier's first look, the decider, or a failure (which escalates). */
+  readonly stage: "floor" | "classifier" | "decider" | "error";
+  /** One plain sentence for the person. */
+  readonly reason: string;
+  /** Probability the call is high risk, when the classifier was asked. */
+  readonly risk?: number;
+  /** Probability it plainly serves what the person asked, when the classifier was asked. */
+  readonly fits?: number;
+  /** The decider's probability that it should run now, when the decider was asked. */
+  readonly proceed?: number;
+  /** The kind of call the person always decides that brought it to them (auto.ask), if one did. */
+  readonly kind?: string;
+  readonly durationMs: number;
+}
+
+/** plan reads only; build asks before what it can't check; auto has a reviewer answer those asks. */
+export type Mode = "build" | "plan" | "auto";
+
+/** The mode a client named, if it is one. */
+export const modeOf = (value: unknown): Mode | undefined => (value === "build" || value === "plan" || value === "auto" ? value : undefined);
+
+/**
+ * The source of a message the person sends while Mitt works. Only
+ * Mitt's own clients send events to its server (it needs the server token,
+ * and Mitt mounts none of Foundry's built-in tools, so the model can't
+ * send one to itself), so this source is the person's.
+ */
+export const PERSON_SOURCE = "mitt:person";
+
+/** What marks a message as one the person sends while Mitt works, in this mode. */
+export const asPerson = (mode: Mode) => ({ source: PERSON_SOURCE, metadata: { mode } });
+
+/**
+ * A call went to the person. Data: an `AskEvent`. A client can offer what is
+ * in `allow` as "always allow in this project": command patterns, which it
+ * adds to the project's `allowedCommands` setting, or for a tool of an MCP
+ * server its full name, which `mcp.permit` allows.
+ */
+export const ASK_EVENT = "mitt.ask";
+
+export interface AskEvent {
+  /** The tool call's uid, as on the approval it leads to. */
+  readonly uid?: string;
+  readonly tool: string;
+  /**
+   * What, always allowed, would let this call and others like it run:
+   * command patterns (`python3 *`, `git push *`), or the tool's own name when
+   * it is an MCP server's (`mcp__linear__create_issue`).
+   */
+  readonly allow: ReadonlyArray<string>;
+  /** Which server's tool it is, by the names `mcp.permit` takes. */
+  readonly mcp?: McpToolName;
+}
+
+/** Where a session keeps its mode, in the daemon's settings. */
+export const MODE_SETTING = "mode";
+/** Where a session keeps the model it runs on (`provider/model`) and how much that model thinks; unset, the config's. */
+export const MODEL_SETTING = "model";
+export const THINKING_SETTING = "thinking";
+/** The kit in use, by its id: on a project, the person's choice for it; on a session, the one it began with, which its first run keeps there. */
+export const KIT_SETTING = "kit";
+/** On a session a program or another agent started: `{ name }`, what that calls itself. */
+export const FROM_SETTING = "from";
+/** On a session the person put away: the lists leave it out until a message goes into it. */
+export const ARCHIVED_SETTING = "archived";
+export const isArchived = ({ settings }: { readonly settings: Readonly<Record<string, unknown>> }): boolean => settings[ARCHIVED_SETTING] === true;
+/** Where a project keeps what the person chose there: the commands always allowed, MCP tools' permissions, and what is switched off. */
+export const ALLOWED_COMMANDS_SETTING = "allowedCommands";
+export const MCP_PERMISSIONS_SETTING = "mcpPermissions";
+export const OFF_SETTING = "off";
+
+/** A tool of an MCP server: the server's name in Mitt, and its own name for the tool. */
+export interface McpToolName {
+  readonly server: string;
+  readonly tool: string;
+}
+
+/** What the agent calls an MCP server's tool, and transcripts and approvals show: `mcp__server__tool`, as in Claude Code. */
+export const mcpToolName = ({ server, tool }: McpToolName): string => `mcp__${server}__${tool}`;
+
+/** The server and the tool in such a name; undefined for Mitt's own tools. A server's name never holds `__`. */
+export function parseMcpToolName(name: string): McpToolName | undefined {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/s.exec(name) ?? [];
+  return server && tool ? { server, tool } : undefined;
+}
+
+/** The kit that was chosen can't be used, so the run goes on with another. Data: a `KitProblemEvent`. */
+export const KIT_PROBLEM_EVENT = "mitt.kit.problem";
+
+export interface KitProblemEvent {
+  /** The kit in use instead, by its id. */
+  readonly kit: string;
+  /** What is wrong with the one that was chosen, in plain words. */
+  readonly problem: string;
+}
+
+/** An MCP server didn't start; the run goes on without its tools. Data: `{ name, message }`. */
+export const MCP_FAILED_EVENT = "mitt.mcp.failed";
+
+/** A hook's command failed or timed out; nothing it said reached the model. Data: a `HookFailure`. */
+export const HOOK_FAILED_EVENT = "mitt.hook.failed";
+
+/** A hook stopped the turn (`continue: false`). Data: `{ reason }`. */
+export const HOOK_HALTED_EVENT = "mitt.hook.halted";
+
+/** A UserPromptSubmit hook blocked the person's message; it never reached the model. Data: a `PromptBlockedEvent`. */
+export const PROMPT_BLOCKED_EVENT = "mitt.prompt.blocked";
+
+export interface PromptBlockedEvent {
+  readonly reason: string;
+  /** The event a message came in that was sent while the agent worked. Without one, it is the run's own message. */
+  readonly messageId?: string;
+}
+
+/**
+ * Mitt ran the project's checks after a turn changed files: they all
+ * passed, or some failed and Mitt sent the agent back to fix them, or
+ * they still fail after the last round.
+ */
+export const CHECKS_EVENT = "mitt.checks";
+
+export interface ChecksEvent {
+  /** 1 for the run after the agent first said it was done. */
+  readonly round: number;
+  /** How many times Mitt sends the agent back at most. */
+  readonly rounds: number;
+  readonly passed: number;
+  readonly total: number;
+  /** The checks that failed, by name. */
+  readonly failing: ReadonlyArray<string>;
+  /** Of those, the ones that failed the same way before the turn changed anything. */
+  readonly preexisting?: ReadonlyArray<string>;
+  /**
+   * `pass`; `retry` (the agent goes back to fix them); `unchanged` (every
+   * failure was there before the turn, so the agent isn't sent back); or
+   * `gave-up` (rounds used up, or the agent judged them not its to fix).
+   */
+  readonly outcome: "pass" | "retry" | "unchanged" | "gave-up";
+}
+
+/**
+ * The agent said it was done, and something it was asked to hand over wasn't
+ * there: Mitt sent it back, or stopped doing so. `met` follows once it is
+ * there, and when a turn handed over what was asked for without being told.
+ */
+export const RESULTS_EVENT = "mitt.results";
+
+export interface ResultsEvent {
+  /** 1 for the look after the agent first said it was done. */
+  readonly round: number;
+  /** How many times Mitt sends the agent back at most. */
+  readonly rounds: number;
+  /** The expected results that aren't there, each with why in a few words. */
+  readonly missing: ReadonlyArray<{ readonly name: string; readonly problem: string }>;
+  /** `gave-up`: rounds used up, or the agent went back and did nothing for them. */
+  readonly outcome: "met" | "retry" | "gave-up";
+}
+
+/**
+ * The tag around a file a client sends along with a message. With the file's
+ * text in it, `<attachment name="notes.txt">…</attachment>`; or empty, for one
+ * kept whole where the agent can read it (see the daemon's uploads plugin):
+ * `<attachment name="lamp.glb" path="/…/lamp.glb" type="model/gltf-binary" bytes="48213" />`.
+ */
+export const ATTACHMENT_TAG = "attachment";
+
+/**
+ * The tag around the files and folders a message names with `@`, which
+ * Mitt puts just before it in the transcript, in a message of their own
+ * that clients don't show (it is marked `is_skill_injection`).
+ */
+export const ATTACHED_FILES_TAG = "attached-files";
+
+/**
+ * The tag around a message Mitt itself sends the agent within a turn
+ * (check failures, results that are missing, a hook's answer), so a transcript
+ * reader can tell it from the person's words: `<mitt-note kind="checks">…</mitt-note>`.
+ */
+export const NOTE_TAG = "mitt-note";
+
+export function mittNote(kind: string, text: string): string {
+  return `<${NOTE_TAG} kind="${kind}">\n${text}\n</${NOTE_TAG}>`;
+}
+
+/** What the transcript has where the person typed a `/name` that ran: the mark Glove leaves of its own. */
+export const commandMark = (name: string): string => `[invoked_extension__skill_${name}]`;
+
+/** A message as the person typed it. */
+export const asTyped = (text: string): string => text.replace(/\[invoked_extension__(?:skill|hook)_([\w:-]+)\]/g, "/$1");

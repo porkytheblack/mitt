@@ -1,0 +1,147 @@
+/* The settings of auto mode: kinds of call, and how careful its reviewer is. */
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  font-size: 13px;
+  color: var(--text-2);
+  transition: transform 0.35s var(--spring), background 0.2s ease, color 0.2s ease, padding 0.35s var(--spring);
+}
+
+button.kind:active {
+  transform: scale(0.95);
+}
+
+.kind[aria-pressed="true"],
+.kind-own {
+  background: var(--sun-wash);
+  color: var(--sun-text);
+}
+
+.kind-mark {
+  display: grid;
+  width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: width 0.35s var(--spring), opacity 0.2s ease;
+}
+
+.kind[aria-pressed="true"] .kind-mark {
+  width: 14px;
+  opacity: 1;
+}
+
+.kind-mark .icon {
+  width: 14px;
+  height: 14px;
+}
+
+.kind-own {
+  padding-right: 6px;
+  animation: pop 0.4s var(--bounce);
+}
+
+.kind-own button {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+
+.kind-own button:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.kind-own .icon {
+  width: 12px;
+  height: 12px;
+}
+
+/* ── Dials ────────────────────────────────────────────────────────────────── */
+
+.dial {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.dial input {
+  --thumb: 22px;
+  flex: 1;
+  height: 28px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: grab;
+}
+
+.dial input:active {
+  cursor: grabbing;
+}
+
+.dial input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--sun) var(--at), var(--line-2) var(--at));
+}
+
+.dial input::-moz-range-track {
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--sun) var(--at), var(--line-2) var(--at));
+}
+
+.dial input::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(20, 20, 18, 0.28), 0 0 0 1px rgba(20, 20, 18, 0.06);
+  transition: transform 0.3s var(--spring);
+}
+
+.dial input::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(20, 20, 18, 0.28);
+}
+
+.dial input:hover::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+
+.dial output {
+  min-width: 64px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.dial .link,
+.dial .set-note {
+  min-width: 96px;
+  font-size: 13px;
+}
+
+@media (max-width: 820px) {
+  .dial {
+    flex-wrap: wrap;
+  }
+}

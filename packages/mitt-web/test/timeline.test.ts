@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { noticeLine } from "../lib/notices";
+import { applyEvents, type Item } from "../lib/timeline";
+import type { MittEvent } from "../lib/types";
+
+let sequence = 0;
+const event = (type: string, data: Record<string, unknown> = {}) =>
+  ({ id: String(++sequence), sequence, runId: "run", type: `agent.${type}`, timestamp: "2026-12-25T10:00:00.000Z", data }) as unknown as MittEvent;
+const texts = (items: ReadonlyArray<Item>) => items.flatMap((item) => (item.kind === "text" ? [item.text] : []));
+const lines = (items: ReadonlyArray<Item>) => items.flatMap((item) => (item.kind === "notice" ? [noticeLine(item.notice).verb] : []));
+
+test("streamed text is one item per request, over any number of batches", () => {
+  let items = applyEvents([], [event("text_delta", { text: "One ", request_id: "a" })]);
+  items = applyEvents(items, [event("text_delta", { text: "reply.", request_id: "a" }), event("model_response_complete", { request_id: "a" })]);
+  items = applyEvents(items, [event("model_request", { request_id: "b" }), event("text_delta", { text: "Another.", request_id: "b" })]);
+  assert.deepEqual(texts(items), ["One reply.", "Another."]);
+});
+
+test("a request that is sent again leaves nothing of its failed attempt", () => {
+  const items = applyEvents([], [
+    event("text_delta", { text: "Before.", request_id: "a" }),
+    event("model_response_complete", { request_id: "a" }),
+    event("text_delta", { text: "Half a", request_id: "b" }),
+    event("model_request_retry", { request_id: "b", attempt: 1, error: "reset" }),
+    event("text_delta", { text: "Whole.", request_id: "b" }),
+  ]);
+  assert.deepEqual(texts(items), ["Before.", "Whole."]);
+  assert.deepEqual(lines(items), ["Retrying"]);
+});
+
+test("a declined reply goes, and the thread says so", () => {
+  const items = applyEvents([], [
+    event("text_delta", { text: "Before.", request_id: "a" }),
+    event("model_response_complete", { request_id: "a" }),
+    event("text_delta", { text: "I was going to", request_id: "b" }),
+    event("tool_use", { id: "1", name: "bash", input: {}, request_id: "b" }),
+    // The response is complete before Glove judges it.
+    event("model_response_complete", { request_id: "b" }),
+    event("model_response_incomplete", { request_id: "b", reason: "declined", continued: false, stop_reason: "refusal" }),
+    event("tool_use_result", { id: "1", result: { status: "error", data: null, message: "did not run" } }),
+  ]);
+  assert.deepEqual(texts(items), ["Before."]);
+  assert.deepEqual(lines(items), ["Declined"]);
+  assert.equal(items.find((item) => item.kind === "tool")?.running, false);
+});
+
+test("a guardrail's own message stays, being the reply", () => {
+  const items = applyEvents([], [
+    event("text_delta", { text: "I can't help with that.", request_id: "a" }),
+    event("model_response_incomplete", { request_id: "a", reason: "declined", continued: false, stop_reason: "guardrail_intervened" }),
+  ]);
+  assert.deepEqual(texts(items), ["I can't help with that."]);
+});
+
+test("a cut-off reply is mentioned only when the turn ends with it", () => {
+  const cut = (continued: boolean) => applyEvents([], [event("text_delta", { text: "A long", request_id: "a" }), event("model_response_incomplete", { request_id: "a", reason: "output_limit", continued })]);
+  assert.deepEqual(lines(cut(true)), []);
+  assert.deepEqual(lines(cut(false)), ["Cut short"]);
+  assert.deepEqual(texts(cut(false)), ["A long"]);
+});

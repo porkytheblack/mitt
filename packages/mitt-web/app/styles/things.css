@@ -1,0 +1,455 @@
+/* What the settings list: servers, skills, plugins, rules, each a line or a card. */
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 9px 10px 9px 16px;
+}
+
+.provider + .provider,
+.thing + .thing,
+.hook + .hook,
+.rule + .rule,
+.command-line + .command-line {
+  border-top: 1px solid var(--line);
+}
+
+.provider:not([data-set]) > .tile {
+  opacity: 0.5;
+}
+
+.pill-press {
+  min-height: 26px;
+  padding: 0 11px 0 8px;
+  transition: transform 0.35s var(--spring);
+}
+
+.pill-press:hover {
+  transform: scale(1.03);
+}
+
+.pill-press .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.thing[data-off] .thing-main {
+  opacity: 0.55;
+}
+
+.thing[data-open] {
+  background: color-mix(in srgb, var(--bg-hover) 45%, transparent);
+}
+
+.thing-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 62px;
+  padding: 0 16px 0 0;
+}
+
+.thing-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  align-self: stretch;
+  padding: 10px 6px 10px 16px;
+  text-align: left;
+  transition: opacity 0.25s ease;
+}
+
+.thing-main .set-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.thing-main .set-note.mono {
+  display: block;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+button.thing-main:hover .set-label {
+  color: var(--blue-text);
+}
+
+.thing > .problem {
+  margin: 0 16px 12px;
+}
+
+.thing-note {
+  margin: -6px 0 0;
+  padding: 0 16px 12px 65px;
+  font-size: 13px;
+  color: var(--clay-text);
+  overflow-wrap: anywhere;
+}
+
+.thing-more {
+  padding: 0 16px 14px;
+}
+
+.thing-more > .command-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 12px;
+  padding: 9px 0;
+}
+
+.thing-more > .command-line code {
+  width: auto;
+}
+
+.thing-more > .command-line .set-note {
+  grid-row: 2;
+}
+
+.thing-more > .command-line .copy {
+  grid-row: 1 / 3;
+  grid-column: 2;
+}
+
+.thing-from {
+  padding: 10px 2px 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.thing-ask {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--sun-wash);
+  font-size: 13.5px;
+}
+
+.thing-ask > p {
+  flex: 1;
+  min-width: 240px;
+}
+
+.thing-ask:has(.thing-problem) {
+  background: var(--clay-wash);
+}
+
+.thing-problem {
+  flex: 1;
+  min-width: 240px;
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--clay-text);
+}
+
+.thing-wait {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+/* ── A server's tools ─────────────────────────────────────────────────────── */
+
+.thing-more .set-line {
+  min-height: 52px;
+  padding: 8px 2px 10px;
+}
+
+.thing-more .tray-search {
+  margin: 0 0 6px;
+}
+
+.tools {
+  border-top: 1px solid var(--line);
+}
+
+.tool-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 2px;
+}
+
+.tool-row + .tool-row {
+  border-top: 1px solid var(--line);
+}
+
+.tool-row[data-off] .tool-text {
+  opacity: 0.5;
+}
+
+.tool-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  text-align: left;
+}
+
+.tool-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 8px;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+}
+
+.tool-name .pill {
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+.tool-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.tool-text[aria-expanded="true"] .tool-about {
+  -webkit-line-clamp: unset;
+}
+
+.tool-decision {
+  display: flex;
+  align-items: center;
+}
+
+.tool-decision .icon-button {
+  width: 26px;
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.2s ease, transform 0.35s var(--spring);
+}
+
+.tool-decision .icon-button[data-there] {
+  opacity: 1;
+  transform: none;
+}
+
+.tool-decision .icon-button .icon {
+  width: 13px;
+}
+
+.decision .segment {
+  min-height: 26px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.decision:has([data-value="allow"][data-chosen]) .segmented-thumb {
+  background: var(--moss-wash);
+}
+
+.decision:has([data-value="ask"][data-chosen]) .segmented-thumb {
+  background: var(--sun-wash);
+}
+
+.decision:has([data-value="deny"][data-chosen]) .segmented-thumb {
+  background: var(--clay-wash);
+}
+
+.decision [data-value="allow"][data-chosen] {
+  color: var(--moss-text);
+}
+
+.decision [data-value="ask"][data-chosen] {
+  color: var(--sun-text);
+}
+
+.decision [data-value="deny"][data-chosen] {
+  color: var(--clay-text);
+}
+
+/* ── Rules, hooks, commands to copy ───────────────────────────────────────── */
+
+.rule,
+.command-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 10px 6px 16px;
+}
+
+.rule code,
+.command-line code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
+.rule .pill {
+  min-width: 48px;
+  justify-content: center;
+}
+
+.command-line code {
+  flex: none;
+  width: 210px;
+}
+
+.command-line .set-note {
+  flex: 1;
+}
+
+/* Something to paste somewhere else. */
+.snippet {
+  position: relative;
+  padding: 4px 18px 16px;
+}
+
+.snippet pre {
+  margin: 0 0 10px;
+  padding: 14px 76px 14px 16px;
+  border-radius: 13px;
+  background: var(--bg-sunk);
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: swap 0.35s var(--glide);
+}
+
+.snippet > .copy {
+  position: absolute;
+  top: 14px;
+  right: 28px;
+}
+
+.set-more {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 13px 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.set-more:hover {
+  color: var(--text);
+}
+
+.steps {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0 18px 18px 38px;
+  list-style: decimal;
+  color: var(--text-2);
+}
+
+.steps li::marker {
+  color: var(--text-3);
+}
+
+.steps code {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.hook {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 14px;
+  min-height: 56px;
+  padding: 9px 18px;
+}
+
+.hook-when,
+.hook-what {
+  display: grid;
+  min-width: 0;
+}
+
+.hook-when {
+  font-weight: 500;
+}
+
+.hook code {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.add-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.set-card > .add-line {
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.add-line .button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 820px) {
+  .tool-row {
+    flex-wrap: wrap;
+  }
+
+  .tool-text {
+    flex-basis: 200px;
+  }
+
+  .rule {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+
+  .rule .set-note:empty {
+    display: none;
+  }
+
+  .rule .set-note {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .rule .icon-button {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .command-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .hook {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 11px 18px;
+  }
+
+  .hook-what {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+}
