@@ -112,7 +112,8 @@ async function searchCommand(root: string, { pattern, target, beside, include, i
     return `git -c core.quotePath=false grep -n -I -E --untracked ${flags} ${what}${shellQuote(include ? join(target, `**/${include}`) : target)}`;
   }
   const skip = [...IGNORED_DIRS].map((dir) => `--exclude-dir=${shellQuote(dir)}`).join(" ");
-  return `grep -rnIE ${flags} ${skip} ${include ? `--include=${shellQuote(include)}` : ""} ${what}${shellQuote(target)}`;
+  // -H: given a single file, grep on Linux would leave out its name.
+  return `grep -rnHIE ${flags} ${skip} ${include ? `--include=${shellQuote(include)}` : ""} ${what}${shellQuote(target)}`;
 }
 
 /** The file a line of a search's output is from: `src/app.ts:12:…`. */

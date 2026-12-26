@@ -217,7 +217,8 @@ describe("what a session keeps between runs", () => {
       assert.ok(!scratch.startsWith(root));
       const prompt = await mittPrompt(await Workspace.open(root), {}, "build", { scratch });
       assert.ok(prompt.includes(`Scratch folder: ${scratch}.`));
-      assert.ok(!/--screenshot=\/tmp\//.test(prompt), "a screenshot hint, when there is one, writes to the scratch folder");
+      const shot = /--screenshot=(\S+)/.exec(prompt)?.[1];
+      assert.ok(shot === undefined || shot.startsWith(scratch), "a screenshot hint, when there is one, writes to the scratch folder");
     } finally {
       await rm(root, { recursive: true, force: true });
     }
