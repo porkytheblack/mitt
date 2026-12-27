@@ -1,6 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { git, nulFields, READ_ONLY, runGit } from "../../git.js";
+import { git, nulFields, READ_ONLY, runGit } from "../../git/index.js";
 
 export type StatusChange = "added" | "modified" | "deleted" | "untracked";
 

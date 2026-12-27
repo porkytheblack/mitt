@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { extname } from "node:path";
 import { InvalidRequestError } from "./errors.js";
 
@@ -60,6 +61,11 @@ export function relativeName(given: string): string {
   const name = parts.join("/");
   if (name.length > MAX_PATH_CHARS) throw new InvalidRequestError(`A name has at most ${MAX_PATH_CHARS} characters.`);
   return name;
+}
+
+/** A short, stable name for a path, under which a plugin keeps that project's or work tree's data in its home. */
+export function pathKey(path: string): string {
+  return createHash("sha256").update(path).digest("hex").slice(0, 16);
 }
 
 /** Whether two names are one. Many disks don't tell `Lamp.glb` from `lamp.glb`. */

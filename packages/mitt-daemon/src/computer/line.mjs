@@ -30,7 +30,8 @@ const CLOSE = 6;
 const HEAD_BYTES = 5;
 /** Most bytes of data in one frame: a small answer never waits long behind a large file. */
 const PIECE_BYTES = 64 * 1024;
-const WINDOW_BYTES = 512 * 1024;
+/** What may be on its way at once. Between here and a container there is so much in the way that less makes writing slow. */
+const WINDOW_BYTES = 4 * 1024 * 1024;
 /** The largest frame there is: the names in a very large folder. */
 const LARGEST_FRAME_BYTES = 32 * 1024 * 1024;
 /** Streams in one channel. */

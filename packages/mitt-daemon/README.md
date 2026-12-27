@@ -165,6 +165,7 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 | --- | --- | --- |
 | `checkpoints` | snapshots the workspace into a shadow git repository before and after each turn; keeps each root's newest 100 turns from the last 30 days (`retention`) | `list {root, threadId?}`, `diff {root, runId, path?}`, `undo {root, runId, force?}` |
 | `worktrees` | provisions `worktree` workspaces: a git worktree on its own branch per thread | `list {projectRoot}`, `remove {root}` |
+| `machines` | provisions `machine` workspaces: a container, or another computer, per thread, on a branch that comes home after every turn. See [Machines](#machines) | `sources`, `list {projectRoot?}`, `state {threadId}`, `sleep {threadId}`, `remove {threadId, force?}` |
 | `lsp` | language servers per project, started on demand, stopped when idle; diagnostics after an edit | `diagnostics {root, files}`, `status`, `stop` |
 | `mcp` | MCP connections, held across a thread's runs and stopped when idle. What each server last listed, or why it failed, is kept in a file per definition, so a client can show a server nobody is using | `tools {servers}`, `call {key, tool, input}`, `check {server}` (connects now, or asks the connected one again), `known {keys}` (starts nothing), `status`, `close {key}` |
 | `browser` | a Chrome per thread for the app's agents, opened when one first asks and kept between its turns, with an empty profile of its own; closed when idle | `open {instanceId, threadId}`, `get {id}`, `release {id}`, `list {instanceId?, threadId?}` |
@@ -211,7 +212,28 @@ What works with a workspace takes a `Computer` and needn't know which one it is.
 - What comes over a line is taken as anyone's word. It is checked, and all it can break is the line. The hands ask for nothing and are told no secret.
 - When a line ends, what was started over it is stopped, down to the last child. **`computerOnDemand(connect)`** opens the next one when something is asked, and never asks twice for what was under way.
 
-A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins get the computer with `context.computerOf(root)`, which shares one line and closes it after a minute without work, and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
+A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins get the computer with `context.computerOf(root)`, which shares one line and closes it after a few seconds without work, and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
+
+### Machines
+
+`machinesPlugin` gives each thread a machine of its own to work in, and keeps to a limit of how many are awake:
+
+```ts
+import { dockerMachines, machinesPlugin } from "mitt-daemon/plugins/machines";
+
+machinesPlugin({
+  providers: [dockerMachines({ home, settings: async () => ({ memoryGb: 4 }) })],
+  limits: async (provider) => ({ atOnce: 2, idleMs: 10 * 60_000, keepMs: 7 * 86_400_000 }),   // read each time
+});
+```
+
+- **A machine is only a copy.** What counts of a thread's code is here, in the project's own repository, under `refs/mitt/machines/<threadId>/`: the commit it started from, its last commit, and what it hasn't committed. It comes home after every turn and before the machine sleeps. So a machine can be removed at any time, by the daemon or by someone else, and the next one goes on from there.
+- **When.** Provisioning only gives the thread its place. The machine is made when someone first works in it, sleeps after `idleMs` without work, and is removed after `keepMs` more. When `atOnce` are awake, the one that has been idle the longest makes room; when all of them work, the next thread waits. What didn't come home is never removed: `unsaved` says why, and only `remove` with `force` does it anyway.
+- **The branch.** The thread's commits are put on a branch of the project, `mitt/<title>-<id>`, which appears with the first one. A branch that the person has checked out or added commits to is left alone, and `behind` says so. Ignored files, untracked ones over 5 MB and repositories inside the repository stay in the machine.
+- **What comes home isn't trusted.** Git checks it, no hook of either side runs, and the only refs it can reach are the thread's own. No sign-in goes into a machine: `origin` is set without the password an address may hold.
+- **Clients** see `none`, `waiting`, `starting` (with a `step`), `awake` or `asleep` in `list`, `state` and the event `machines.changed`, and a thread's own state has it as `machine`, with its `branch`, `commits`, `files`, `added` and `removed`. None of that wakes a machine.
+
+A provider is where machines come from. It makes, wakes, puts to sleep, removes and lists them, and starts a command in one (`MachineProvider`); the plugin does the rest. `dockerMachines` makes containers with the `docker` program on this computer. They get a share of its processors and memory, few of root's rights, none of its folders and not Docker's own socket. They are marked as this daemon's, and it touches no others. Unless `image` names another, they are made from an image that is built here once: Node, git, ripgrep, Python and curl on Debian.
 
 ## Driving a thread
 
@@ -342,4 +364,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.

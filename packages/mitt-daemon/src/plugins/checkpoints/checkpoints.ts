@@ -1,11 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { InvalidRequestError, NotFoundError } from "../../errors.js";
+import { InTurn } from "../../in-turn.js";
+import { pathKey } from "../../names.js";
 import type { PluginContext, Turn, TurnEnd } from "../../plugin.js";
-import { pathKey } from "../../git.js";
-import { KeyedLock } from "./lock.js";
 import { ShadowRepo } from "./shadow.js";
 import { TurnLog, type FileChange, type TurnRecord } from "./turns.js";
-import { InvalidRequestError, NotFoundError } from "../../errors.js";
 
 /** How much a turn changed: what onTurnEnd reports and `checkpoints.saved` carries. */
 export interface CheckpointSummary {
@@ -41,7 +41,8 @@ const TURN_REFS = "refs/mitt/turns/";
  * limits a root's oldest turns are forgotten, and their snapshots with them.
  */
 export class Checkpoints {
-  private readonly lock = new KeyedLock();
+  /** By workspace root: a snapshot and an undo of one share its shadow index and its files. */
+  private readonly lock = new InTurn();
   private readonly repos = new Map<string, Promise<ShadowRepo>>();
 
   private constructor(

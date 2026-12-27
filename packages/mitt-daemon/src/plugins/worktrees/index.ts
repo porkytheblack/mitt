@@ -3,8 +3,7 @@ import type { DaemonPlugin } from "../../plugin.js";
 import { Worktrees } from "./worktrees.js";
 import { InvalidRequestError } from "../../errors.js";
 
-export type { WorktreeRecord } from "./records.js";
-export type { Removal, WorktreeSummary } from "./worktrees.js";
+export type { Removal, WorktreeRecord, WorktreeSummary } from "./worktrees.js";
 
 /**
  * A thread's own git worktree, so two threads can change one project at once.

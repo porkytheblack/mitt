@@ -272,7 +272,7 @@ test("work on a line goes on at once, and a slow reader holds up only itself", a
   await writeFile(join(root, "file"), "still here");
   const answers = await Promise.all(Array.from({ length: 500 }, () => computer.files.readFile(join(root, "file"), "utf8")));
   assert.ok(answers.every((answer) => answer === "still here"));
-  assert.ok(flood.stdout.readableLength <= 512 * 1024, "no more comes in than there is room for");
+  assert.ok(flood.stdout.readableLength <= 4 * 1024 * 1024, "no more comes in than there is room for");
   flood.stop();
   flood.stdout.resume();
   flood.stderr.resume();
@@ -394,7 +394,7 @@ test("a machine that breaks the rules of the line loses it, and nothing else hap
     ["an answer that isn't JSON", (id) => bytes(5 + 4, 6, id, Buffer.from("nope"))],
     ["a kind there isn't", (id) => bytes(5, 99, id, Buffer.alloc(0))],
     ["a channel that isn't its to open", (id) => bytes(5 + 2, 1, id + 2, Buffer.from("{}"))],
-    ["more bytes than there is room for", (id) => Buffer.concat(Array.from({ length: 20 }, () => bytes(5 + 1 + 65_536, 3, id, Buffer.concat([Buffer.of(7), Buffer.alloc(65_536)]))))],
+    ["more bytes than there is room for", (id) => Buffer.concat(Array.from({ length: 80 }, () => bytes(5 + 1 + 65_536, 3, id, Buffer.concat([Buffer.of(7), Buffer.alloc(65_536)]))))],
   ];
   for (const [name, broken] of breaks) {
     const { computer, from } = await playedBy(({ id }) => from.write(broken(id)));

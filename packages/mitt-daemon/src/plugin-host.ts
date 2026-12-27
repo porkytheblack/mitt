@@ -23,8 +23,8 @@ import type {
 
 const NAME = /^[a-z][a-z0-9-]*$/;
 
-/** How long the daemon keeps its own line to another computer after it last had something to ask there. */
-const LINE_IDLE_MS = 60_000;
+/** How long the daemon keeps its own line to another computer after it last had something to ask there. That computer can't sleep meanwhile. */
+const LINE_IDLE_MS = 5_000;
 
 /** What clients call on a plugin by name, by kind. */
 interface Offers {

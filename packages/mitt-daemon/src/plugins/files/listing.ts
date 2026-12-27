@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { nulFields, READ_ONLY, runGit } from "../../git.js";
+import { nulFields, READ_ONLY, runGit } from "../../git/index.js";
 
 /** What is in a folder, by path relative to it with `/` between names. */
 export interface Listing {

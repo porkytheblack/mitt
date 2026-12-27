@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { DaemonEvent, DaemonPlugin, Turn, TurnEnd, TurnStatus } from "../src/plugin.js";
 import { checkpointsPlugin, type Retention, type TurnRecord } from "../src/plugins/checkpoints/index.js";
-import { pathKey } from "../src/git.js";
+import { pathKey } from "../src/names.js";
 import { pluginContext } from "./fixtures/context.js";
 
 // Neither these tests' git nor the plugin's may read the person's own git config.

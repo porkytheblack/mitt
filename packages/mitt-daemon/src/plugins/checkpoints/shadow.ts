@@ -1,15 +1,9 @@
 import { lstat, mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { git, GitError, nulFields, runGit, type GitOptions, type GitResult } from "../../git.js";
+import { thisComputer, type Output } from "../../computer/index.js";
+import { git, GitError, nulFields, runGit, treeOfFiles, type GitOptions } from "../../git/index.js";
 import type { FileChange, FileChangeKind } from "./turns.js";
-
-/**
- * Files over this size that a snapshot doesn't hold yet stay out of it: a
- * dataset or a build artefact would make every snapshot slow and the shadow
- * repository huge. A file already in it stays in it whatever it grows to.
- */
-const LARGE_FILE_BYTES = 5 * 1024 * 1024;
 
 /** Most of a diff returned at once; past it the diff is cut and says so. */
 const DIFF_LIMIT_BYTES = 1_000_000;
@@ -32,9 +26,6 @@ const DEFAULT_EXCLUDES = [
 
 /** The index `differing` snapshots current files into, beside the shadow repository's own. */
 const SCRATCH_INDEX = "compare-index";
-
-/** How many files are measured at once when looking for large ones. */
-const STAT_BATCH = 256;
 
 /** The user's system and global git config never apply: no hooks, filters, signing or editor of theirs. */
 const ISOLATED: Readonly<Record<string, string>> = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: devNull };
@@ -94,11 +85,7 @@ export class ShadowRepo {
    * besides the usual ones, so a turn's end leaves out what its start had to.
    */
   async snapshot(leaveOut: ReadonlyArray<string> = []): Promise<Snapshot> {
-    const { repositories, large } = await this.untrackedToSkip();
-    const excluded = [...new Set([...repositories, ...large, ...leaveOut])];
-    const pathspecs = excluded.length > 0 ? ["--pathspec-from-file=-", "--pathspec-file-nul"] : [];
-    await this.git(["add", "--all", ...pathspecs], { input: excluded.map(excludePath).join("\0") });
-    const tree = (await this.git(["write-tree"])).trim();
+    const { tree, large } = await treeOfFiles({ computer: thisComputer, top: this.root, git: (args, options) => this.git(args, options) }, leaveOut);
     const note: SnapshotNote = { at: new Date().toISOString(), skipped: large };
     const commit = (await this.git(["commit-tree", tree], { input: JSON.stringify(note) })).trim();
     return { commit, ...note };
@@ -200,27 +187,6 @@ export class ShadowRepo {
     await this.git(["checkout", commit, "--pathspec-from-file=-", "--pathspec-file-nul"], { input: written.join("\0") });
   }
 
-  /** Untracked paths a snapshot must not take: other repositories inside the root, and large files. */
-  private async untrackedToSkip(): Promise<{ repositories: string[]; large: string[] }> {
-    const untracked = nulFields(await this.git(["ls-files", "-z", "--others", "--exclude-standard"]));
-    // Git lists a repository inside the work tree as its folder, with a trailing slash.
-    const repositories = untracked.filter((path) => path.endsWith("/"));
-    const large = await this.largeFiles(untracked.filter((path) => !path.endsWith("/")));
-    return { repositories, large };
-  }
-
-  private async largeFiles(paths: ReadonlyArray<string>): Promise<string[]> {
-    const large: string[] = [];
-    for (let start = 0; start < paths.length; start += STAT_BATCH) {
-      const batch = paths.slice(start, start + STAT_BATCH);
-      const sizes = await Promise.all(batch.map((path) => lstat(join(this.root, path)).then((stats) => (stats.isFile() ? stats.size : 0), () => 0)));
-      batch.forEach((path, index) => {
-        if (sizes[index]! > LARGE_FILE_BYTES) large.push(path);
-      });
-    }
-    return large;
-  }
-
   /** Deletes a file the turn added, and the folders that leaves empty. A folder in its place is left alone. */
   private async deleteFile(path: string): Promise<void> {
     const file = join(this.root, path);
@@ -241,7 +207,7 @@ export class ShadowRepo {
     return git(this.args(args), this.options(options));
   }
 
-  private attempt(args: ReadonlyArray<string>, options: GitOptions = {}): Promise<GitResult> {
+  private attempt(args: ReadonlyArray<string>, options: GitOptions = {}): Promise<Output> {
     return runGit(this.args(args), this.options(options));
   }
 
@@ -264,10 +230,6 @@ function changeKind(status: string): FileChangeKind {
 /** A pathspec matching exactly this path: no wildcards, whatever characters it holds. */
 function literalPath(path: string): string {
   return `:(literal)${path}`;
-}
-
-function excludePath(path: string): string {
-  return `:(exclude,literal)${path}`;
 }
 
 /** Whether `path` is strictly inside `root`. */

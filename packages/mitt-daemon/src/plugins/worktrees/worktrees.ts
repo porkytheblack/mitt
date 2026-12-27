@@ -1,11 +1,26 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, Workspace } from "../../plugin.js";
-import { pathKey } from "../../git.js";
-import { branchCandidates, folderName } from "./naming.js";
-import { WorktreeRecords, type WorktreeRecord } from "./records.js";
-import { ProjectRepo } from "./repo.js";
 import { InvalidRequestError } from "../../errors.js";
+import { folderName, freeBranch, ProjectRepo } from "../../git/index.js";
+import { pathKey } from "../../names.js";
+import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, Workspace } from "../../plugin.js";
+import { Records } from "../../records.js";
+
+/** What the plugin remembers about a worktree it made: enough to give it back and to clean it up. */
+export interface WorktreeRecord {
+  readonly threadId: string;
+  readonly projectRoot: string;
+  /** The worktree's folder. */
+  readonly path: string;
+  /** Where the thread works: `path`, or the project's own folder inside it when the project is part of a larger repository. */
+  readonly root: string;
+  readonly branch: string;
+  /** The commit the branch started from. */
+  readonly base: string;
+  /** The branch the project had checked out then (`refs/heads/main`), unless its HEAD was detached. */
+  readonly baseBranch?: string;
+  readonly createdAt: string;
+}
 
 /** A worktree as `worktrees.list` shows it. */
 export interface WorktreeSummary {
@@ -61,7 +76,7 @@ export class Worktrees {
     if (live.has(path) || missing.has(path)) await repo.removeWorktree(path);
     await rm(path, { recursive: true, force: true });
 
-    const branch = await this.freeBranch(repo, request.title, threadId);
+    const branch = await freeBranch(repo, request.title, threadId);
     await repo.addWorktree(path, branch, head.base);
     const root = join(path, head.prefix);
     // The project's folder may hold nothing committed yet, so the worktree may lack it.
@@ -107,18 +122,16 @@ export class Worktrees {
     return record ? this.discard(record) : { removed: false };
   }
 
-  /**
-   * Removes the worktree and its record. Its branch goes only when every
-   * commit on it is in the branch it came from; otherwise the branch holds the
-   * thread's work, so it stays.
-   */
+  /** Removes the worktree and its record, and its branch unless that holds work (see `ProjectRepo.settleBranch`). */
   private async discard(record: WorktreeRecord): Promise<Removal> {
     const repo = this.repo(record.projectRoot);
     let branchKept = false;
     if (await repo.exists()) {
       const { live, missing } = await repo.worktrees();
       if (live.has(record.path) || missing.has(record.path)) await repo.removeWorktree(record.path);
-      branchKept = await this.settleBranch(repo, record);
+      const kept = await repo.settleBranch(record);
+      if (kept) this.context.log(`Kept branch ${record.branch}: ${kept}.`);
+      branchKept = kept !== undefined;
       await repo.prune();
     }
     await rm(record.path, { recursive: true, force: true });
@@ -131,43 +144,19 @@ export class Worktrees {
     return { removed: true, branch: record.branch, branchKept };
   }
 
-  /** Deletes the thread's branch if it is merged into its base, and says whether it was kept. */
-  private async settleBranch(repo: ProjectRepo, record: WorktreeRecord): Promise<boolean> {
-    if (!(await repo.resolves(`refs/heads/${record.branch}`))) return false;
-    const target = record.baseBranch ?? record.base;
-    const base = record.baseBranch ? record.baseBranch.replace(/^refs\/heads\//, "") : `the commit it started from (${record.base.slice(0, 7)})`;
-    if (!(await repo.resolves(target))) {
-      this.context.log(`Kept branch ${record.branch}: ${base} no longer exists to compare it with.`);
-      return true;
-    }
-    if (!(await repo.isMerged(record.branch, target))) {
-      this.context.log(`Kept branch ${record.branch}: it has commits that aren't in ${base}.`);
-      return true;
-    }
-    await repo.deleteBranch(record.branch);
-    return false;
-  }
-
-  private async freeBranch(repo: ProjectRepo, title: string | undefined, threadId: string): Promise<string> {
-    const candidates = branchCandidates(title, threadId);
-    for (const branch of candidates) {
-      if (!(await repo.resolves(`refs/heads/${branch}`))) return branch;
-    }
-    throw new Error(`Every branch name for this thread is taken already: ${candidates.join(", ")}.`);
-  }
-
   /** The record of the worktree whose folder, or thread root, is `root`. */
   private async recordAt(root: string): Promise<WorktreeRecord | undefined> {
     const target = resolve(root);
     if (!isInside(this.home, target)) return undefined;
     const [key, threadId] = relative(this.home, target).split(sep);
     if (!key || !threadId) return undefined;
-    const record = await new WorktreeRecords(join(this.home, key)).read(threadId);
+    const record = await new Records<WorktreeRecord>(join(this.home, key)).read(threadId);
     return record && (record.root === target || record.path === target) ? record : undefined;
   }
 
-  private records(projectRoot: string): WorktreeRecords {
-    return new WorktreeRecords(join(this.home, pathKey(projectRoot)));
+  /** One project's, beside the worktrees' folders. */
+  private records(projectRoot: string): Records<WorktreeRecord> {
+    return new Records(join(this.home, pathKey(projectRoot)));
   }
 
   private repo(projectRoot: string): ProjectRepo {

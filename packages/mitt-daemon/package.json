@@ -14,6 +14,7 @@
     "./plugins/files": "./src/plugins/files/index.ts",
     "./plugins/git": "./src/plugins/git/index.ts",
     "./plugins/lsp": "./src/plugins/lsp/index.ts",
+    "./plugins/machines": "./src/plugins/machines/index.ts",
     "./plugins/mcp": "./src/plugins/mcp/index.ts",
     "./plugins/outputs": "./src/plugins/outputs/index.ts",
     "./plugins/uploads": "./src/plugins/uploads/index.ts",
