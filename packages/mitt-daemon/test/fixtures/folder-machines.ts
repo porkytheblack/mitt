@@ -11,7 +11,6 @@ interface FolderMachine {
 
 /** Machines that are folders of this computer, which only hands can reach. */
 export class FolderMachines implements MachineProvider {
-  readonly name = "folders";
   readonly title = "Folders";
   readonly machines = new Map<string, FolderMachine>();
   /** What was done, in order: `make a`, `wake a`, `sleep a`, `remove a`. */
@@ -22,7 +21,10 @@ export class FolderMachines implements MachineProvider {
   beforeMade: (signal: AbortSignal) => Promise<void> = async () => undefined;
   private made = 0;
 
-  constructor(readonly folder: string) {}
+  constructor(
+    readonly folder: string,
+    readonly name = "folders",
+  ) {}
 
   whyNot = async () => this.reason;
 

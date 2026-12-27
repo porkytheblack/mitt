@@ -3,7 +3,8 @@ import { Checkpoints, DEFAULT_RETENTION, type Retention } from "./checkpoints.js
 import { diffParams, listParams, undoParams } from "./params.js";
 
 export { DEFAULT_RETENTION, type CheckpointSummary, type Retention, type UndoResult } from "./checkpoints.js";
-export type { FileChange, FileChangeKind, TurnRecord } from "./turns.js";
+export type { FileChange, FileChangeKind } from "../../git/index.js";
+export type { TurnRecord } from "./turns.js";
 
 /**
  * Snapshots of a workspace's files around each turn, so a person can see what

@@ -8,6 +8,9 @@ export function cut(text: string, most: number): string {
 export const sizeOf = (bytes: number): string =>
   bytes < 1_000 ? `${bytes} bytes` : bytes < 1_000_000 ? `${Math.round(bytes / 1_000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
 
+/** A number of things, in words: `1 file`, `3 files`. */
+export const counted = (number: number, what: string): string => `${number} ${what}${number === 1 ? "" : "s"}`;
+
 /** Characters that do something rather than show something: a terminal's commands, and those that turn the order of letters around. */
 const COMMANDS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 

@@ -2,11 +2,7 @@ import { lstat, mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { thisComputer, type Output } from "../../computer/index.js";
-import { git, GitError, nulFields, runGit, treeOfFiles, type GitOptions } from "../../git/index.js";
-import type { FileChange, FileChangeKind } from "./turns.js";
-
-/** Most of a diff returned at once; past it the diff is cut and says so. */
-const DIFF_LIMIT_BYTES = 1_000_000;
+import { Comparison, git, literalPath, nulFields, runGit, treeOfFiles, type FileChange, type GitOptions } from "../../git/index.js";
 
 /** Kept out of every snapshot on top of the project's own .gitignore files: folders tools rebuild, and logs. */
 const DEFAULT_EXCLUDES = [
@@ -123,36 +119,9 @@ export class ShadowRepo {
     await this.git(["gc", "--auto", "--quiet"]);
   }
 
-  /** The files that differ between two snapshots, with their line counts. */
-  async changes(before: string, after: string): Promise<FileChange[]> {
-    const compare = ["diff-tree", "-r", "-z", "--no-renames"];
-    const [statuses, counts] = await Promise.all([
-      this.git([...compare, "--name-status", before, after]),
-      this.git([...compare, "--numstat", before, after]),
-    ]);
-    const lines = new Map<string, { added: number; removed: number }>();
-    for (const field of nulFields(counts)) {
-      const [added, removed, ...path] = field.split("\t");
-      // Git counts no lines in a binary file and writes "-" for them.
-      lines.set(path.join("\t"), { added: Number(added) || 0, removed: Number(removed) || 0 });
-    }
-    const fields = nulFields(statuses);
-    const files: FileChange[] = [];
-    for (let index = 0; index + 1 < fields.length; index += 2) {
-      const path = fields[index + 1]!;
-      files.push({ path, change: changeKind(fields[index]!), ...(lines.get(path) ?? { added: 0, removed: 0 }) });
-    }
-    return files;
-  }
-
-  /** The unified diff between two snapshots, of every file or of one, cut near 1 MB. */
-  async diff(before: string, after: string, path: string | undefined, signal?: AbortSignal): Promise<{ diff: string; truncated: boolean }> {
-    const args = ["diff-tree", "-r", "-p", "--no-renames", "--no-color", before, after, ...(path === undefined ? [] : ["--", literalPath(path)])];
-    const result = await this.attempt(args, { maxBytes: DIFF_LIMIT_BYTES, signal });
-    if (result.exitCode !== 0 && !result.truncated) throw new GitError(args, result);
-    if (!result.truncated) return { diff: result.stdout, truncated: false };
-    const whole = result.stdout.slice(0, result.stdout.lastIndexOf("\n") + 1);
-    return { diff: `${whole}… The diff is cut here, at about 1 MB. Ask for one path to see the rest of it.\n`, truncated: true };
+  /** What changed from one snapshot to another. */
+  compare(before: string, after: string): Comparison {
+    return new Comparison((args, options) => this.attempt(args, options), before, after);
   }
 
   /**
@@ -218,18 +187,6 @@ export class ShadowRepo {
   private options(options: GitOptions): GitOptions {
     return { ...options, cwd: this.root, env: { ...ISOLATED, ...options.env } };
   }
-}
-
-/** Git's status letter as a change; "T", a file that became a symlink or the other way round, is a modification. */
-function changeKind(status: string): FileChangeKind {
-  if (status === "A") return "added";
-  if (status === "D") return "deleted";
-  return "modified";
-}
-
-/** A pathspec matching exactly this path: no wildcards, whatever characters it holds. */
-function literalPath(path: string): string {
-  return `:(literal)${path}`;
 }
 
 /** Whether `path` is strictly inside `root`. */

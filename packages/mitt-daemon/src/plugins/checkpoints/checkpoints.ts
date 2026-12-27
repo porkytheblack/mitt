@@ -1,11 +1,12 @@
 import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
+import type { Diff, FileChange } from "../../git/index.js";
 import { InTurn } from "../../in-turn.js";
 import { pathKey } from "../../names.js";
 import type { PluginContext, Turn, TurnEnd } from "../../plugin.js";
 import { ShadowRepo } from "./shadow.js";
-import { TurnLog, type FileChange, type TurnRecord } from "./turns.js";
+import { TurnLog, type TurnRecord } from "./turns.js";
 
 /** How much a turn changed: what onTurnEnd reports and `checkpoints.saved` carries. */
 export interface CheckpointSummary {
@@ -78,7 +79,7 @@ export class Checkpoints {
       const before = await repo.read(turnRef(runId, "before"));
       if (!before) return undefined;
       const after = await repo.snapshot(before.skipped);
-      const files = await repo.changes(before.commit, after.commit);
+      const files = await repo.compare(before.commit, after.commit).files();
       const log = this.log(root);
       if (files.length === 0) {
         await repo.deleteRef(turnRef(runId, "before"));
@@ -137,9 +138,9 @@ export class Checkpoints {
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.endedAt.localeCompare(a.endedAt));
   }
 
-  async diff(root: string, runId: string, path: string | undefined, signal?: AbortSignal): Promise<{ diff: string; truncated: boolean }> {
+  async diff(root: string, runId: string, path: string | undefined, signal?: AbortSignal): Promise<Diff> {
     const turn = await this.find(root, runId);
-    return (await this.repo(root)).diff(turn.before, turn.after, path, signal);
+    return (await this.repo(root)).compare(turn.before, turn.after).diff(path, signal);
   }
 
   /**

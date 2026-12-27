@@ -7,7 +7,7 @@ export type { RunRecord, RunStatus } from "../history/run-history.js";
 export { TURN_ENDED } from "../turns.js";
 export type { Answered, AnswerRequest, MessageRequest, Said, StartRequest, Started, ThreadState, WaitingApproval } from "../driving/index.js";
 export { titleOf } from "../driving/words.js";
-export { cut, plain, plainName, sizeOf } from "../text.js";
+export { counted, cut, plain, plainName, sizeOf } from "../text.js";
 export { DaemonClient, type FileParams, type StateOptions } from "./client.js";
 export { DaemonError, UnreachableError, type ConnectionOptions } from "./connection.js";
 export { isAlive } from "../lock.js";

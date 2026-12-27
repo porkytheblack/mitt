@@ -2,7 +2,7 @@ import { mkdir, realpath } from "node:fs/promises";
 import { basename, join, posix, resolve } from "node:path";
 import { computerOf, handsCommand, type Computer, type Process } from "../../computer/index.js";
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
-import { folderName, freeBranch, namesFor, ProjectRepo, slugify } from "../../git/index.js";
+import { folderName, freeBranch, namesFor, ProjectRepo, slugify, type Diff, type FileChange } from "../../git/index.js";
 import { InTurn } from "../../in-turn.js";
 import type { PluginContext, ProvisionedWorkspace, ProvisionRequest } from "../../plugin.js";
 import { Records } from "../../records.js";
@@ -42,6 +42,10 @@ export interface MachineInfo {
   readonly unsaved?: string;
   readonly usedAt: string;
 }
+
+/** A thread's machine, and what the thread has made of the code: what the thread's own state has as `machine`, and what is said of it as a turn ends. */
+export type ThreadMachine = MachineInfo & ThreadProgress;
+export type ThreadProgress = Progress & Pick<MachineInfo, "unsaved">;
 
 /** A place machines come from, as whoever chooses one sees it. */
 export interface MachineSource {
@@ -89,6 +93,9 @@ interface Source {
   compared?: Promise<void>;
 }
 
+/** The kind of workspace a thread gets here: a sandbox is what a machine is to whoever works in it. */
+const KIND = "sandbox";
+
 /** Shown with every new one, since the person may expect their work in progress there. */
 const NOTE = "Starts from the last commit: uncommitted changes in the project aren't in it.";
 
@@ -113,8 +120,8 @@ export class Machines {
   private readonly now = new Map<string, { readonly state: MachineState; readonly step?: string }>();
   /** The hands that are open, by thread. */
   private readonly lines = new Map<string, Set<Process>>();
-  /** Threads in the middle of a turn. */
-  private readonly working = new Set<string>();
+  /** The run of each thread that is in the middle of a turn. */
+  private readonly working = new Map<string, string>();
   /** One change to a thread's record, or to its commits here, after another. */
   private readonly lanes = new InTurn();
   private readonly stopping = new AbortController();
@@ -150,7 +157,7 @@ export class Machines {
 
   /** Gives the thread a place of its own in a machine. The machine itself is made when someone first works in it. */
   async provision(request: ProvisionRequest): Promise<ProvisionedWorkspace | undefined> {
-    if (request.kind !== "machine") return undefined;
+    if (request.kind !== KIND) return undefined;
     const threadId = folderName(request.threadId);
     const known = this.threads.get(threadId);
     if (known) return this.provisioned(known);
@@ -211,12 +218,12 @@ export class Machines {
     }
   }
 
-  turnStarted(threadId: string): void {
-    if (this.threads.has(threadId)) this.working.add(threadId);
+  turnStarted(threadId: string, runId: string): void {
+    if (this.threads.has(threadId)) this.working.set(threadId, runId);
   }
 
   /** Brings home what the turn did, and says what the thread has made of the code so far. */
-  async turnEnded(threadId: string): Promise<(Progress & Pick<MachineInfo, "unsaved">) | undefined> {
+  async turnEnded(threadId: string): Promise<ThreadProgress | undefined> {
     this.working.delete(threadId);
     if (!this.threads.has(threadId)) return undefined;
     const source = this.sourceOf(threadId);
@@ -226,10 +233,20 @@ export class Machines {
     return this.progress(threadId);
   }
 
-  async progress(threadId: string): Promise<Progress & Pick<MachineInfo, "unsaved">> {
+  async progress(threadId: string): Promise<ThreadProgress> {
     const record = this.recordOf(threadId);
     const progress = await this.codeOf(record).progress();
     return { ...progress, ...(record.unsaved ? { unsaved: record.unsaved } : {}) };
+  }
+
+  /** The files a thread has changed since it started, committed or not. */
+  async changes(threadId: string): Promise<FileChange[]> {
+    return (await this.codeOf(this.recordOf(threadId)).changes()).files();
+  }
+
+  /** The unified diff of all that, or of one file. */
+  async diff(threadId: string, path: string | undefined, signal: AbortSignal): Promise<Diff> {
+    return (await this.codeOf(this.recordOf(threadId)).changes()).diff(path, signal);
   }
 
   has(threadId: string): boolean {
@@ -469,7 +486,9 @@ export class Machines {
     const before = this.now.get(threadId);
     if (!this.threads.has(threadId) || (before?.state === state && before.step === step)) return;
     this.now.set(threadId, { state, step });
-    this.context.emit({ type: "machines.changed", data: this.info(threadId), conversationId: threadId });
+    // Whoever follows a turn hears of its machine as a part of it.
+    const runId = this.working.get(threadId);
+    this.context.emit({ type: "machines.changed", data: this.info(threadId), conversationId: threadId, ...(runId ? { runId } : {}) });
   }
 
   private change(threadId: string, change: Partial<MachineRecord>): Promise<void> {

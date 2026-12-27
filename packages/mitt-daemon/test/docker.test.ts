@@ -115,7 +115,7 @@ test("a thread works in a container, and its branch comes home", { skip }, async
   const threadId = "conversation_dddddddd-0000-4000-8000-000000000000";
   const mine: Workspace = { instanceId: "instance_1", projectRoot: project, root: project };
   try {
-    const { root } = (await plugin.provision!({ project: mine, threadId, kind: "machine", title: "Fix the sum" }))!;
+    const { root } = (await plugin.provision!({ project: mine, threadId, kind: "sandbox", title: "Fix the sum" }))!;
     const turn: Turn = { runId: "run_1", threadId, workspace: { ...mine, root, threadId } };
     await plugin.onTurnStart!(turn);
     const computer = await computerOf((await plugin.hands!(root, { signal }))!);

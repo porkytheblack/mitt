@@ -1,5 +1,6 @@
 import { thisComputer } from "../computer/index.js";
 import { InvalidRequestError } from "../errors.js";
+import { Comparison } from "./compare.js";
 import { gitIn, nulFields, runGit, type GitOptions, type Repository } from "./run.js";
 
 /** What a thread with code of its own starts from. */
@@ -122,6 +123,11 @@ export class ProjectRepo implements Repository {
   async config(name: string): Promise<string | undefined> {
     const found = await runGit(["-C", this.root, "config", "--get", name]);
     return found.exitCode === 0 ? found.stdout.replace(/\n$/, "") : undefined;
+  }
+
+  /** What changed from one commit to another. */
+  compare(before: string, after: string): Comparison {
+    return new Comparison((args, options) => runGit(["-C", this.root, ...this.settings, ...args], options), before, after);
   }
 
   /** Any other git command, in the project's folder. */

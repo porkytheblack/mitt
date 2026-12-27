@@ -1,4 +1,5 @@
 import type { TrustItem } from "../plugin.js";
+import type { ThreadMachine } from "../plugins/machines/index.js";
 import type { ResultList } from "../plugins/outputs/index.js";
 
 /**
@@ -35,6 +36,8 @@ export interface ThreadState extends Partial<ResultList> {
   readonly doing?: { readonly tool: string; readonly input: unknown; readonly since: string };
   /** What waits for an answer, oldest first. */
   readonly approvals: ReadonlyArray<WaitingApproval>;
+  /** The machine it has to itself, if it has one, and what it has made of the code there. */
+  readonly machine?: ThreadMachine;
   /** What the project wants to run, or allow itself, that the person hasn't allowed yet: it works without those. */
   readonly untrusted?: ReadonlyArray<Omit<TrustItem, "key">>;
 }

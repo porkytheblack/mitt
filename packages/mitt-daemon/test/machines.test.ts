@@ -19,6 +19,8 @@ const C = threadCalled("c");
 interface Started {
   readonly plugin: DaemonPlugin;
   readonly events: MachineInfo[];
+  /** The turn each of those was a part of. */
+  readonly runs: Array<string | undefined>;
   readonly logs: string[];
   provision(threadId: string, title?: string): Promise<ProvisionedWorkspace>;
   /** Works in a thread's machine, as a run does over its line. */
@@ -38,8 +40,13 @@ async function setUp(t: TestContext, limits: Partial<MachineLimits> = {}, projec
   const start = async (more: Partial<MachineLimits> = {}): Promise<Started> => {
     const plugin = machinesPlugin({ providers: [provider], limits: async () => ({ atOnce: 2, idleMs: 60_000, keepMs: 60_000, ...limits, ...more }) });
     const events: MachineInfo[] = [];
+    const runs: Array<string | undefined> = [];
     const logs: string[] = [];
-    await plugin.start!(pluginContext(home, { log: (message) => logs.push(message), emit: (event: DaemonEvent) => events.push(event.data as MachineInfo) }));
+    const emit = (event: DaemonEvent) => {
+      events.push(event.data as MachineInfo);
+      runs.push(event.runId);
+    };
+    await plugin.start!(pluginContext(home, { log: (message) => logs.push(message), emit }));
     t.after(() => plugin.stop!());
     const mine: Workspace = { instanceId: "instance_1", projectRoot: project, root: project };
     const roots = new Map<string, string>();
@@ -59,12 +66,13 @@ async function setUp(t: TestContext, limits: Partial<MachineLimits> = {}, projec
     return {
       plugin,
       events,
+      runs,
       logs,
       call,
       work,
       state: async (threadId) => (await call<MachineInfo>("state", { threadId })).state,
       async provision(threadId, title) {
-        const workspace = (await plugin.provision!({ project: mine, threadId, kind: "machine", title }))!;
+        const workspace = (await plugin.provision!({ project: mine, threadId, kind: "sandbox", title }))!;
         roots.set(threadId, workspace.root);
         return workspace;
       },
@@ -91,7 +99,7 @@ async function until(what: () => boolean | Promise<boolean>): Promise<void> {
 
 test("a thread has its place at once, and its machine when it first works in it", async (t) => {
   const { project, provider, start } = await setUp(t);
-  const { provision, turn, events, state } = await start();
+  const { provision, turn, events, runs, state, call } = await start();
   const { root, detail } = await provision(A, "Fix the login");
   assert.equal(root, join(provider.folder, `${basename(project).toLowerCase()}-aaaa`));
   assert.deepEqual(detail, {
@@ -117,6 +125,39 @@ test("a thread has its place at once, and its machine when it first works in it"
   ]);
   assert.deepEqual(told, { branch: "mitt/fix-the-login-aaaa", commits: 1, files: 1, added: 1, removed: 0, uncommitted: false });
   assert.equal(run(project, "show", "mitt/fix-the-login-aaaa:login.ts"), "fixed");
+  assert.deepEqual(runs, ["run_1", "run_1", "run_1", "run_1"], "whoever follows the turn hears of it");
+  await call("sleep", { threadId: A });
+  assert.deepEqual([events.at(-1)!.state, runs.at(-1)], ["asleep", undefined], "it goes to sleep in no turn");
+});
+
+test("what a thread changed in all can be looked at, committed or not, while its machine sleeps", async (t) => {
+  const { provider, start } = await setUp(t);
+  const { provision, turn, call } = await start();
+  await provision(A);
+  assert.deepEqual(await call("changes", { threadId: A }), []);
+  await turn(A, async ({ files }, root) => {
+    await files.writeFile(join(root, "README.md"), "hello\nthere\n");
+    commit(root, "Say more");
+    await files.writeFile(join(root, "a file.ts"), "one\ntwo\n");
+    await files.writeFile(join(root, "*.ts"), "a name like a pattern\n");
+  });
+  await call("sleep", { threadId: A });
+  const before = [...provider.log];
+
+  assert.deepEqual(await call("changes", { threadId: A }), [
+    { path: "*.ts", change: "added", added: 1, removed: 0 },
+    { path: "README.md", change: "modified", added: 1, removed: 0 },
+    { path: "a file.ts", change: "added", added: 2, removed: 0 },
+  ]);
+  const all = await call<{ diff: string; truncated: boolean }>("diff", { threadId: A });
+  assert.match(all.diff, /\+there\n[^]*\+one\n\+two\n/);
+  assert.equal(all.truncated, false);
+  const one = await call<{ diff: string }>("diff", { threadId: A, path: "*.ts" });
+  assert.match(one.diff, /\+a name like a pattern/);
+  assert.doesNotMatch(one.diff, /one/);
+  for (const path of ["/etc/passwd", "../other", "a/../../b", "", 7]) await assert.rejects(call("diff", { threadId: A, path }), /must be a file in the repository/);
+  await assert.rejects(call("changes", { threadId: B }), /doesn't work in a machine/);
+  assert.deepEqual(provider.log, before, "none of it woke the machine");
 });
 
 test("only a project with commits can go into a machine, and only when there are any", async (t) => {

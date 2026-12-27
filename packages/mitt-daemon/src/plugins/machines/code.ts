@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import type { Computer } from "../../computer/index.js";
-import { carryCommits, gitIn, runGit, treeOfFiles, type ProjectRepo, type RefsAt } from "../../git/index.js";
+import { carryCommits, Comparison, gitIn, runGit, treeOfFiles, type ProjectRepo, type RefsAt } from "../../git/index.js";
 
 /** The thread whose code it is. */
 export interface CodeOf {
@@ -158,6 +158,12 @@ export class ThreadCode {
       uncommitted: work !== undefined,
       ...(behind ? { behind } : {}),
     };
+  }
+
+  /** What the thread changes in all, committed or not. */
+  async changes(): Promise<Comparison> {
+    const { base, head, work } = await this.kept();
+    return this.repo.compare(base, work ?? head);
   }
 
   /** Lets go of it all, but for a branch that holds work: says why that stays. */

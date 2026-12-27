@@ -1,18 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import type { FileChange } from "../../git/index.js";
 import type { TurnStatus } from "../../plugin.js";
-
-export type FileChangeKind = "added" | "modified" | "deleted";
-
-/** One file a turn changed. A rename shows as the old path deleted and the new one added. */
-export interface FileChange {
-  /** Relative to the workspace root, with `/` between folders. */
-  readonly path: string;
-  readonly change: FileChangeKind;
-  /** Lines added and removed; both 0 for a binary file. */
-  readonly added: number;
-  readonly removed: number;
-}
 
 /** What one turn changed in one workspace root, and where its snapshots are. */
 export interface TurnRecord {
@@ -25,6 +14,7 @@ export interface TurnRecord {
   readonly startedAt: string;
   readonly endedAt: string;
   readonly status: TurnStatus;
+  /** Their paths are from the workspace root. */
   readonly files: ReadonlyArray<FileChange>;
   /** Set once the turn's changes were put back. */
   readonly undoneAt?: string;
