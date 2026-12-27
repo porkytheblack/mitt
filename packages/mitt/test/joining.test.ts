@@ -20,11 +20,14 @@ await writeFile(join(root, "src", "app.ts"), "export const a = 1;\n");
 /** What the person's hook says of a message. */
 let hook: (text: string) => { block: boolean; reason?: string; context?: string } = () => ({ block: false });
 const emitted: unknown[] = [];
+/** How often the files the person handed over were brought to where the agent works. */
+let brought = 0;
 const run = {
   places: new Places(await Workspace.open(root)),
   redact: makeRedactor([]),
   catalogue: { commands: [{ name: "greet", description: "", body: "Say hello to $1.", byAgent: false, byPerson: true }], skills: [], agents: [] },
   hooks: { userPromptSubmit: async (text: string) => hook(text) },
+  bringUploads: async () => void brought++,
   emit: (event: unknown) => emitted.push(event),
 } as unknown as RunContext;
 
@@ -34,6 +37,7 @@ beforeEach(() => {
   hook = () => ({ block: false });
   kept = [];
   emitted.length = 0;
+  brought = 0;
 });
 
 const person = (id: string, content: AgentEvent["content"]): AgentEvent => ({ id, source: PERSON_SOURCE, content });
@@ -66,6 +70,7 @@ describe("a message that joins a turn", () => {
     assert.match(before[1]!, /The person ran \/greet Ada\. Its instructions:\n\nSay hello to Ada\./);
     assert.ok(kept.every((one) => one.is_skill_injection), "clients don't show them as the person's");
     assert.equal(asTyped(message!.text), "Look at @src/app.ts, then /greet Ada");
+    assert.equal(brought, 1, "and what was handed over with it is there");
   });
 
   test("keeps its pictures, and several read at once stay apart from each other's files", async () => {
@@ -82,6 +87,7 @@ describe("a message that joins a turn", () => {
     const { message } = await read(person("m-6", "Deploy it, /greet Ada"), person("m-7", "Test it."));
     assert.equal(message!.text, "Test it.");
     assert.deepEqual(kept, []);
+    assert.equal(brought, 1, "for the one that went through");
     assert.deepEqual(emitted, [{ type: PROMPT_BLOCKED_EVENT, data: { reason: "no deploys from here", messageId: "m-6" } }]);
     assert.equal(messages.taken - before, 1);
   });

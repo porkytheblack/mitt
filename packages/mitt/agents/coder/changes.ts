@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { leavesFiles } from "../../src/project/permissions.js";
 import type { Redactor } from "../../src/project/redact.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import type { Host } from "./host.js";
@@ -12,7 +13,7 @@ export class TurnChanges {
   private commands = 0;
   private count = 0;
 
-  /** Whether anything may have changed: a file written, or a command that doesn't only read. */
+  /** Whether anything may have changed: a file written, or a command that may do more than read or commit. */
   get any(): boolean {
     return this.files.size > 0 || this.commands > 0;
   }
@@ -49,10 +50,10 @@ interface Observer {
 }
 
 /** Whether a call could change the files the checks run on, or run the checks themselves. */
-function couldChange(tool: string, input: unknown, { rules }: Workspace): boolean {
+function couldChange(tool: string, input: unknown): boolean {
   if (FILE_TOOLS.has(tool) || tool === "run_checks") return true;
   const command = (input as { command?: unknown } | undefined)?.command;
-  return tool === "bash" && typeof command === "string" && !rules.onlyReads(command);
+  return tool === "bash" && typeof command === "string" && !leavesFiles(command);
 }
 
 /**
@@ -66,13 +67,13 @@ export function observing(tool: AnyTool, observer: Observer): AnyTool {
   return {
     ...tool,
     async do(input, display, glove, signal, ...rest) {
-      if (observer.baseline && couldChange(tool.name, input, observer.ws)) await observer.baseline.settled();
+      if (observer.baseline && couldChange(tool.name, input)) await observer.baseline.settled();
       const result = await tool.do(input, display, glove, signal, ...rest);
       if (tool.name === "run_checks") return result;
       if (result.status !== "success") return result;
       const args = (input ?? {}) as { path?: unknown; command?: unknown };
       if (tool.name === "bash") {
-        if (typeof args.command === "string" && !observer.ws.rules.onlyReads(args.command)) observer.changes.command();
+        if (typeof args.command === "string" && !leavesFiles(args.command)) observer.changes.command();
         return result;
       }
       if (typeof args.path !== "string") return result;

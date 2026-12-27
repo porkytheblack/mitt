@@ -62,11 +62,6 @@ describe("what goes without asking in a sandbox", () => {
     assert.equal(sandboxRules.edit({ permission: { edit: "ask" } }, path), "allow");
     assert.equal(sandboxRules.edit({ permission: { edit: "deny" } }, path), "deny");
   });
-
-  test("what only reads is known there too, so that nothing is checked again after it", () => {
-    for (const line of ["ls -la /etc", "cat ~/.bashrc | head -3", "cd src && git status", "grep -r x /usr/include 2>/dev/null"]) assert.equal(sandboxRules.onlyReads(line), true, line);
-    for (const line of ["npm test", "echo x > y", "ls; touch z", "cat $(ls)", "git commit -m x", ""]) assert.equal(sandboxRules.onlyReads(line), false, line);
-  });
 });
 
 describe("working in a sandbox", () => {

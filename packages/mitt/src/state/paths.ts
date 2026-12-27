@@ -34,12 +34,12 @@ export function statePath(...parts: string[]): string {
 
 /**
  * A session's scratch folder, for what its work needs but the project
- * shouldn't keep: downloads, screenshots, dumps. It is in the system's
- * temporary folder, which the system clears and Mitt's rules treat as
- * scratch, so writing there asks nothing.
+ * shouldn't keep: downloads, screenshots, dumps. It is in the temporary
+ * folder of the computer the work is done on, which the system clears and
+ * Mitt's rules treat as scratch, so writing there asks nothing.
  */
-export function scratchDir(conversationId: string): string {
-  return join(tmpdir(), "mitt", createHash("sha256").update(conversationId).digest("hex").slice(0, 16));
+export function scratchDir(conversationId: string, tmp = tmpdir()): string {
+  return join(tmp, "mitt", createHash("sha256").update(conversationId).digest("hex").slice(0, 16));
 }
 
 /** Where the daemon keeps the files the person handed a session. A run reads there itself; the folder is missing until there is one. */

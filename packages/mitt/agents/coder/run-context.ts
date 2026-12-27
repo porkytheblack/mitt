@@ -1,6 +1,5 @@
-import { mkdir } from "node:fs/promises";
 import type { AgentEvent } from "glove-core";
-import { settingsOf } from "mitt-daemon";
+import { settingsOf, type ThreadWorkspace } from "mitt-daemon";
 import { browserOn, type RunConfig } from "../../src/project/config.js";
 import { HookRunner, loadHooks } from "../../src/project/hooks.js";
 import type { KitChoice } from "../../src/project/kits/find.js";
@@ -22,6 +21,7 @@ import { connectHost, type Host } from "./host.js";
 import { LiveSettings } from "./live.js";
 import type { Mode } from "./prompt.js";
 import { RunResults } from "./results.js";
+import { Sandbox } from "./sandbox.js";
 import { mcpTools, type McpTools } from "./tools/mcp.js";
 import { ImageViewer } from "./tools/vision.js";
 import { browserTools, type BrowserTools } from "./tools/browser.js";
@@ -31,6 +31,8 @@ type Emit = (event: { type: string; data: unknown }) => void;
 
 export interface RunContext {
   readonly ws: Workspace;
+  /** The branch the session works on, when it has a machine of its own. */
+  readonly branch?: string;
   /** Where the agent may look: the project, its scratch folder, the files it was handed and its skills. */
   readonly places: Places;
   readonly config: RunConfig;
@@ -50,6 +52,8 @@ export interface RunContext {
   readonly scratch: string;
   /** The files the person handed the session, outside the project too. */
   readonly uploads: string;
+  /** Sees to it that they are where the agent works, before it is told of them. */
+  bringUploads(signal?: AbortSignal): Promise<void>;
   /** The skills, commands, agents and MCP servers of the kit and of the person's and the project's plugins, without what is switched off. */
   readonly catalogue: Catalogue;
   /** What the person has allowed in this project: its MCP servers, hooks and widening settings. */
@@ -81,7 +85,7 @@ interface Assembly {
   readonly agentId: string;
   readonly conversationId: string;
   readonly agentInstance: { readonly context: Readonly<Record<string, unknown>> };
-  /** The thread: the daemon keeps the workspace it was given on its context. */
+  /** The thread: the daemon keeps the workspace it was given on its context (a worktree, or a machine of its own). */
   readonly conversation: { readonly context: Readonly<Record<string, unknown>> };
   readonly request: { readonly context?: Readonly<Record<string, unknown>> };
   /** The events that started the run: a message the person sent as the last run ended. */
@@ -102,22 +106,30 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
   let found = runs.get(ctx.runId);
   if (!found) {
     found = (async () => {
-      const ws = await Workspace.open(workspaceRoot(ctx));
+      const daemon = await connectHost(ctx.runId);
+      const given = ctx.conversation.context.workspace as Partial<ThreadWorkspace> | undefined;
+      const root = given?.root || projectRoot(ctx);
+      const sandbox = given?.elsewhere ? new Sandbox(root, await daemon.computer(root), ctx.conversationId) : undefined;
+      const ws = sandbox?.ws ?? (await Workspace.open(root));
+      // How the project is worked on is read on this computer, also when the work is done on another.
+      const home = sandbox ? projectRoot(ctx) : ws.root;
       const trusted = trustedKeys(ctx.agentInstance.context);
       const settings = settingsOf(ctx.agentInstance.context);
       const session = settingsOf(ctx.conversation.context);
-      const { layers, config, kit, catalogue } = await loadProject(ws.root, { trusted, settings, session, project: projectRoot(ctx) });
-      const without = new Set(kit.kit.off);
+      const { layers, config, kit, ...loaded } = await loadProject(home, { trusted, settings, session, project: projectRoot(ctx) });
+      const catalogue = sandbox ? await sandbox.take(loaded.catalogue) : loaded.catalogue;
+      // The daemon's language servers and browser are on this computer too, and would see this one's files and servers.
+      const without = new Set([...kit.kit.off, ...(sandbox ? (["lsp", "browser"] as const) : [])]);
       // A run that an answer to an approval starts names none: it goes on in the session's.
       const mode: Mode = modeOf(ctx.request.context?.mode) ?? personMode(ctx.events) ?? modeOf(session[MODE_SETTING]) ?? "build";
-      const redact = makeRedactor([...(await secretValues(config, ws.root)), ...catalogue.mcp.flatMap(serverSecrets)]);
-      const daemon = await connectHost(ctx.runId);
+      const redact = makeRedactor([...(await secretValues(config, home)), ...catalogue.mcp.flatMap(serverSecrets)]);
       // A session stays on the kit it began with, whatever the project's becomes.
       if (typeof session[KIT_SETTING] !== "string" && !kit.problem) await daemon.keep(ctx.agentId, ctx.conversationId, { [KIT_SETTING]: kit.kit.id });
       // Language servers are what has something to say of a changed file.
       const host = without.has("lsp") ? { ...daemon, filesChanged: async () => [] } : daemon;
       const emit = emitOf(ctx);
-      const hooks = new HookRunner(await loadHooks(ws.root, hookSources(catalogue)), {
+      // They are programs for this computer, and would find neither the files nor the project they are about.
+      const hooks = new HookRunner(sandbox ? { hooks: [], problems: [] } : await loadHooks(ws.root, hookSources(catalogue)), {
         root: ws.root,
         sessionId: ctx.conversationId,
         allowed: trusted,
@@ -126,8 +138,8 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
         onFailure: (failure) => emit({ type: HOOK_FAILED_EVENT, data: failure }),
       });
       const live = new LiveSettings({ mode, config, mcp: mcpRulePlaces(layers, settings[MCP_PERMISSIONS_SETTING]) }, () => host.settings(ctx.agentId, ctx.conversationId));
-      const scratch = scratchDir(ctx.conversationId);
-      await mkdir(scratch, { recursive: true });
+      const scratch = scratchDir(ctx.conversationId, ws.computer.tmp);
+      await ws.files.mkdir(scratch, { recursive: true });
       const uploads = uploadsDir(ctx.conversationId);
       const waiting = new WaitingCalls(live, host);
       let mcp: Promise<McpTools> | undefined;
@@ -137,6 +149,8 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       const background = new BackgroundCommands();
       return {
         ws, config, kit, mode, live, waiting, redact, catalogue, trusted, host, hooks, emit, scratch, uploads,
+        ...(sandbox && typeof given?.detail?.branch === "string" ? { branch: given.detail.branch } : {}),
+        bringUploads: async (signal) => sandbox?.bringUploads(signal),
         places: new Places(ws, [scratch, uploads, ...(config.skillFolders ?? [])]),
         viewer,
         background,
@@ -149,7 +163,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
             browsers ? browserTools({ browsers, allow: config.web?.allow ?? [], viewer, redact }) : undefined,
           ));
         },
-        results: () => (results ??= host.results(ctx.conversationId).then((thread) => thread && new RunResults(thread))),
+        results: () => (results ??= host.results(ctx.conversationId).then((thread) => thread && new RunResults(sandbox?.results(thread) ?? thread))),
         close: async () => {
           waiting.stop();
           // A dev server the turn started stops with it.
@@ -157,6 +171,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
           if (mcp) await (await mcp).close();
           // The daemon keeps the browser for the next turn; this only disconnects.
           if (browser) await (await browser)?.close().catch(() => undefined);
+          await sandbox?.close();
         },
       };
     })();
@@ -176,10 +191,4 @@ function projectRoot({ agentInstance }: Assembly): string {
   const { root } = agentInstance.context;
   if (typeof root !== "string" || !root) throw new Error("This Mitt instance has no project root in its context.");
   return root;
-}
-
-/** Where this thread works: the workspace the daemon gave it (a worktree, say), else the project. */
-function workspaceRoot(ctx: Assembly): string {
-  const given = (ctx.conversation.context.workspace as { root?: unknown } | undefined)?.root;
-  return typeof given === "string" && given ? given : projectRoot(ctx);
 }

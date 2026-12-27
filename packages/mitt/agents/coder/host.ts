@@ -1,5 +1,6 @@
 import type { McpCallToolResult } from "glove-mcp";
 import { DaemonClient, DaemonError, type TurnStatus } from "mitt-daemon/client";
+import type { OnDemandComputer } from "mitt-daemon/computer";
 import type { BrowserInfo, BrowserSession } from "mitt-daemon/plugins/browser";
 import type { McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
 import type { Delivered, Delivery, ExpectationView, Refused, ResultList } from "mitt-daemon/plugins/outputs";
@@ -16,6 +17,8 @@ import { daemonHome } from "../../src/state/paths.js";
 export interface Host {
   /** The daemon runs MCP servers for this run, so they outlive it. */
   readonly keepsMcp: boolean;
+  /** The computer a workspace is on that isn't on this one. It may have to be woken first, or made. */
+  computer(root: string): Promise<OnDemandComputer>;
   /** Before the turn changes anything: the daemon snapshots the files, say. */
   turnStarted(): Promise<void>;
   /** Notes for the model about files it just changed, such as type errors in them. */
@@ -69,6 +72,7 @@ function daemonHost(client: DaemonClient, runId: string): Host {
   let joined = false;
   return {
     keepsMcp: true,
+    computer: (root) => client.computer(root),
     async turnStarted() {
       try {
         await client.turnStarted(runId);
@@ -133,6 +137,9 @@ const objectOf = (value: unknown): Readonly<Record<string, unknown>> =>
 
 const NO_HOST: Host = {
   keepsMcp: false,
+  computer: async () => {
+    throw new Error("This session works on a computer that only Mitt's daemon can reach, and none runs.");
+  },
   turnStarted: async () => undefined,
   filesChanged: async () => [],
   turnEnded: async () => undefined,

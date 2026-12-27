@@ -50,12 +50,13 @@ export default defineAgent({
   },
   systemPrompt: async (_agent, ctx) => {
     const run = await runContext(ctx);
-    const { ws, config, mode, catalogue, trusted, scratch, kit: { kit } } = run;
+    const { ws, branch, config, mode, catalogue, trusted, scratch, kit: { kit } } = run;
     const waiting = catalogue.mcp.filter((server) => !mcpAllowed(server, trusted)).map((server) => server.name);
     return mittPrompt(ws, config, mode, {
       kit: { role: kit.role, off: kit.off, needs: await lookForNeeds(kit.needs, ws.computer) },
       waiting,
       scratch,
+      branch,
       browser: Boolean(await run.browser()),
       explorer: hasExplorer(catalogue),
       delivers: Boolean(await run.results()),

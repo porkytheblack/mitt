@@ -354,7 +354,7 @@ const NO_PATHS = new Set(["echo", "pwd", "which", "whoami", "uname", "true", "ba
 const onlyStatus = (word: Word) => !word.text.includes("${") && !/\$(?![?#$!\-0-9*@])/.test(word.text.replace(/\$[?#$!\-0-9*@]/g, ""));
 
 /** Whether a command only reads, by its program and arguments: what it reads is another question, and so is what its redirects write. */
-export function onlyReads({ assignments, words: [program, ...args] }: Command): boolean {
+function onlyReads({ assignments, words: [program, ...args] }: Command): boolean {
   if (assignments.length) return false;
   if (!program || program.glob || program.expands || program.tilde || program.text.includes("/")) return false;
   const check = program.text === "git" ? gitReads : READS[program.text];
@@ -414,7 +414,7 @@ function isScratch(path: string, root: string, scratch: ReadonlyArray<string>): 
 }
 
 /** Redirects that open a file for writing. */
-export const writes = (command: Command): ReadonlyArray<Redirect> =>
+const writes = (command: Command): ReadonlyArray<Redirect> =>
   command.redirects.filter((redirect) => redirect.target && redirect.op !== "<" && redirect.op !== "<<<" && !isDevice(redirect.target.text));
 
 /** Whether a command names a place that holds credentials. `open` are the folders of the skills in use, which don't count as one. */
@@ -489,21 +489,18 @@ function cdInside(command: Command, cwd: string | undefined, root: string): bool
   return nextCwd({ ...command, next: "&&" }, cwd, root) !== undefined;
 }
 
-// ── Decisions ──────────────────────────────────────────────────────────────
+/** Whether a command only has git take note of the files as they are. */
+const records = ({ assignments, words: [program, action] }: Command): boolean =>
+  assignments.length === 0 && program?.text === "git" && (action?.text === "add" || action?.text === "commit");
 
-/** Whether a whole line only reads inside the project, as Mitt runs it from `root`. */
-export function isReadOnlyCommand(line: string, root: string): boolean {
+/** Whether the files are after a line what they were before it, wherever it runs: all it does is read, or commit. */
+export function leavesFiles(line: string): boolean {
   const parsed = parseShell(line);
   if ("opaque" in parsed || parsed.commands.length === 0) return false;
-  let cwd: string | undefined = root;
-  for (const command of parsed.commands) {
-    if (!commandReads(command, cwd, root) && !cdInside(command, cwd, root)) return false;
-    if (writes(command).length) return false;
-    if (touchesSecrets(command, cwd)) return false;
-    cwd = nextCwd(command, cwd, root);
-  }
-  return true;
+  return parsed.commands.every((command) => (onlyReads(command) || records(command) || command.words[0]?.text === "cd") && writes(command).length === 0);
 }
+
+// ── Decisions ──────────────────────────────────────────────────────────────
 
 /** What the config decides for one shell line, run from the project root. */
 export function bashDecision(config: RunConfig, line: string, root: string): Decision {

@@ -5,11 +5,8 @@ import {
   approvalFloor,
   bashDecision,
   editPathDecision,
-  isReadOnlyCommand,
   matchRule,
-  onlyReads,
   suggestAllowed,
-  writes,
   type Rule,
 } from "./permissions.js";
 import { parseShell } from "./shell-parse.js";
@@ -20,8 +17,6 @@ export interface Rules {
   edit(config: MittConfig, path: string): Decision;
   /** A shell line, run from the root. */
   bash(config: RunConfig, line: string): Decision;
-  /** Whether a shell line only reads, so that nothing is different after it. */
-  onlyReads(line: string): boolean;
   /** The patterns to offer as "always allow" for a line that asks. */
   suggest(config: RunConfig, line: string): string[];
   /**
@@ -35,7 +30,6 @@ export interface Rules {
 export const folderRules = (root: string): Rules => ({
   edit: (config, path) => editPathDecision(config, path, root),
   bash: (config, line) => bashDecision(config, line, root),
-  onlyReads: (line) => isReadOnlyCommand(line, root),
   suggest: (config, line) => suggestAllowed(config, line, root),
   floor: (config, tool, input, handed = []) => approvalFloor(config, tool, input, root, [...SYSTEM_SCRATCH, ...handed]),
 });
@@ -53,11 +47,6 @@ export const sandboxRules: Rules = {
     const rules = rulesOn(line, config);
     if (rules.some(({ decision }) => decision === "deny")) return "deny";
     return rules.some(asks) ? "ask" : "allow";
-  },
-  onlyReads(line) {
-    const parsed = parseShell(line);
-    if ("opaque" in parsed || parsed.commands.length === 0) return false;
-    return parsed.commands.every((command) => (onlyReads(command) || command.words[0]?.text === "cd") && writes(command).length === 0);
   },
   // Only a rule that was written to ask does: offering to undo it would change it for the person's own computer too.
   suggest: () => [],

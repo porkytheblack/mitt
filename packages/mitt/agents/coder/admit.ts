@@ -28,13 +28,14 @@ export interface AdmitOptions {
  * add to it; the files it names with `@` go before it, and so does what each
  * `/name` in it says. Mitt runs those itself, for Glove would also take
  * one out of a file the person attached, and reads none in a message that
- * joins a turn.
+ * joins a turn. The files it hands over are where the agent works by then.
  */
-export async function admit(message: FoundryMessageInput, { hooks, places, redact, catalogue }: Pick<RunContext, "hooks" | "places" | "redact" | "catalogue">, { notes = [], signal }: AdmitOptions = {}): Promise<Admission> {
+export async function admit(message: FoundryMessageInput, { hooks, places, redact, catalogue, bringUploads }: Pick<RunContext, "hooks" | "places" | "redact" | "catalogue" | "bringUploads">, { notes = [], signal }: AdmitOptions = {}): Promise<Admission> {
   const text = textOf(message);
   // A picture on its own says nothing to a hook.
   const prompt = text.trim() ? await promptHooks(hooks, text, signal) : { block: false as const };
   if (prompt.block) return { refused: prompt.reason };
+  await bringUploads(signal);
   const agents = new Set(catalogue.agents.map(({ name }) => name));
   const files = await attachedFiles(ownWords(message), { places, redact, agents, signal });
   const commands = slashCommands(catalogue);

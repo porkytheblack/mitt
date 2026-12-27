@@ -11,7 +11,7 @@ import {
   bashFloor,
   editPathDecision,
   isProtectedPath,
-  isReadOnlyCommand,
+  leavesFiles,
   isSecretName,
   suggestAllowed,
   withAllowedCommands,
@@ -170,13 +170,24 @@ describe("commands always allowed", () => {
   });
 });
 
-describe("isReadOnlyCommand", () => {
+describe("a line that only reads in the project runs straight away", () => {
   for (const line of ["ls -la", "git status", "git diff HEAD~1", "git log --oneline | head -5", "rg foo src", "cat README.md && wc -l src/cart.js", "sed -n 1,20p src/cart.js", "find . -name '*.ts'", "git branch", "cd src && ls", "echo '---'", "cat README.md 2>/dev/null", "echo \"exit: $?\"", "echo $$ $#"]) {
-    test(`reads: ${line}`, () => assert.equal(isReadOnlyCommand(line, root), true));
+    test(`reads: ${line}`, () => assert.equal(bashDecision({}, line, root), "allow"));
   }
-  for (const line of ["rm -rf build", "echo hi > out.txt", "cat a | tee b", "git commit -m x", "git push", "git branch -D main", "npm install", "sed -i s/a/b/ f", "sed -n 'w out' f", "find . -delete", "find . -exec rm {} ;", "ls $(rm x)", "ls `rm x`", "git diff --output=x", "node script.js", "", "env rm -rf src", "printenv", "echo $TOKEN", "sort -o src/cart.js x", "uniq a b", "rg --pre ./x foo", "git -c core.pager=x log", "cat /etc/hosts", "ls link", "cat .env", "FOO=1 ls", "./ls", "cd /tmp && ls", "cd src; cat cart.js", "echo \"$?$PATH\"", "echo ${HOME}", "cat $?"]) {
-    test(`not only reads: ${JSON.stringify(line)}`, () => assert.equal(isReadOnlyCommand(line, root), false));
+  for (const line of ["rm -rf build", "echo hi > ../out.txt", "cat a | tee b", "git commit -m x", "git push", "git branch -D main", "npm install", "sed -i s/a/b/ f", "sed -n 'w out' f", "find . -delete", "find . -exec rm {} ;", "ls $(rm x)", "ls `rm x`", "git diff --output=x", "node script.js", "env rm -rf src", "printenv", "echo $TOKEN", "sort -o src/cart.js x", "uniq a b", "rg --pre ./x foo", "git -c core.pager=x log", "cat /etc/hosts", "ls link", "cat .env", "FOO=1 ls", "./ls", "cd /tmp && ls", "cd src; cat cart.js", "echo \"$?$PATH\"", "echo ${HOME}", "cat $?"]) {
+    test(`not only reads: ${JSON.stringify(line)}`, () => assert.equal(bashDecision({}, line, root), "ask"));
   }
+});
+
+describe("leavesFiles", () => {
+  test("reading anywhere, and committing, leave the files as they were", () => {
+    for (const line of ["ls -la /etc", "cat ~/.bashrc | head -3", "cd src && git status", "grep -r x /usr/include 2>/dev/null", "git add -A && git commit -m 'Fix it'", "git diff; git commit --amend --no-edit"]) {
+      assert.equal(leavesFiles(line), true, line);
+    }
+  });
+  test("anything else may change them", () => {
+    for (const line of ["npm test", "echo x > y", "git log > y", "ls; touch z", "cat $(ls)", "git checkout main", "git stash", "HUSKY=0 git commit -m x", ""]) assert.equal(leavesFiles(line), false, line);
+  });
 });
 
 describe("bashDecision", () => {
