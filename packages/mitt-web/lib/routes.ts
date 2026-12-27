@@ -5,7 +5,7 @@
 // with `?project=<id>`, in one project.
 
 /** In the order the settings list them. */
-export const SECTIONS = ["model", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "look", "drivers", "daemon"] as const;
+export const SECTIONS = ["model", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "daemon"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export type StagePlace =

@@ -5,7 +5,7 @@ import type { ProjectChoice } from "@/lib/start";
 import { useNow } from "@/lib/time";
 import type { ListedSession } from "@/lib/types";
 import { SessionEnd } from "../shell/SessionEnd";
-import { NameTile, WorktreeMark } from "../ui/Icon";
+import { NameTile, WorkspaceMark } from "../ui/Icon";
 
 /** Ways to start, where the kit in use has none of its own. */
 const STARTS = ["Explain how this project is put together", "Run the tests and fix what fails", "Review my uncommitted changes"];
@@ -52,7 +52,7 @@ function Latest({ session, waiting, now, onOpen }: { session: ListedSession; wai
           <span className="latest-title">{session.title || "Untitled session"}</span>
           <span className="latest-about" data-waiting={waiting ? "" : undefined}>
             {waiting ? "Waiting for you" : session.instance.name}
-            <WorktreeMark workspace={session.workspace} />
+            <WorkspaceMark workspace={session.workspace} />
           </span>
         </span>
         <SessionEnd session={session} waiting={waiting} now={now} />

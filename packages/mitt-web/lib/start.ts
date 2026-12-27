@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import type { Expectation } from "./results";
 import type { Place } from "./routes";
-import type { ListedSession, Project } from "./types";
+import type { ListedSession, Project, Workplace } from "./types";
 
 /** Where a new session will work: a project the daemon has, or a folder it will open as one. */
 export interface ProjectChoice {
@@ -19,9 +19,9 @@ export interface Start {
   readonly readProjects: () => void;
   readonly choice: ProjectChoice | undefined;
   readonly choose: (choice: ProjectChoice) => void;
-  /** Work in a git worktree of its own. */
-  readonly worktree: boolean;
-  readonly setWorktree: (worktree: boolean) => void;
+  /** In the project's folder, or in a worktree or sandbox of its own. */
+  readonly workspace: Workplace;
+  readonly setWorkspace: (workspace: Workplace) => void;
   /** The kit for this one session, where it isn't the project's. */
   readonly kit: string | undefined;
   readonly setKit: (kit: string | undefined) => void;
@@ -34,7 +34,7 @@ export interface Start {
 export function useStart(place: Place, latest: ListedSession["instance"] | undefined): Start {
   const [projects, setProjects] = useState<ReadonlyArray<Project>>([]);
   const [choice, choose] = useState<ProjectChoice>();
-  const [worktree, setWorktree] = useState(false);
+  const [workspace, setWorkspace] = useState<Workplace>("project");
   const [kit, setKit] = useState<string>();
   const [expects, setExpects] = useState<ReadonlyArray<Expectation>>([]);
   const readProjects = useCallback(() => {
@@ -58,5 +58,5 @@ export function useStart(place: Place, latest: ListedSession["instance"] | undef
     if (latest) choose((current) => current ?? { root: latest.root, name: latest.name, id: latest.id });
   }, [latest]);
 
-  return { projects, readProjects, choice, choose, worktree, setWorktree, kit, setKit, expects, setExpects };
+  return { projects, readProjects, choice, choose, workspace, setWorkspace, kit, setKit, expects, setExpects };
 }

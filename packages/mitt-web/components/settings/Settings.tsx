@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import type { Alerts } from "@/lib/alerts";
-import type { HubStatus } from "@/lib/hub";
+import type { EventHub, HubStatus } from "@/lib/hub";
 import { homePath } from "@/lib/describe";
 import { useDirection } from "@/lib/motion";
 import type { Theme } from "@/lib/preferences";
 import { SECTIONS, type Place, type SettingsPlace } from "@/lib/routes";
 import type { SetupState } from "@/lib/setup";
-import type { ConfigView, DaemonInfo, Project } from "@/lib/types";
+import type { ConfigView, DaemonInfo, ListedSession, Project } from "@/lib/types";
 import { Icon, NameTile, Tile } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
 import { AutoSection } from "./Auto";
@@ -21,6 +21,7 @@ import { ModelSection } from "./Model";
 import { Behind } from "./parts";
 import { PermissionsSection } from "./Permissions";
 import { PluginsSection } from "./Plugins";
+import { SandboxesSection } from "./Sandboxes";
 import { SECTION } from "./sections";
 import { ServersSection } from "./Servers";
 import { SkillsSection } from "./Skills";
@@ -94,10 +95,14 @@ export interface SettingsPageProps {
   readonly alerts: Alerts;
   /** Starts a session that writes a new kit. */
   readonly onMakeKit: () => void;
+  /** The daemon's events, for what changes by itself. */
+  readonly events: EventHub;
+  readonly sessions: ReadonlyArray<ListedSession> | undefined;
+  readonly onOpen: (session: ListedSession) => void;
 }
 
 /** One section of the settings. What it can say about one project, it says about the one chosen at its head. */
-export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, onMakeKit }: SettingsPageProps) {
+export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, onMakeKit, events, sessions, onOpen }: SettingsPageProps) {
   const { section } = place;
   const { label, about, kind, icon, scoped } = SECTION[section];
   const project = useMemo(() => projects.find((item) => item.id === place.projectId), [projects, place.projectId]);
@@ -117,6 +122,8 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
         return config ? <AutoSection config={config} onConfig={onConfig} /> : null;
       case "browser":
         return config ? <BrowserSection config={config} onConfig={onConfig} /> : null;
+      case "sandboxes":
+        return config ? <SandboxesSection config={config} onConfig={onConfig} events={events} sessions={sessions} onOpen={onOpen} /> : null;
       case "look":
         return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} />;
       case "daemon":

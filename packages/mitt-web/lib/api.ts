@@ -4,6 +4,7 @@ import type {
   ConfigView,
   ContentPart,
   DaemonInfo,
+  FileChange,
   FolderListing,
   GitStatus,
   MittEvent,
@@ -20,11 +21,13 @@ import type {
   TrustState,
   TurnRecord,
   UndoResult,
+  Workplace,
 } from "./types";
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
 import type { Expectation, SessionResultsList, Wanted } from "./results";
+import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, WrittenKind } from "./setup";
 
 /** Everything goes through the web front's own server, which adds the daemon's token. */
@@ -71,6 +74,12 @@ export interface WebInfo {
   readonly demo?: string;
   /** What the person calls the other computer this page is about. */
   readonly remote?: string;
+}
+
+/** A unified diff, which is cut short at about 1 MB. */
+export interface DiffText {
+  readonly diff: string;
+  readonly truncated: boolean;
 }
 
 /** A daemon plugin's method, such as `checkpoints.undo`. */
@@ -190,9 +199,9 @@ export const api = {
     call<Session>(`/daemon/instances/${enc(projectId)}/threads/${enc(sessionId)}`, patch({ settings })),
   /** Merges settings into a project's; `null` removes one. */
   configureProject: (projectId: string, settings: Settings) => call<Project>(`/daemon/instances/${enc(projectId)}`, patch({ settings })),
-  /** A worktree session works in a git worktree of its own, so it doesn't disturb the checkout or other sessions. */
-  createSession: (projectId: string, title: string, worktree: boolean) =>
-    call<Session>(`/daemon/instances/${enc(projectId)}/threads`, post({ title, ...(worktree ? { workspace: "worktree" } : {}) })),
+  /** In a worktree or a sandbox of its own it disturbs neither the checkout nor other sessions. */
+  createSession: (projectId: string, title: string, workspace: Workplace) =>
+    call<Session>(`/daemon/instances/${enc(projectId)}/threads`, post({ title, ...(workspace === "project" ? {} : { workspace }) })),
   /** A thread is a Foundry conversation, so Foundry renames it. */
   renameSession: (projectId: string, id: string, title: string) =>
     call<unknown>(`/api/conversations/${enc(id)}`, { method: "PATCH", body: JSON.stringify({ agentId: projectId, title }) }),
@@ -237,9 +246,22 @@ export const api = {
   turns: (session: Session) => plugin<TurnRecord[]>("checkpoints.list", { root: session.workspace.root, threadId: session.id }),
   /** A turn's unified diff, or one file's, which is never cut short where the whole turn's might be. */
   diff: (session: Session, runId: string, path?: string) =>
-    plugin<{ diff: string; truncated: boolean }>("checkpoints.diff", { root: session.workspace.root, runId, ...(path ? { path } : {}) }),
+    plugin<DiffText>("checkpoints.diff", { root: session.workspace.root, runId, ...(path ? { path } : {}) }),
   /** Puts back what a turn changed; refuses if those files changed since, unless `force`. */
   undo: (session: Session, runId: string, force = false) => plugin<UndoResult>("checkpoints.undo", { root: session.workspace.root, runId, force }),
+  // ── Sandboxes (lib/sandbox.ts). Reading about one doesn't wake it. ───────
+  /** Where they can come from, and why one has none to give. */
+  sandboxSources: () => plugin<SandboxSource[]>("machines.sources", {}),
+  /** Every session's, last used first. */
+  sandboxes: () => plugin<Sandbox[]>("machines.list", {}),
+  /** A session's, and what the session has made of the code. */
+  sandbox: (sessionId: string) => plugin<Sandbox & SandboxWork>("machines.state", { threadId: sessionId }),
+  /** All that a session changed since it started, committed or not. */
+  sandboxChanges: (sessionId: string) => plugin<FileChange[]>("machines.changes", { threadId: sessionId }),
+  sandboxDiff: (sessionId: string, path: string) => plugin<DiffText>("machines.diff", { threadId: sessionId, path }),
+  sleepSandbox: (sessionId: string) => plugin<Sandbox>("machines.sleep", { threadId: sessionId }),
+  /** The session stays, and gets another when it needs one. With `force` also when its code can't be brought home first. */
+  removeSandbox: (sessionId: string, force = false) => plugin<Sandbox>("machines.remove", { threadId: sessionId, force }),
 };
 
 /** A session's title from its first message: the first line, cut at a word. */

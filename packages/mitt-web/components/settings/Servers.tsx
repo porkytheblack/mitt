@@ -2,7 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { api } from "@/lib/api";
-import { homePath } from "@/lib/describe";
+import { homePath, plural } from "@/lib/describe";
 import { useKits } from "@/lib/kits";
 import { joinCommand } from "@/lib/servers";
 import type { Decision, ServerView, Setup, SetupState, ToolView } from "@/lib/setup";
@@ -16,7 +16,6 @@ import { useTray } from "../ui/Tray";
 import { DecisionChoice, Group, Line, Nothing, Problem, useSaving } from "./parts";
 import { ServerTray } from "./ServerTray";
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 const targetOf = (server: ServerView) => server.url ?? joinCommand([server.command ?? "", ...(server.args ?? [])].map(homePath));
 
 function StateOf({ server, busy }: { server: ServerView; busy: boolean }) {

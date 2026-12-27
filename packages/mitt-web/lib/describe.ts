@@ -205,6 +205,9 @@ export function allowanceKey(toolName: string, input: Readonly<Record<string, un
   return toolName;
 }
 
+/** "1 file", "3 files". */
+export const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
+
 /** `/Users/me/x` reads as `~/x`. */
 export function homePath(path: string | undefined): string {
   if (!path) return "";

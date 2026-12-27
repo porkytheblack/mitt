@@ -8,7 +8,7 @@ import { Reports } from "./reports";
 import type { Expectation } from "./results";
 import { applyEvents, fromTranscript, waitingLast, withApprovals, type Item, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
 import { begun, cameLate, isOurs, joinedFrom, leftOver, refusedIn, settled, settledBy, withMessageOf, withUnread } from "./waiting";
-import { ACTIVE, MODE_SETTING, TERMINAL_EVENTS, type Approval, type ContentPart, type MittEvent, type ListedSession, type Mode, type Run, type Settings, type Transcript, type Usage } from "./types";
+import { ACTIVE, MODE_SETTING, TERMINAL_EVENTS, type Approval, type ContentPart, type MittEvent, type ListedSession, type Mode, type Run, type Settings, type Transcript, type Usage, type Workplace } from "./types";
 
 /** Events handled the moment they arrive, not at the next frame: an approval the person allowed is answered at once. */
 const NOW_EVENTS = new Set(["agent.foundry.approval.requested"]);
@@ -44,8 +44,8 @@ export interface ConversationState {
 export interface SessionStart {
   /** The project's folder: opened as a project first if the daemon hasn't yet. */
   readonly root: string;
-  /** Work in a git worktree of its own. */
-  readonly worktree: boolean;
+  /** In that folder itself, or in a worktree or sandbox of its own. */
+  readonly workspace: Workplace;
   /** Settings the session starts with: the model and thinking chosen before it existed. */
   readonly settings?: Settings;
   /** What it should hand back. */
@@ -448,7 +448,7 @@ export class ConversationController {
         // Opening it is harmless for a project the daemon has, and makes one of a new folder.
         const project = await api.reopen(start.root);
         this.project = project.id;
-        const session = await api.createSession(project.id, titleFrom(body || attachments[0]!.name), start.worktree);
+        const session = await api.createSession(project.id, titleFrom(body || attachments[0]!.name), start.workspace);
         id = session.id;
         if (start.settings && Object.keys(start.settings).length) await api.configureSession(project.id, id, start.settings);
         if (start.expects?.length) await api.expect(id, start.expects);

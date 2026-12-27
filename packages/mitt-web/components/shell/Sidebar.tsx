@@ -12,7 +12,7 @@ import { useNow } from "@/lib/time";
 import type { DaemonInfo, ListedSession } from "@/lib/types";
 import { MittMark } from "../mitt/Mitt";
 import { Segmented, Unfold } from "../motion";
-import { Icon, NameTile, WorktreeMark } from "../ui/Icon";
+import { Icon, NameTile, WorkspaceMark } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
 import { SessionEnd } from "./SessionEnd";
 
@@ -57,7 +57,7 @@ function SessionRow({
           <span className="session-title">{session.title || "Untitled session"}</span>
           <span className="session-about">
             <span>{session.instance.name}</span>
-            <WorktreeMark workspace={session.workspace} />
+            <WorkspaceMark workspace={session.workspace} />
             {driver ? (
               <span className="session-from" title={`${driver} started it`}>
                 from {driver}

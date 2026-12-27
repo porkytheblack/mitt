@@ -118,6 +118,8 @@ export interface ConfigView {
   readonly auto: AutoView;
   /** Mitt's own browser; absent from an older daemon. */
   readonly browser?: BrowserView;
+  /** The machines that sessions can have of their own; absent from an older daemon. */
+  readonly sandboxes?: SandboxesView;
   readonly web?: WebView;
   /** How this computer runs Mitt's CLI: `mitt`, or, where that isn't on the PATH, the whole of it. */
   readonly command?: ReadonlyArray<string>;
@@ -136,6 +138,23 @@ export interface BrowserView {
   readonly found?: string;
   /** Closed after this long without use. */
   readonly idleMinutes: number;
+}
+
+/** What holds for sandboxes, by where they come from. */
+export interface SandboxesView {
+  readonly docker: {
+    /** How many may be awake. */
+    readonly atOnce: number;
+    /** Without work, one goes to sleep after this long. */
+    readonly idleMinutes: number;
+    /** One that nobody used for this long is removed. */
+    readonly keepDays: number;
+    /** What they are made from, where the person chose it. */
+    readonly image?: string;
+    /** What each may use, where the person set it. */
+    readonly cpus?: number;
+    readonly memoryGb?: number;
+  };
 }
 
 export interface WebView {
@@ -194,6 +213,8 @@ export interface ConfigChange {
     readonly ask?: ReadonlyArray<string> | null;
   };
   readonly browser?: { readonly on?: boolean; readonly headless?: boolean; readonly executable?: string | null; readonly idleMinutes?: number | null };
+  /** `null` puts a setting back to its default. */
+  readonly sandboxes?: { readonly docker?: { readonly [Setting in keyof SandboxesView["docker"]]?: SandboxesView["docker"][Setting] | null } };
   /** `null` takes one off the list; a token left out stays as it is. */
   readonly remotes?: Readonly<Record<string, { readonly url: string; readonly token?: string; readonly approve?: boolean } | null>>;
   readonly web?: { readonly hosts?: ReadonlyArray<string>; readonly search?: { readonly provider: SearchProvider; readonly apiKey?: string | null; readonly url?: string } | null };
@@ -300,14 +321,17 @@ export interface TrustState {
   readonly allowed: boolean;
 }
 
-/** Where a session works: the project itself, or a git worktree of its own. */
+/** Where a session works: in the project's own folder, a git worktree of its own, or a sandbox, which is a machine of its own. */
+export type Workplace = "project" | "worktree" | "sandbox";
+
 export interface Workspace {
-  readonly kind: "project" | "worktree";
+  readonly kind: Workplace;
+  /** Its folder. A sandbox's is in the sandbox: nothing on the daemon's computer is there. */
   readonly root: string;
   /** The plugin that made it; absent for the project's own folder. */
   readonly plugin?: string;
-  /** A worktree's branch, base commit and a note about what it starts from. */
-  readonly detail?: { readonly branch?: string; readonly note?: string; readonly [key: string]: unknown };
+  /** The branch it works on, a note about what it starts from, and where a sandbox comes from. */
+  readonly detail?: { readonly branch?: string; readonly note?: string; readonly where?: string; readonly [key: string]: unknown };
 }
 
 /** A session: one of the daemon's threads, which is a Foundry conversation with the same id. */

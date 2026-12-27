@@ -20,6 +20,7 @@ export const SECTION: Readonly<Record<Section, SectionInfo>> = {
   skills: { label: "Skills and commands", about: "What Mitt knows how to do. Run one by typing its name after a slash.", kind: "read", icon: "book", scoped: true },
   plugins: { label: "Plugins", about: "Skills, commands, hooks and servers that come as one folder.", kind: "search", icon: "puzzle", scoped: true },
   browser: { label: "Browser and web", about: "The browser Mitt drives, and the sites it reads.", kind: "web", icon: "globe" },
+  sandboxes: { label: "Sandboxes", about: "Machines of their own for sessions: how many, and what each may use.", kind: "web", icon: "sandbox" },
   look: { label: "Appearance", about: "How this page looks and when it notifies you, in this browser.", kind: "image", icon: "sun" },
   drivers: { label: "Other agents", about: "Let Claude Code, Codex and others hand Mitt work, here or on another computer.", kind: "agent", icon: "subagent" },
   daemon: { label: "Daemon", about: "The background program that does the work.", kind: "shell", icon: "machine" },
@@ -27,7 +28,7 @@ export const SECTION: Readonly<Record<Section, SectionInfo>> = {
 
 export const SECTION_GROUPS: ReadonlyArray<readonly [name: string, sections: ReadonlyArray<Section>]> = [
   ["How it works", ["model", "auto", "permissions"]],
-  ["What it can use", ["kits", "servers", "skills", "plugins", "browser"]],
+  ["What it can use", ["kits", "servers", "skills", "plugins", "browser", "sandboxes"]],
   ["Here", ["look", "drivers", "daemon"]],
 ];
 

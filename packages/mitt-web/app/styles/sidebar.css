@@ -199,7 +199,7 @@
   color: var(--text-3);
 }
 
-.session-about > span:not(.worktree-mark) {
+.session-about > span:not(.workspace-mark) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -209,11 +209,11 @@
   flex-shrink: 0.2;
 }
 
-.worktree-mark {
+.workspace-mark {
   display: inline-flex;
 }
 
-.worktree-mark .icon {
+.workspace-mark .icon {
   width: 13px;
   height: 13px;
 }

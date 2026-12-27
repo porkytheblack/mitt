@@ -13,6 +13,7 @@ import { Group, Line } from "./parts";
 /** What the daemon's own plugins do, for the ones that come with it. */
 const PLUGIN_ABOUT: Readonly<Record<string, string>> = {
   worktrees: "Gives a session a git worktree of its own",
+  machines: "Gives a session a sandbox: a machine of its own",
   checkpoints: "Keeps what each turn changed, so it can be undone",
   git: "Reads branches and what isn't committed",
   lsp: "Checks edits with language servers",

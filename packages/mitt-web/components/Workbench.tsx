@@ -5,7 +5,7 @@ import { activeTasks } from "@/lib/activity";
 import { useAlerts } from "@/lib/alerts";
 import { api } from "@/lib/api";
 import type { Attachment } from "@/lib/attachments";
-import { useTurnChanges } from "@/lib/changes";
+import { changedBy, useTurnChanges } from "@/lib/changes";
 import { useConversation, useSession } from "@/lib/chat";
 import { useConfig, useKitChoice, useMode, useModelChoice } from "@/lib/choices";
 import { useComputer } from "@/lib/computer";
@@ -25,6 +25,7 @@ import { useProject } from "@/lib/project";
 import { SessionResults, useResults } from "@/lib/results";
 import type { Place, Section, StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
+import { useSandbox } from "@/lib/sandbox";
 import { isArchived } from "@/lib/session-list";
 import { useSessions } from "@/lib/sessions";
 import { useSetup, useSlashCommands } from "@/lib/setup";
@@ -38,6 +39,7 @@ import { Thread, type RunFooters } from "./chat/Thread";
 import { Approvals, type Decide } from "./dock/Approvals";
 import { Composer, type ComposerHandle, type Spot } from "./dock/Composer";
 import { SessionPlace, StartPlace } from "./dock/Place";
+import { SandboxStrip } from "./dock/Sandbox";
 import { StatusStrip } from "./dock/Status";
 import { Travels } from "./dock/Travels";
 import { TrustStrip, TrustTray } from "./dock/Trust";
@@ -55,6 +57,7 @@ import { ExpectTray } from "./trays/ExpectTray";
 import { HelpTray } from "./trays/HelpTray";
 import { KitTray } from "./trays/KitTray";
 import { ModelTray } from "./trays/ModelTray";
+import { PlaceTray } from "./trays/PlaceTray";
 import { ProjectTray } from "./trays/ProjectTray";
 import { Icon } from "./ui/Icon";
 import type { MenuItem } from "./ui/Menu";
@@ -126,6 +129,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const [renameAsked, setRenameAsked] = useState(0);
   const [palette, setPalette] = useState(false);
   const projectTray = useTray("project");
+  const placeTray = useTray("place");
   const kitTray = useTray("kit");
   const modelTray = useTray("model");
   const trustTray = useTray("trust");
@@ -159,13 +163,17 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const at = atHome ? "home" : "session";
   const [mode, setMode] = useMode(stage, session, project, projectId);
   const model = useModelChoice(stage, { session, project, config, running, onChanged: sessions.refresh });
-  const changes = useTurnChanges(session, hub);
-  const git = useGitStatus(session?.workspace.root, hub);
+  // A sandbox is another machine: what happened to the code in there comes from the sandbox's branch, not from a folder here.
+  const inSandbox = session?.workspace.kind === "sandbox";
+  const here = inSandbox ? undefined : session;
+  const sandbox = useSandbox(inSandbox ? session.id : undefined, hub);
+  const changes = useTurnChanges(here, hub);
+  const git = useGitStatus(here?.workspace.root, hub);
   const counts = useRunCounts(sessionId, hub);
   const images = useMemo(() => (sessionId && projectId ? { projectId, sessionId } : null), [sessionId, projectId]);
 
-  const changed = changes.records.some((record) => !record.undoneAt && record.files.length > 0);
-  const { app, show: showApp, toggle: togglePanel } = usePanel(sessionId, changed);
+  const changed = useMemo(() => sandbox?.changed ?? (here ? changedBy(here, changes.records) : []), [sandbox, here, changes.records]);
+  const { app, show: showApp, toggle: togglePanel } = usePanel(sessionId, changed.length > 0);
 
   // ── What it hands back ─────────────────────────────────────────────────
   const results = useResults(sessionId, hub);
@@ -243,11 +251,10 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   }, [navigate, start, closeOnNarrow, focus]);
   const openSettings = useCallback(
     (section: Section, within: string | null = null) => {
-      modelTray.close();
-      kitTray.close();
+      for (const tray of [modelTray, kitTray, placeTray]) tray.close();
       navigate({ kind: "settings", section, projectId: within });
     },
-    [navigate, modelTray, kitTray],
+    [navigate, modelTray, kitTray, placeTray],
   );
   const closeSettings = useCallback(() => navigate(stage), [navigate, stage]);
   /** A session on the coding kit, whose skill writes others: what the new one is for is the person's to say. */
@@ -291,11 +298,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       sentFrom.current = composer.current?.place();
       follow.jump("instant");
       const chosen = { ...model.pending, ...(start.kit ? { [KIT_SETTING]: start.kit } : {}) };
-      const beginning = start.choice && !talking.id ? { start: { root: start.choice.root, worktree: start.worktree, settings: chosen, expects: start.expects } } : {};
+      const beginning = start.choice && !talking.id ? { start: { root: start.choice.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
       void talking.send(text, mode, { after, attachments, ...beginning });
       focus();
     },
-    [controller, session, archived, sessions, start.choice, start.worktree, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
+    [controller, session, archived, sessions, start.choice, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
   );
   const stop = useCallback(() => void controller.current?.stop(), [controller]);
   const decide = useCallback<Decide>(
@@ -345,6 +352,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     newSession,
     chooseModel: useCallback(() => modelTray.show(), [modelTray]),
     chooseKit: useMemo(() => (kit && (sessionId || start.choice) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, kitTray]),
+    choosePlace: useMemo(() => (atHome ? () => placeTray.show() : undefined), [atHome, placeTray]),
     settings: openSettings,
     expect,
     help: useCallback(() => helpTray.show(), [helpTray]),
@@ -477,6 +485,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                   {glove === "on" ? <MittStage ref={mitt} mood={mood} scale={mittScale(atHome ? MITT_ON_HOME : MITT_IN_SESSION)} thread={threadOf(kit)} /> : null}
                   <Approvals asks={asks} onDecide={decide} />
                   <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allowWaiting} onDismiss={dismissTrust} />
+                  <SandboxStrip key={sessionId} known={sandbox} running={running} onChanges={() => showApp("changes")} onSettings={() => openSettings("sandboxes")} />
                   <StatusStrip tasks={tasks} going={going} running={running} />
                   <Composer
                     ref={composer}
@@ -488,7 +497,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                     actions={actions}
                     commands={commands}
                     agents={agents}
-                    root={session?.workspace.root ?? project?.root ?? start.choice?.root}
+                    root={here?.workspace.root ?? project?.root ?? start.choice?.root}
                     anyFile={hasPart(daemon, "uploads")}
                     onSend={send}
                     onStop={stop}
@@ -497,9 +506,19 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                   />
                 </div>
                 {atHome ? (
-                  <StartPlace start={start} projectTray={projectTray} expectTray={expectTray} {...kitChip} {...modelChip} />
+                  <StartPlace start={start} projectTray={projectTray} placeTray={placeTray} expectTray={expectTray} {...kitChip} {...modelChip} />
                 ) : (
-                  <SessionPlace session={session} project={project} status={git} wanted={results.expects} expectTray={expectTray} onProject={() => openSettings("servers", projectId)} {...kitChip} {...modelChip} />
+                  <SessionPlace
+                    session={session}
+                    project={project}
+                    status={git}
+                    wanted={results.expects}
+                    expectTray={expectTray}
+                    onProject={() => openSettings("servers", projectId)}
+                    onWhere={() => showApp("where")}
+                    {...kitChip}
+                    {...modelChip}
+                  />
                 )}
               </Travels>
               {atHome ? (
@@ -531,6 +550,9 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               onGlove={setGlove}
               alerts={alerts}
               onMakeKit={makeKit}
+              events={hub}
+              sessions={sessions.sessions}
+              onOpen={open}
             />
           ) : null}
         </main>
@@ -540,8 +562,9 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             onApp={showApp}
             session={session}
             project={project}
-            records={changes.records}
+            changed={changed}
             status={git}
+            sandbox={sandbox}
             results={results}
             result={whole?.sessionId === sessionId ? whole?.result : undefined}
             onResult={showResult}
@@ -556,6 +579,14 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         ) : null}
         <Palette open={palette} commands={paletteCommands} onClose={() => setPalette(false)} />
         <ProjectTray tray={projectTray} projects={start.projects} chosen={start.choice?.root} onChoose={chooseProject} />
+        <PlaceTray
+          tray={placeTray}
+          root={start.choice?.root}
+          chosen={start.workspace}
+          hasSandboxes={hasPart(daemon, "machines")}
+          onChoose={start.setWorkspace}
+          onSettings={() => openSettings("sandboxes")}
+        />
         <KitTray tray={kitTray} choice={kits} project={start.choice?.name} onManage={() => openSettings("kits", projectId)} />
         <ModelTray tray={modelTray} choice={model} fallback={config?.chosen} own={sessionId !== null} onSettings={() => openSettings("model")} />
         <ExpectTray tray={expectTray} expects={sessionId ? results.expects : start.expects} onExpect={sessionId ? results.expect : start.setExpects} />

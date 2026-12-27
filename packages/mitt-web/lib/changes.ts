@@ -1,7 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api } from "./api";
+import { api, type DiffText } from "./api";
 import type { EventHub } from "./hub";
-import type { Session, TurnRecord } from "./types";
+import type { FileChange, Session, TurnRecord } from "./types";
+
+/** A file that changed, and where to read how. */
+export interface ChangedFile {
+  readonly file: FileChange;
+  /** Names its diff, which is the same one for as long as this is. */
+  readonly key: string;
+  readonly read: () => Promise<DiffText>;
+}
+
+/** The files a turn changed. Asked for one at a time, no file's diff is cut short with the others'. */
+export const changedIn = (session: Session, { runId, files }: TurnRecord): ChangedFile[] =>
+  files.map((file) => ({ file, key: `${session.id}\n${runId}\n${file.path}`, read: () => api.diff(session, runId, file.path) }));
+
+/** Every file the session's turns changed and didn't undo, each once, with the diff of the latest turn that touched it. Records come newest first. */
+export function changedBy(session: Session, records: ReadonlyArray<TurnRecord>): ChangedFile[] {
+  const latest = new Map<string, ChangedFile>();
+  for (const record of records) {
+    if (record.undoneAt) continue;
+    for (const changed of changedIn(session, record)) if (!latest.has(changed.file.path)) latest.set(changed.file.path, changed);
+  }
+  return [...latest.values()].sort((a, b) => a.file.path.localeCompare(b.file.path));
+}
 
 /** The daemon's events that change a session's records: a turn ended, or a client undid one. */
 const CHANGED: ReadonlySet<string> = new Set(["daemon.turn.ended", "checkpoints.undone"]);

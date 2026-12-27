@@ -1,17 +1,20 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { BackgroundTask } from "@/lib/activity";
+import type { ChangedFile } from "@/lib/changes";
 import { useDirection, usePresence } from "@/lib/motion";
 import { PANEL, PANEL_APPS, type PanelApp } from "@/lib/panel";
 import { aboutOf, titleOf, type Results } from "@/lib/results";
 import type { RunCounts } from "@/lib/runs";
+import type { SessionSandbox } from "@/lib/sandbox";
 import type { Task } from "@/lib/timeline";
-import type { GitStatus, Project, Session, TurnRecord } from "@/lib/types";
-import { TurnFileDiff } from "../chat/Changes";
+import type { GitStatus, Project, Session } from "@/lib/types";
+import { FileDiff } from "../chat/Changes";
 import { Smooth } from "../motion";
-import { changedBy, ChangesApp, type ChangedFile } from "../panel/ChangesApp";
+import { ChangedFiles, ChangesApp } from "../panel/ChangesApp";
 import { ResultsApp, ResultWhole } from "../panel/ResultsApp";
+import { SandboxWhere } from "../panel/SandboxApp";
 import { TasksApp } from "../panel/TasksApp";
 import { WhereApp } from "../panel/WhereApp";
 import { Icon, NameTile, Tile } from "../ui/Icon";
@@ -33,8 +36,11 @@ export interface SidePanelProps {
   readonly onApp: (app: PanelApp | undefined) => void;
   readonly session: Session;
   readonly project: Project | undefined;
-  readonly records: ReadonlyArray<TurnRecord>;
+  /** The files it changed. */
+  readonly changed: ReadonlyArray<ChangedFile>;
   readonly status: GitStatus | null | undefined;
+  /** What it works in, once read, when that is a sandbox: git's status here isn't about it then. */
+  readonly sandbox: SessionSandbox | undefined;
   readonly results: Results;
   /** The result shown whole, by id. */
   readonly result: string | undefined;
@@ -53,8 +59,8 @@ export interface SidePanelProps {
 
 /** The session's panel: a rail of apps, always there, and the open one's card beside it. */
 export function SidePanel(props: SidePanelProps) {
-  const { app, onApp, session, project, records, status, results, result, onResult, onExpect, tasks, going, running, waiting, counts, onSettings } = props;
-  const changed = useMemo(() => changedBy(records), [records]);
+  const { app, onApp, session, project, changed, status, sandbox, results, result, onResult, onExpect, tasks, going, running, waiting, counts, onSettings } = props;
+  const inSandbox = session.workspace.kind === "sandbox";
   const [diff, setDiff] = useState<ChangedFile>();
   const { ref, present, state } = usePresence<HTMLDivElement>(app !== undefined);
   // Kept while the card closes.
@@ -73,7 +79,7 @@ export function SidePanel(props: SidePanelProps) {
           key: "changes:one",
           title: diff.file.path.slice(diff.file.path.lastIndexOf("/") + 1),
           about: diff.file.path,
-          body: <TurnFileDiff session={session} runId={diff.runId} path={diff.file.path} />,
+          body: <FileDiff of={diff} />,
           back: { label: "Back to the files", go: () => setDiff(undefined) },
         }
       : shown === "results" && opened
@@ -86,10 +92,11 @@ export function SidePanel(props: SidePanelProps) {
           }
         : undefined;
   const bodies: Readonly<Record<PanelApp, () => ReactNode>> = {
-    changes: () => <ChangesApp changed={changed} status={status} onOpen={setDiff} />,
+    changes: () => (inSandbox ? <ChangedFiles changed={changed} onOpen={setDiff} /> : <ChangesApp changed={changed} status={status} onOpen={setDiff} />),
     results: () => <ResultsApp sessionId={session.id} results={results} onOpen={onResult} onExpect={onExpect} />,
     tasks: () => <TasksApp tasks={tasks} going={going} counts={counts} running={running} waiting={waiting} />,
-    where: () => <WhereApp project={project} session={session} status={status} />,
+    where: () =>
+      inSandbox ? <SandboxWhere project={project} workspace={session.workspace} known={sandbox} running={running} /> : <WhereApp project={project} session={session} status={status} />,
   };
   const page: Page = one ?? { key: shown, title: PANEL[shown].label, about: PANEL[shown].about, body: bodies[shown]() };
   const direction = useDirection(page.key, ORDER);

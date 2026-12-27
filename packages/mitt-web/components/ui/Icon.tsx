@@ -25,6 +25,8 @@ const ICONS = {
   layers: "M10 4l6.5 3.5L10 11 3.5 7.5zM3.5 11L10 14.5 16.5 11",
   shield: "M10 3.5l5.5 2v4.5c0 3.4-2.4 5.7-5.5 6.5-3.1-.8-5.5-3.1-5.5-6.5V5.5z",
   box: "M3.5 6.5L10 3.5l6.5 3v7L10 16.5l-6.5-3zM3.5 6.5L10 9.5l6.5-3M10 9.5v7",
+  /** A container, as they stand on ships. */
+  sandbox: "M3 5.5h14v9H3zM6.5 8v4M10 8v4M13.5 8v4",
   arrowUp: "M10 15.5V5M5.5 9.5L10 5l4.5 4.5",
   arrowDown: "M10 4.5V15M5.5 10.5L10 15l4.5-4.5",
   close: "M5.5 5.5l9 9M14.5 5.5l-9 9",
@@ -106,13 +108,15 @@ export function NameTile({ name, size }: { name: string; size?: TileSize }) {
   );
 }
 
-/** A session that works in a git worktree of its own: its branch and folder, on hover. */
-export function WorktreeMark({ workspace }: { workspace: Workspace | undefined }) {
-  if (workspace?.kind !== "worktree") return null;
-  const branch = workspace.detail?.branch;
+/** A session that works in a worktree or a sandbox of its own: which one, on hover. */
+export function WorkspaceMark({ workspace }: { workspace: Workspace | undefined }) {
+  if (!workspace || workspace.kind === "project") return null;
+  const { kind, root, detail } = workspace;
+  const branch = detail?.branch ? ` on ${detail.branch}` : "";
+  const place = kind === "sandbox" ? `Works in a sandbox${branch}` : `Works in a git worktree${branch}: ${homePath(root)}`;
   return (
-    <span className="worktree-mark" title={`Works in a git worktree${branch ? ` on ${branch}` : ""}: ${homePath(workspace.root)}`} aria-label="In a worktree">
-      <Icon name="branch" />
+    <span className="workspace-mark" title={place} aria-label={`In a ${kind}`}>
+      <Icon name={kind === "sandbox" ? "sandbox" : "branch"} />
     </span>
   );
 }

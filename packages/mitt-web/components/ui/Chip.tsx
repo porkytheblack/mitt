@@ -7,18 +7,19 @@ import { Icon, type IconName } from "./Icon";
 export function Chip({
   icon,
   children,
+  mark,
   title,
   tone,
-  pressed,
   tray,
   onClick,
 }: {
   icon?: IconName;
+  /** Cut short where there isn't room for it. */
   children: ReactNode;
+  /** A word about it, which is always there whole. */
+  mark?: string | undefined;
   title?: string;
   tone?: "sun";
-  /** For one that switches something on and off. */
-  pressed?: boolean;
   /** The tray it opens: that tray grows from it, however it was opened. */
   tray?: string;
   onClick?: (from: HTMLElement) => void;
@@ -27,10 +28,11 @@ export function Chip({
     <>
       {icon ? <Icon name={icon} /> : null}
       <span className="chip-text">{children}</span>
+      {mark ? <span className="chip-mark">{mark}</span> : null}
     </>
   );
   return onClick ? (
-    <button type="button" className="chip" data-tone={tone} data-tray={tray} aria-pressed={pressed} title={title} onClick={(event) => onClick(event.currentTarget)}>
+    <button type="button" className="chip" data-tone={tone} data-tray={tray} title={title} onClick={(event) => onClick(event.currentTarget)}>
       {content}
     </button>
   ) : (

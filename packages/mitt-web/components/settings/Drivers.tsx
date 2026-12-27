@@ -161,7 +161,7 @@ function Computers({ cli, remotes, onConfig }: { cli: ReadonlyArray<string>; rem
   );
   return (
     <>
-      <Group {...(remotes.length ? { title: "Other computers", about: "Mitt working somewhere else, such as a sandbox machine. It goes on while this computer sleeps.", action: button } : {})}>
+      <Group {...(remotes.length ? { title: "Other computers", about: "Mitt working somewhere else, such as a server of yours. It goes on while this computer sleeps.", action: button } : {})}>
         {remotes.length ? (
           <ul>
             {remotes.map((remote) => (
@@ -170,7 +170,7 @@ function Computers({ cli, remotes, onConfig }: { cli: ReadonlyArray<string>; rem
           </ul>
         ) : (
           <Nothing mood="walk" title="Mitt can work somewhere else too" action={button}>
-            On a sandbox machine it can&apos;t touch anything of yours, and it goes on while this computer sleeps.
+            On a server it can&apos;t touch anything of yours, and it goes on while this computer sleeps.
           </Nothing>
         )}
         <button type="button" className="set-more" aria-expanded={explained} onClick={() => setExplained(!explained)}>

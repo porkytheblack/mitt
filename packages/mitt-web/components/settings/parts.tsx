@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { api } from "@/lib/api";
+import { plural } from "@/lib/describe";
 import type { Decision, PluginView } from "@/lib/setup";
+import type { ConfigChange, ConfigView } from "@/lib/types";
 import type { Mood } from "@/lib/mitt/moods";
 import { Mitt } from "../mitt/Mitt";
 import { Segmented, type Segment } from "../motion";
@@ -55,8 +58,6 @@ const LIST = new Intl.ListFormat("en-GB");
 /** "a, b and c". */
 export const listed = (words: ReadonlyArray<string>): string => LIST.format(words);
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
-
 /** "3 skills and 1 hook": what a plugin or a kit brings; empty when it brings nothing. */
 export const brings = ({ skills, commands, agents, hooks, servers }: PluginView["has"]): string =>
   listed(
@@ -95,6 +96,50 @@ export function useSaving() {
     }
   }, []);
   return { busy, problem, setProblem, run };
+}
+
+/** Saves a change of the config, and keeps what went wrong for the group it was made in. */
+export function useConfigChange(onConfig: (config: ConfigView) => void) {
+  const { run, ...saving } = useSaving();
+  return { ...saving, save: (change: ConfigChange) => run(async () => onConfig(await api.setConfig(change))) };
+}
+
+/** "5 minutes", "1 hour". */
+export const minutes = (count: number): string => (count < 60 ? plural(count, "minute") : plural(count / 60, "hour"));
+
+/** One of a few numbers. Another that was written into the config file by hand is among them. */
+export function Pick({
+  label,
+  about,
+  value,
+  choices,
+  say = String,
+  usual,
+  onPick,
+}: {
+  label: string;
+  about?: ReactNode;
+  value: number | undefined;
+  choices: ReadonlyArray<number>;
+  say?: (count: number) => string;
+  /** What holds while nothing is chosen, for a setting that can be left open. */
+  usual?: string;
+  /** `null`: left open. */
+  onPick: (value: number | null) => void;
+}) {
+  const all = [...new Set([...choices, ...(value === undefined ? [] : [value])])].sort((a, b) => a - b);
+  return (
+    <Line label={label} about={about}>
+      <select value={value ?? ""} onChange={(event) => onPick(event.target.value ? Number(event.target.value) : null)} aria-label={label}>
+        {usual ? <option value="">{usual}</option> : null}
+        {all.map((count) => (
+          <option key={count} value={count}>
+            {say(count)}
+          </option>
+        ))}
+      </select>
+    </Line>
+  );
 }
 
 export function Problem({ children }: { children: ReactNode }) {

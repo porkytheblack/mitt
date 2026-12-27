@@ -1,13 +1,12 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { api } from "@/lib/api";
-import type { ConfigChange, ConfigView, SearchProvider } from "@/lib/types";
+import type { ConfigView, SearchProvider } from "@/lib/types";
 import { Unfold } from "../motion";
 import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { Tray, useTray } from "../ui/Tray";
-import { Group, KeyNote, Line, Problem, useSaving } from "./parts";
+import { Group, KeyNote, Line, minutes, Pick, Problem, useConfigChange } from "./parts";
 
 const SEARCH: Readonly<Record<SearchProvider, { readonly name: string; readonly about: string }>> = {
   brave: { name: "Brave Search", about: "With an API key" },
@@ -16,7 +15,6 @@ const SEARCH: Readonly<Record<SearchProvider, { readonly name: string; readonly 
 };
 
 const IDLE = [5, 15, 30, 60, 120];
-const minutes = (count: number) => (count < 60 ? `${count} minutes` : count === 60 ? "1 hour" : `${count / 60} hours`);
 
 function SearchForm({ provider, busy, problem, onSave }: { provider: SearchProvider; busy: boolean; problem: string | undefined; onSave: (value: string) => void }) {
   const own = provider === "searxng";
@@ -45,12 +43,6 @@ function SearchForm({ provider, busy, problem, onSave }: { provider: SearchProvi
   );
 }
 
-/** Saves a change of the config, and keeps what went wrong for the group it was made in. */
-function useConfigChange(onConfig: (config: ConfigView) => void) {
-  const { run, ...saving } = useSaving();
-  return { ...saving, save: (change: ConfigChange) => run(async () => onConfig(await api.setConfig(change))) };
-}
-
 interface GroupProps<Part> {
   readonly value: Part;
   readonly onConfig: (config: ConfigView) => void;
@@ -67,15 +59,7 @@ function BrowserGroup({ value: browser, onConfig }: GroupProps<NonNullable<Confi
         <Line label="Show its window" about="Otherwise it works out of sight, and you see it in the pictures it takes.">
           <Switch on={!browser.headless} label="Show its window" onChange={(shown) => void save({ browser: { headless: !shown } })} />
         </Line>
-        <Line label="Close it after" about="Without a turn in its session.">
-          <select value={browser.idleMinutes} onChange={(event) => void save({ browser: { idleMinutes: Number(event.target.value) } })} aria-label="Close the browser after">
-            {[...new Set([...IDLE, browser.idleMinutes])].sort((a, b) => a - b).map((count) => (
-              <option key={count} value={count}>
-                {minutes(count)}
-              </option>
-            ))}
-          </select>
-        </Line>
+        <Pick label="Close it after" about="Without a turn in its session." value={browser.idleMinutes} choices={IDLE} say={minutes} onPick={(idleMinutes) => void save({ browser: { idleMinutes } })} />
         <Line label="Which browser" about={browser.executable ? "The one you chose." : browser.found ? "The first one found on this computer." : "None was found on this computer."} stacked>
           <form
             className="add-line"

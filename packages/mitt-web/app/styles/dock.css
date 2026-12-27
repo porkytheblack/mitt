@@ -419,9 +419,6 @@
 }
 
 .chip-text {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 7px;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -429,6 +426,7 @@
 }
 
 .chip-mark {
+  flex-shrink: 0;
   font-size: 12px;
   color: var(--text-3);
 }

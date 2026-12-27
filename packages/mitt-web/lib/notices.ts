@@ -1,3 +1,4 @@
+import { plural } from "./describe";
 import type { MittNote } from "./notes";
 
 // What Mitt reports during a turn that is neither the agent's reply nor a
@@ -196,6 +197,11 @@ export function noteLine(note: MittNote): NoticeLine {
     }
     case "results":
       return { verb: "Not handed over yet", target: first, word: "sent back for what is missing", status: "error", body: note.text };
+    case "commits": {
+      // What git says of each file, between why Mitt was sent back and what to do about it.
+      const files = lines.length - 2;
+      return { verb: "Not committed yet", target: files > 0 ? plural(files, "file") : first, word: "sent back to commit it", status: "stopped", body: note.text };
+    }
     case "hook":
       return { verb: "Hook said", target: first, status: "done", body: note.text };
     case "session-start":

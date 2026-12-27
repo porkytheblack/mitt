@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { changedIn, type ChangedFile } from "@/lib/changes";
+import { plural } from "@/lib/describe";
 import { unifiedLines, type DiffLine } from "@/lib/diff";
 import type { FileChange, Session, TurnRecord } from "@/lib/types";
 import { Ticker, Unfold } from "../motion";
@@ -24,7 +26,6 @@ const OPEN_AT_ONCE = 3;
 /** Blocks in a change bar. */
 const BLOCKS = 5;
 
-export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function ChangeBadge({ change }: { change: Change }) {
@@ -61,29 +62,29 @@ export function ChangeCount({ added, removed }: { added: number; removed: number
 
 type Diff = { readonly lines: ReadonlyArray<DiffLine>; readonly truncated: boolean } | { readonly error: string };
 
-/** One file's diff in one turn: asked for by path, it is never cut short with other files'. */
-function useFileDiff(session: Session, runId: string, path: string): Diff | undefined {
+function useDiff({ key, read }: ChangedFile): Diff | undefined {
   // Kept with what it is the diff of, so another file's never shows while this one's is read.
-  const key = `${session.id}\n${runId}\n${path}`;
-  const [read, setRead] = useState<{ readonly key: string; readonly diff: Diff }>();
-  const diff = read?.key === key ? read.diff : undefined;
+  const [found, setFound] = useState<{ readonly key: string; readonly diff: Diff }>();
+  const diff = found?.key === key ? found.diff : undefined;
+  const latest = useRef(read);
+  latest.current = read;
   useEffect(() => {
     if (diff) return;
     let live = true;
-    api.diff(session, runId, path).then(
-      (answer) => live && setRead({ key, diff: { lines: unifiedLines(answer.diff), truncated: answer.truncated } }),
-      (error: unknown) => live && setRead({ key, diff: { error: message(error) } }),
+    latest.current().then(
+      (answer) => live && setFound({ key, diff: { lines: unifiedLines(answer.diff), truncated: answer.truncated } }),
+      (error: unknown) => live && setFound({ key, diff: { error: message(error) } }),
     );
     return () => {
       live = false;
     };
-  }, [diff, key, session, runId, path]);
+  }, [diff, key]);
   return diff;
 }
 
-/** A file's diff in a turn: the lines, or why there are none. */
-export function TurnFileDiff({ session, runId, path }: { session: Session; runId: string; path: string }) {
-  const diff = useFileDiff(session, runId, path);
+/** How a file changed: the lines, or why there are none. */
+export function FileDiff({ of }: { of: ChangedFile }) {
+  const diff = useDiff(of);
   return !diff ? (
     <p className="quiet">Reading the diff…</p>
   ) : "error" in diff ? (
@@ -99,7 +100,8 @@ export function TurnFileDiff({ session, runId, path }: { session: Session; runId
 }
 
 /** A file in the card: its change, and its diff when opened. */
-function FileRow({ session, runId, file, open, onToggle }: { session: Session; runId: string; file: FileChange; open: boolean; onToggle: () => void }) {
+function FileRow({ changed, open, onToggle }: { changed: ChangedFile; open: boolean; onToggle: () => void }) {
+  const { file } = changed;
   return (
     <li>
       <button type="button" className="file-line" aria-expanded={open} onClick={onToggle}>
@@ -110,7 +112,7 @@ function FileRow({ session, runId, file, open, onToggle }: { session: Session; r
       </button>
       <Unfold open={open}>
         <div className="file-diff">
-          <TurnFileDiff session={session} runId={runId} path={file.path} />
+          <FileDiff of={changed} />
         </div>
       </Unfold>
     </li>
@@ -196,11 +198,12 @@ export function TurnChanges({ session, record, onChanged }: { session: Session; 
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [all, setAll] = useState(false);
   const undo = useTray("undo-turn");
+  const files = useMemo(() => changedIn(session, record), [session, record]);
   const added = record.files.reduce((sum, file) => sum + file.added, 0);
   const removed = record.files.reduce((sum, file) => sum + file.removed, 0);
   const undone = Boolean(record.undoneAt);
   const viewing = opened.size > 0;
-  const shown = all ? record.files : record.files.slice(0, LISTED);
+  const shown = all ? files : files.slice(0, LISTED);
   const toggle = (path: string) =>
     setOpened((current) => {
       const next = new Set(current);
@@ -240,13 +243,13 @@ export function TurnChanges({ session, record, onChanged }: { session: Session; 
         )}
       </div>
       <ul className="changes-files">
-        {shown.map((file) => (
-          <FileRow key={file.path} session={session} runId={record.runId} file={file} open={opened.has(file.path)} onToggle={() => toggle(file.path)} />
+        {shown.map((changed) => (
+          <FileRow key={changed.file.path} changed={changed} open={opened.has(changed.file.path)} onToggle={() => toggle(changed.file.path)} />
         ))}
       </ul>
-      {record.files.length > shown.length ? (
+      {files.length > shown.length ? (
         <button type="button" className="changes-more" onClick={() => setAll(true)}>
-          Show {record.files.length - shown.length} more
+          Show {files.length - shown.length} more
         </button>
       ) : null}
       <UndoTray tray={undo} session={session} record={record} onChanged={onChanged} />

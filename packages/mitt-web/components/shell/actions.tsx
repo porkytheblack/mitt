@@ -23,6 +23,8 @@ export interface Does {
   readonly chooseModel: () => void;
   /** Where the daemon has kits. */
   readonly chooseKit: (() => void) | undefined;
+  /** Before a session begins: it stays where it began. */
+  readonly choosePlace: (() => void) | undefined;
   readonly settings: (section: Section) => void;
   /** Where the daemon keeps what is handed back. */
   readonly expect: (() => void) | undefined;
@@ -43,7 +45,7 @@ export interface Does {
 }
 
 export function usePageActions(does: Does): ReadonlyArray<PageAction> {
-  const { mode, setMode, newSession, chooseModel, chooseKit, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
+  const { mode, setMode, newSession, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
   return useMemo(() => {
     const only = (run: (() => void) | undefined, action: Omit<PageAction, "run">): PageAction[] => (run ? [{ ...action, run }] : []);
     const modes = (["plan", "build", "auto"] as const)
@@ -55,6 +57,7 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
       ...modes,
       { name: "model", about: "Change the model, or how hard it thinks", icon: "spark", run: chooseModel },
       ...only(chooseKit, { name: "kit", about: "Set Mitt up for another kind of work", icon: "box" }),
+      ...only(choosePlace, { name: "where", about: "Choose where Mitt works: here, a worktree, a sandbox", icon: "sandbox" }),
       ...only(expect, { name: "expect", about: "Say what to hand back", icon: "inbox" }),
       ...only(undo, { name: "undo", about: "Put back what the last turn changed", icon: "undo" }),
       ...only(cost, { name: "cost", about: "See what this session used", icon: "layers" }),
@@ -71,7 +74,7 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
       { name: "sidebar", about: "Show or hide sessions", icon: "sidebar", keys: "⌘B", quiet: true, run: toggleSidebar },
       ...only(togglePanel, { name: "details", about: "Show or hide session details", icon: "panel", keys: "⌘.", quiet: true }),
     ];
-  }, [mode, setMode, newSession, chooseModel, chooseKit, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
+  }, [mode, setMode, newSession, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
 }
 
 const OF_SETTINGS: ReadonlySet<string> = new Set(["mcp", "skills", "plugins", "permissions", "settings"]);

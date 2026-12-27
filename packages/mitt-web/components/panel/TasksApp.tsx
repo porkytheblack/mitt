@@ -1,8 +1,8 @@
 import { elapsed, type BackgroundTask } from "@/lib/activity";
+import { plural } from "@/lib/describe";
 import type { RunCounts } from "@/lib/runs";
 import { useNow } from "@/lib/time";
 import type { Task } from "@/lib/timeline";
-import { plural } from "../chat/Changes";
 import { PanelEmpty, PanelRow } from "./parts";
 
 export interface TasksAppProps {

@@ -9,7 +9,7 @@ import { Icon } from "../ui/Icon";
 
 const labelOf = (task: Task) => (task.status === "in_progress" ? task.activeForm ?? task.content : task.content);
 
-function Elapsed({ since }: { since: string }) {
+export function Elapsed({ since }: { since: string }) {
   const now = useNow(1000);
   return <span className="strip-count">{elapsed(since, now)}</span>;
 }
