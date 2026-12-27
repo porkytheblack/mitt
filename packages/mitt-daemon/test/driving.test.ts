@@ -244,10 +244,18 @@ describe("a turn under way", () => {
     assert.equal((await settled(thread.id)).reply, "go on");
   });
 
-  test("a message sent since it was stopped starts a turn as ever, whoever takes it", async () => {
+  test("a message sent since it was stopped starts a turn as ever, whoever takes it", async (t) => {
     const { instance, thread } = await client.start({ root: project, message: `hold ${join(base, "never")}` });
     await doing(thread.id);
-    const behind = new Promise((resolve) => setTimeout(resolve, 1)).then(() => client.say(thread.id, { message: "say go on" }));
+    const { runtime } = daemon;
+    const cancel = runtime.cancel.bind(runtime);
+    const stopping = new Promise<void>((resolve) => {
+      t.mock.method(runtime, "cancel", (...asked: Parameters<typeof cancel>) => {
+        resolve();
+        return cancel(...asked);
+      });
+    });
+    const behind = stopping.then(() => client.say(thread.id, { message: "say go on" }));
     assert.deepEqual(await client.stopThread(thread.id), { stopped: true });
     assert.ok((await behind).run, "sent as the stop was at work");
     assert.equal((await settled(thread.id)).reply, "go on");
@@ -256,7 +264,7 @@ describe("a turn under way", () => {
     await doing(thread.id);
     await client.stopThread(thread.id);
     // The stopped turn's process may not have let go yet: Foundry holds this for the next one.
-    await daemon.runtime.emitEvent({ agentId: instance.id, conversationId: thread.id }, { id: "since", source: "test", content: "say and on" }, { whenIdle: "wake" });
+    await runtime.emitEvent({ agentId: instance.id, conversationId: thread.id }, { id: "since", source: "test", content: "say and on" }, { whenIdle: "wake" });
     assert.equal(await until("it to be read", async () => (await client.state(thread.id)).reply?.includes("and on")), true);
   });
 

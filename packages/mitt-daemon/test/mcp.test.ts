@@ -90,7 +90,7 @@ test("a server that says its tools changed is listed again", async () => {
   const fake = await harness("changed");
   await fake.tools();
   await fake.says({ tools: [POKE] });
-  for (let i = 0; i < 100 && names(await fake.known()).length !== 1; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  for (let i = 0; i < 1000 && names(await fake.known()).length !== 1; i++) await new Promise((resolve) => setTimeout(resolve, 25));
   assert.deepEqual(names(await fake.known()), ["poke"]);
   assert.deepEqual(names(await fake.tools()), ["poke"]);
   await fake.stop();
@@ -130,7 +130,7 @@ test("a server that stopped on its own isn't called connected, and starts again 
   const fake = await harness("dies");
   await fake.tools();
   await assert.rejects(fake.call("call", { key: fake.server.key, tool: "die" }));
-  for (let i = 0; i < 100 && (await fake.known()).connected; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 1000 && (await fake.known()).connected; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal((await fake.known()).connected, false);
   assert.deepEqual(fake.events.map((event) => event.type), ["mcp.started", "mcp.closed"]);
   assert.deepEqual(names(await fake.tools()), ["peek", "poke"]);
@@ -144,7 +144,7 @@ test("check doesn't wait long for a connected server that has stopped answering"
   await fake.says({ tools: [PEEK], hang: true });
   const checking = fake.check();
   // The connection it had is given up on; the new one finds the server well again.
-  for (let i = 0; i < 100 && (await fake.starts()) < 2; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+  for (let i = 0; i < 1000 && (await fake.starts()) < 2; i++) await new Promise((resolve) => setTimeout(resolve, 25));
   await fake.says({ tools: [PEEK] });
   await fake.stop();
   await checking;

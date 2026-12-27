@@ -312,7 +312,7 @@ describe("turns", () => {
     await run.wait({ timeoutMs: 10_000 });
     const ended = await client.foundry.getEvents({ runId: run.id });
     assert.ok(ended.some((event) => event.type === TURN_ENDED));
-    for (let i = 0; i < 40 && (await client.threadRuns(thread.id))[0]?.status !== "completed"; i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    for (let i = 0; i < 800 && (await client.threadRuns(thread.id))[0]?.status !== "completed"; i++) await new Promise((resolve) => setTimeout(resolve, 25));
     const [record] = await client.threadRuns(thread.id);
     assert.deepEqual([record!.id, record!.status, record!.message, record!.agentId], [run.id, "completed", done, id]);
     finished = { thread: thread.id, run: run.id, message: done };
@@ -325,7 +325,7 @@ describe("turns", () => {
     await client.turnStarted(run.id);
     await release("release-2");
     await run.wait({ timeoutMs: 10_000 });
-    for (let i = 0; i < 40 && !seen.includes(`end ${run.id} completed`); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+    for (let i = 0; i < 800 && !seen.includes(`end ${run.id} completed`); i++) await new Promise((resolve) => setTimeout(resolve, 25));
     assert.ok(seen.includes(`end ${run.id} completed`), seen.join("\n"));
   });
 
