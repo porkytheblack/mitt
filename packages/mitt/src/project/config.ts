@@ -241,7 +241,7 @@ export const MittConfig = z.object({
   }).strict().optional(),
   /**
    * Mitt on other computers, by the name you give each:
-   * `{ "sandbox": { "url": "https://…", "token": "…" } }`, for `--remote sandbox`.
+   * `{ "farm": { "url": "https://…", "token": "…" } }`, for `--remote farm`.
    * Only in `~/.config/mitt/config.json`.
    */
   remotes: Remotes.optional(),

@@ -174,7 +174,7 @@ export function printProgress({ branch, revision, commits, files, added, removed
     print(`\n${green("⎇")} ${bold(branch)} ${dim(`${counted(commits, "commit")}, ${counted(files, "file")}, +${added} -${removed}`)}\n`);
     if (behind) print(`  ${yellow("the branch isn't up to date here:")} ${behind}\n`);
     if (commits > 0) print(dim(`  git merge ${revision} takes them into the branch you are on\n`));
-    if (uncommitted) print(`  ${yellow("not all of it is committed, and what isn't is only in the sandbox")}\n`);
+    if (uncommitted) print(`  ${yellow("not all of it is committed, and what isn't is not on the branch")}\n`);
   }
   if (unsaved) print(`\n${red("✗")} not everything came out of the sandbox, which keeps it: ${unsaved}\n`);
 }

@@ -16,7 +16,7 @@ import type { KitList } from "../setup/types.js";
 export interface Listener {
   /** Whether it may answer for the person. */
   readonly approve: boolean;
-  /** What the person runs to open Mitt's page, where they can answer: `mitt web --remote sandbox`. */
+  /** What the person runs to open Mitt's page, where they can answer: `mitt web --remote farm`. */
   readonly page: string;
 }
 
@@ -82,7 +82,7 @@ function workOf({ branch, revision, commits, files, added, removed, uncommitted,
   return [
     `What it changed so far: ${counted(commits, "commit")}, ${counted(files, "file")}, ${counted(added, "line")} added and ${removed} removed.`,
     ...(commits > 0 ? [where] : []),
-    ...(uncommitted ? ["Not all of it is committed, and what isn't is only in the sandbox. mitt_send can have it committed."] : []),
+    ...(uncommitted ? ["Not all of it is committed, and what isn't is not on the branch. mitt_send can have it committed."] : []),
     ...(unsaved ? [`Not everything came out of the sandbox, which keeps it: ${quoted(unsaved, 1_000)}`] : []),
   ];
 }

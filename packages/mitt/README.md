@@ -2,7 +2,7 @@
 
 An agent that works in your project, built on [Glove Foundry](https://glove.dterminal.net/foundry/docs). Run `mitt` in a folder and it reads, edits and runs commands in your working tree, asking before anything you haven't allowed. Out of the box it is a coding agent. A [kit](#kits) sets it up for other work, such as 3D modelling.
 
-Mitt is early. It runs on Linux and macOS, works in place on your files (or in a git worktree per session, if you ask), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
+Mitt is early. It runs on Linux and macOS, works in place on your files (or, if you ask, in a git worktree or [a sandbox](#a-sandbox) of the session's own), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
 
 ## Use it
 
@@ -10,6 +10,7 @@ Mitt is early. It runs on Linux and macOS, works in place on your files (or in a
 mitt                      # a session in the project you are in
 mitt -c                   # continue the latest session
 mitt -w                   # a session in a git worktree of its own
+mitt -x                   # a session in a sandbox of its own: a container, by Docker
 mitt run "fix the failing test"            # one message, then exit
 mitt run --plan "how would you add retries to the client?"
 mitt --auto               # a session in auto mode: a reviewer answers approvals
@@ -19,7 +20,7 @@ mitt sessions             # this project's sessions
 mitt ps                   # sessions at work in every project (-a: recent ones too)
 mitt web                  # every project and session in the browser
 mitt mcp                  # an MCP server, for another agent to give Mitt work
-mitt run --remote sandbox --project ~/work/lamp "…"   # on another computer; also sessions, ps, web and mcp
+mitt run --remote farm --project ~/work/lamp "…"   # on another computer; also sessions, ps, web and mcp
 mitt daemon status        # the daemon: running, where, with which plugins
 mitt daemon stop          # with turns at work it lists them and asks first; --force doesn't
 mitt models               # every model your providers list, with window, price and thinking
@@ -32,10 +33,10 @@ In a session:
 | | |
 | --- | --- |
 | `/plan`, `/build`, `/auto` | switch mode |
-| `/new [worktree]` | a fresh session, in a worktree of its own if you ask |
+| `/new [worktree \| sandbox]` | a fresh session, in a worktree or a sandbox of its own if you ask |
 | `/sessions`, `/resume <id>` | move between sessions |
 | `/archive` | put the session away: it keeps everything, and is out of the lists until a message goes into it (`mitt sessions -a` lists it) |
-| `/diff [n]` | what the last turn (or the nth last) changed |
+| `/diff [n]` | what the last turn (or the nth last) changed; in a sandbox, all that the session changed |
 | `/undo [n]` | put those files back; asks first, and again if they changed since |
 | `/trust`, `/trust allow` | what the project runs or allows, and allowing it |
 | `/mcp` | MCP servers: whether each runs, how many tools it has, and what is wrong if it failed |
@@ -158,7 +159,7 @@ After each turn the terminal prints the session's tokens and what they cost at l
 
   Mitt also knows how the checks stood before the turn. It remembers their results by the state of the working tree (HEAD, and the content of every changed or untracked file), so a turn that starts where the last one ended needs no extra run. Otherwise it runs them as the turn starts, while the agent reads; the first call that could change files waits for them. After the turn, a failure that failed the same way before isn't the agent's: Mitt doesn't send it back, and shows the failure as there before the turn. A check that passed before, or now names failures it didn't, sends the agent back, told which. Failures are compared by the lines that name them (`not ok …`, `FAIL …`, `✗ …`, `file(1,2): error …`), without timings or colours. Outside git there is no fingerprint, so every failure counts as the turn's. `"verify": { "baseline": false }` skips the run before the turn.
 - **`instructions`**: extra files read with `AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md`, which Mitt always reads.
-- **`permission.edit`**: `allow` (default), `ask` or `deny` for `write_file` and `edit_file`. Every turn that changes files is kept as a checkpoint, so `/undo` puts them back (see [Undo and worktrees](#undo-and-worktrees)).
+- **`permission.edit`**: `allow` (default), `ask` or `deny` for `write_file` and `edit_file`. Every turn that changes files is kept as a checkpoint, so `/undo` puts them back (see [Undo](#undo)).
 - **`permission.bash`**: one decision, or glob patterns to decisions, where the most specific match wins. A pattern ending in ` *` also matches the command alone: `git push *` covers `git push`. By default, commands that only read inside the project (`ls`, `cat`, `rg`, `git status`/`diff`/`log`, …) run and everything else asks. `deny` refuses without running and tells the model not to route around it.
 - **`permission.mcp`**: what the tools of MCP servers may do, by server: one decision for all of them, or patterns of the server's own tool names to decisions, as in `{ "linear": { "create_*": "ask", "delete_issue": "deny" }, "docs": "allow" }`. Without a rule, a tool the server marks read-only runs and any other asks. A denied tool isn't offered to the agent at all. What you chose for the project comes first, then the project's `mitt.json`, then your config. Within one of them a tool's own name beats a pattern, and a pattern beats the whole server. A `deny` holds wherever it is written, unless what decides names the tool more exactly.
 - **`kit`**: what new sessions are set up for, by the [kit](#kits)'s name.
@@ -252,13 +253,54 @@ A project can name things to run on your computer, and a cloned one names whatev
 | settings | what `mitt.json` allows without asking | commands and MCP tools it would run unasked |
 | language servers | servers Mitt would start in the project | they load the project's own code (tsserver plugins, build scripts) |
 
-The terminal offers them when a session starts and lists them under `/trust`; the web page shows a notice. Allowing records each item's definition, so a change (after a pull, say) waits for you again. What you allowed is kept per project, not per path, so a session in a worktree of the project needs nothing new. Your own servers, hooks and plugins run without asking, unless you switched them off. What is switched off isn't asked about either.
+The terminal offers them when a session starts and lists them under `/trust`; the web page shows a notice. Allowing records each item's definition, so a change (after a pull, say) waits for you again. What you allowed is kept per project, not per path, so a session in a worktree or a sandbox of the project needs nothing new. Your own servers, hooks and plugins run without asking, unless you switched them off. What is switched off isn't asked about either.
 
-## Undo and worktrees
+## Undo
 
-**Undo.** Before each turn the daemon takes a snapshot of the working tree into a shadow git repository of its own (in its home, never your `.git`), and another after it. `/diff` shows what a turn changed and `/undo` puts those files back: the ones it added are removed, the ones it changed or deleted are restored. If you changed one of them since, `/undo` says which and asks before overwriting. It undoes files only, not what a command did elsewhere (a push, a database). Ignored files, `node_modules/`, build output and files over 5 MB that weren't there before stay out of snapshots. Each project keeps its newest 100 such turns from the last 30 days.
+Before each turn the daemon takes a snapshot of the working tree into a shadow git repository of its own (in its home, never your `.git`), and another after it. `/diff` shows what a turn changed and `/undo` puts those files back: the ones it added are removed, the ones it changed or deleted are restored. If you changed one of them since, `/undo` says which and asks before overwriting. It undoes files only, not what a command did elsewhere (a push, a database). Ignored files, `node_modules/`, build output and files over 5 MB that weren't there before stay out of snapshots. Each project keeps its newest 100 such turns from the last 30 days. A session in a sandbox has no `/undo`: its work is on a branch of its own, for you to take or leave.
 
-**Worktrees.** `mitt -w` or `/new worktree` starts a session in a git worktree of its own, on a new branch `mitt/<name>`, so its changes stay apart from your checkout and from other sessions. Several can work at once. The worktree lives in the daemon's home (`daemon/plugins/worktrees/`), so your project folder stays clean; merge its branch when you want the work. Worktrees and branches stay until you remove them.
+## Where a session works
+
+In the project's own folder, unless you give the session a place of its own. Then it works on a branch, apart from your checkout and from other sessions, and several can work at once. On the web page you choose this under the message box.
+
+| | The project's folder | A worktree | A sandbox |
+| --- | --- | --- | --- |
+| start it with | `mitt`, `/new` | `mitt -w`, `/new worktree` | `mitt -x`, `/new sandbox` |
+| what it is | your checkout | a second checkout on this computer | a container with a copy of the project |
+| it begins with | your files as they are | the last commit | the last commit |
+| commands you haven't allowed | ask | ask | run |
+| you get | changed files | a branch, `mitt/<name>` | a branch, `mitt/<name>` |
+
+A worktree or a sandbox needs the project to be a git repository with a commit in it. What you haven't committed isn't in either.
+
+### A worktree
+
+It lives in the daemon's home (`daemon/plugins/worktrees/`), so your project folder stays clean. Merge its branch when you want the work. Worktrees and their branches stay until you remove them.
+
+### A sandbox
+
+A sandbox is a container for one session, made by the Docker on this computer, which has to be running.
+
+- **Only Mitt's hands are in it.** Mitt itself stays outside, with its model, its keys and the session. The files it reads and changes and the commands it runs are in the container. None of your folders are mounted there and no key or sign-in goes in. Neither does a file that git ignores, such as `.env`.
+- **It doesn't ask.** Nothing in there is yours, so Mitt installs, writes and runs what the work needs, the project's dependencies first of all. What you wrote a rule for still holds: `"deny"` refuses, and `"git push*": "ask"` asks. A rule for everything (`"*": "ask"`) is about your own computer and doesn't count here. Tools that work from your computer, those of MCP servers and `web_fetch`, ask as ever.
+- **You get a branch.** Mitt commits its work, and is sent back once when it leaves something uncommitted. After every turn the commits are on a branch of your project, and the terminal and the page show the `git merge` that takes them into yours. When you have that branch checked out, or commits of your own on it, Mitt leaves it alone and the command names the newest commit instead. What git ignores and uncommitted new files over 5 MB stay in the container. [Results](#results) reach you as always.
+- **Containers come and go, the work stays.** One goes to sleep after 10 minutes without work, and your next message wakes it with everything that was installed. After 7 days without use it is removed. What the session did to the code is kept in your project's repository, under `refs/mitt/`, so it goes on in a new container from where it was.
+- **Two work at once.** A third session waits for its turn, and the page and the terminal say so.
+
+The first sandbox takes a few minutes, because Mitt builds the image they are made from: Debian with Node, git, ripgrep, Python and curl. How many there may be and what each may use of your computer is under Sandboxes in the page's Settings, or in `~/.config/mitt/config.json`:
+
+```json
+{ "sandboxes": { "docker": { "atOnce": 2, "idleMinutes": 10, "keepDays": 7, "memoryGb": 4, "cpus": 4 } } }
+```
+
+All of it is optional. Without them, `memoryGb` is 4, or half of Docker's when that is less, and `cpus` is half of Docker's. `"image"` names an image to use in place of Mitt's, which needs Node 22, git and a shell in it.
+
+What a sandbox can't do yet:
+
+- Run your hooks, language servers, Mitt's browser, or an MCP server that the project starts itself. MCP servers of your own and those with an address work.
+- Show you a server that runs in it. Mitt can check it from inside and tells you how to run it yourself.
+- Push. Merge the branch, and push it as yourself.
+- Keep to a part of the network. It reaches the internet, and for now also programs that listen on this computer. It keeps Mitt's work apart from your files, and isn't meant to hold code that you believe means harm.
 
 ## Results
 
@@ -421,7 +463,7 @@ Settings on the web page, under Other agents, has the line for these and for oth
 | Tool | |
 | --- | --- |
 | `mitt_projects` | the projects, kits and latest sessions, and which folders it may start in |
-| `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, a kit, plan mode, a worktree of its own |
+| `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, a kit, plan mode, a worktree or a sandbox of its own |
 | `mitt_send` | more to do, or an answer. While the session works, its agent reads it at its next step |
 | `mitt_wait` | waits until the session is done or needs something, 45 seconds unless told otherwise, and says how it stands and what to do next |
 | `mitt_read` | what was said and done, page by page from the end |
@@ -436,7 +478,7 @@ Settings on the web page, under Other agents, has the line for these and for oth
 ```ts
 import { connect } from "mitt-agent/client";
 
-const mitt = await connect({ name: "lamp maker" });   // or { remote: "sandbox", name: … }
+const mitt = await connect({ name: "lamp maker" });   // or { remote: "farm", name: … }
 const session = await mitt.start({
   project: "~/work/lamp",
   create: true,
@@ -455,7 +497,7 @@ else console.log(reply);
 for (const { output, path, problem } of await session.saveAll("results")) console.log(output.name, path ?? problem);
 ```
 
-`session.follow({ onText, onToolStart, onApproval, … })` tells you what happens as it happens and answers as `wait` does, `session.send` gives it more to do, and `mitt.session(id)` is any session by its id. Until Mitt is published, a program outside this repository imports `packages/mitt/src/client/index.ts` by its path.
+`session.follow({ onText, onToolStart, onApproval, … })` tells you what happens as it happens and answers as `wait` does, `session.send` gives it more to do, and `mitt.session(id)` is any session by its id. With `workspace: "sandbox"` in `start` the work is done in [a sandbox](#a-sandbox), and `state` and `wait` have its branch as `machine`. Until Mitt is published, a program outside this repository imports `packages/mitt/src/client/index.ts` by its path.
 
 ### Anything that speaks HTTP
 
@@ -484,21 +526,21 @@ A thread's settings hold its `mode` and `kit`, and who it is `from`. [Driving a 
 
 ## On another computer
 
-Mitt can work on a machine you keep for it, a sandbox say, while you, your programs and other agents give it work from here. Name that computer in your config, or under Other agents in the web page's Settings:
+Mitt can run on a machine you keep for it, while you, your programs and other agents give it work from here. Name that computer in your config, or under Other agents in the web page's Settings:
 
 ```json
-{ "remotes": { "sandbox": { "url": "https://sandbox.example.com", "token": "…" } } }
+{ "remotes": { "farm": { "url": "https://farm.example.com", "token": "…" } } }
 ```
 
-`run`, `sessions`, `ps`, `web` and `mcp` then take `--remote sandbox`, and `--project <folder>` is a folder there (`~/` is the home there):
+`run`, `sessions`, `ps`, `web` and `mcp` then take `--remote farm`, and `--project <folder>` is a folder there (`~/` is the home there):
 
 ```sh
-mitt run --remote sandbox --project ~/work/lamp --create "Model a desk lamp"
-mitt web --remote sandbox              # its sessions, on a page on this computer
-claude mcp add --scope user sandbox -- mitt mcp --remote sandbox
+mitt run --remote farm --project ~/work/lamp --create "Model a desk lamp"
+mitt web --remote farm                 # its sessions, on a page on this computer
+claude mcp add --scope user farm -- mitt mcp --remote farm
 ```
 
-- `"approve": true` beside the token lets whoever drives it from here answer for you there, without `--approve`. Leave it out and the driver is told to send you to `mitt web --remote sandbox`.
+- `"approve": true` beside the token lets whoever drives it from here answer for you there, without `--approve`. Leave it out and the driver is told to send you to `mitt web --remote farm`.
 - Without it, a driver starts work there only in the projects Mitt knows there and in new folders it makes, none with a hidden name.
 - A token goes to the address it was given with and nowhere else. Mitt doesn't follow a redirect, asks for the token again when the address leads to another host, and warns when it would travel unencrypted.
 
@@ -541,17 +583,17 @@ docker run -d --init --name mitt --restart unless-stopped --stop-timeout 30 -p 1
   -v mitt-data:/home/node/.local/share/mitt -v mitt-work:/home/node/work mitt
 ```
 
-`mitt-config` is a folder with that `config.json` in it, and with your kits, plugins and skills if you like. It has to belong to the user in the container (uid 1000). The two volumes keep Mitt's sessions and its work. A daemon that is stopped ends its turns first, and Docker's own ten seconds can be too short for that, hence `--stop-timeout`. Add what the work needs, such as Blender, to the `apt-get` line.
+`mitt-config` is a folder with that `config.json` in it, and with your kits, plugins and skills if you like. It has to belong to the user in the container (uid 1000). The two volumes keep Mitt's sessions and its work. A daemon that is stopped ends its turns first, and Docker's own ten seconds can be too short for that, hence `--stop-timeout`. Add what the work needs, such as Blender, to the `apt-get` line. In a container Mitt has no Docker to make [sandboxes](#a-sandbox) with.
 
 The token must not travel in the open, so put something that ends TLS in front. With Caddy that is the whole Caddyfile:
 
 ```
-sandbox.example.com {
+farm.example.com {
   reverse_proxy 127.0.0.1:4150
 }
 ```
 
-Anything else has to pass on events as they come and files of any size: for nginx, `proxy_buffering off;`, `proxy_read_timeout 90s;` and `client_max_body_size 1g;`. If only you use the machine, a tunnel does without all that: `ssh -NL 4150:127.0.0.1:4150 sandbox`, with `http://127.0.0.1:4150` as its `url`.
+Anything else has to pass on events as they come and files of any size: for nginx, `proxy_buffering off;`, `proxy_read_timeout 90s;` and `client_max_body_size 1g;`. If only you use the machine, a tunnel does without all that: `ssh -NL 4150:127.0.0.1:4150 farm`, with `http://127.0.0.1:4150` as its `url`.
 
 ## What it is made of
 
@@ -560,7 +602,7 @@ Mitt is a Foundry application with one agent definition, `agents/coder/agent.ts`
 | Mitt | Daemon | Foundry |
 | --- | --- | --- |
 | a project | a **project**, known by its folder | an **instance** of the `coder` definition |
-| a session | a **thread**, in the project or in a workspace a plugin provisions (a worktree) | a **conversation**, with a durable transcript (`src/state/file-store.ts`) |
+| a session | a **thread**, in the project or in a workspace a plugin provisions (a worktree, a sandbox) | a **conversation**, with a durable transcript (`src/state/file-store.ts`) |
 | a message | a **turn**: plugins hear it start, see files change, and hear it end | a **run**: a fresh process that assembles the agent from the project's current files, so config edits apply on the next message |
 | asking before a command | | **approvals**: stored, resumable; the run waits up to 30 minutes, and a later answer resumes it at the call that asked |
 | Ctrl-C | | run **cancellation** |
@@ -569,6 +611,7 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 
 - **checkpoints**: the snapshots behind `/diff` and `/undo`
 - **worktrees**: provisions a session's git worktree
+- **machines**: provisions a session's sandbox, keeps to how many may be awake, and brings home what was done in it
 - **lsp**: language servers per project, and the diagnostics after an edit
 - **mcp**: MCP server connections, held across a session's runs
 - **browser**: the Chrome each session's agent drives
@@ -586,7 +629,7 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `web` and `remotes`. In `web`, `hosts` is the list read without asking and `"search": null` turns searching off. In `remotes`, `null` forgets one, and what isn't said stays. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking and `"search": null` turns searching off. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
 | `session.info { projectId, threadId }`, `session.image { projectId, threadId, image }` | what a session runs on and has spent, and its kit with that kit's commands when it isn't the project's; an image its agent looked at |
@@ -683,6 +726,17 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 - messages that join a turn, come too late for it, or are refused by a hook
 - no work started in a folder a driver may not choose
 - waits that go on past a restart of the daemon, and `mitt mcp` ending with the agent that started it
+
+`test/e2e-sandbox.ts` has sessions work in sandboxes, with folders standing in for containers:
+
+- work done without asking and committed when Mitt is sent back to do so, on a branch of the project, whose own files stay as they were
+- what a session changed, seen while its container sleeps
+- the work going on after a restart of the daemon, and in a new container when the first is gone
+- a turn that is stopped, whose work so far still comes home
+- a file handed over, fetched out of the container
+- a session waiting while as many are awake as may be
+- work given with `mitt run -x` and by another agent
+- what is said without Docker, and in a folder that isn't in git
 
 ## Compared with opencode, today
 

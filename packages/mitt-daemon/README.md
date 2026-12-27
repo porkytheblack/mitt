@@ -259,6 +259,7 @@ interface ThreadState {
   doing?: { tool, input, since };                                             // while it works
   approvals: { id, runId, callUid?, tool, input, since, reason?, reserved? }[];   // what waits for an answer
   untrusted?: { kind, title, detail, source }[];                              // what the person hasn't allowed the project
+  machine?;                  // from the machines plugin: what it works on, and its branch
   outputs?; expects?;        // from the outputs plugin
 }
 ```
