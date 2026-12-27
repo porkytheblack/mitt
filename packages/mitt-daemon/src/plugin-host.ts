@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
+import { computerOf, computerOnDemand, thisComputer, type Computer, type OnDemandComputer, type Process } from "./computer/index.js";
 import { InvalidRequestError, NotFoundError } from "./errors.js";
 import type {
   DaemonEvent,
@@ -21,6 +22,9 @@ import type {
 } from "./plugin.js";
 
 const NAME = /^[a-z][a-z0-9-]*$/;
+
+/** How long the daemon keeps its own line to another computer after it last had something to ask there. */
+const LINE_IDLE_MS = 60_000;
 
 /** What clients call on a plugin by name, by kind. */
 interface Offers {
@@ -48,6 +52,9 @@ export class UnknownMethodError extends NotFoundError {}
 export class PluginHost {
   private readonly plugins: ReadonlyArray<DaemonPlugin>;
   private started: DaemonPlugin[] = [];
+  /** The other computers the plugins work on, by the root that is there. Runs have lines of their own. */
+  private readonly computers = new Map<string, Promise<OnDemandComputer>>();
+  private readonly stopping = new AbortController();
 
   constructor(plugins: ReadonlyArray<DaemonPlugin>, private readonly options: PluginHostOptions) {
     const names = new Set<string>();
@@ -73,6 +80,9 @@ export class PluginHost {
   }
 
   async stop(): Promise<void> {
+    this.stopping.abort();
+    for (const computer of this.computers.values()) computer.then((open) => open.close(), () => undefined);
+    this.computers.clear();
     const started = this.started.reverse();
     this.started = [];
     for (const plugin of started) {
@@ -122,17 +132,61 @@ export class PluginHost {
     return lists.flatMap((items) => [...(items ?? [])]);
   }
 
-  /** The first plugin that makes workspaces of the requested kind makes this one. */
-  async provision(request: ProvisionRequest): Promise<ProvisionedWorkspace & { readonly plugin: string }> {
+  /** The first plugin that makes workspaces of the requested kind makes this one. One with hands makes them on other computers. */
+  async provision(request: ProvisionRequest): Promise<ProvisionedWorkspace & { readonly plugin: string; readonly elsewhere?: true }> {
     for (const plugin of this.plugins) {
       const made = await plugin.provision?.(request);
-      if (made) return { ...made, plugin: plugin.name };
+      if (made) return { ...made, plugin: plugin.name, ...(plugin.hands ? { elsewhere: true } : {}) };
     }
     throw new InvalidRequestError(`No plugin makes "${request.kind}" workspaces.`);
   }
 
   async release(workspace: Workspace): Promise<void> {
+    const computer = this.computers.get(workspace.root);
+    this.computers.delete(workspace.root);
+    computer?.then((open) => open.close(), () => undefined);
     await this.each("release", (plugin) => plugin.release?.(workspace));
+  }
+
+  /** Hands on the other computer a root is on, on a line of their own. */
+  async handsOf(root: string, signal: AbortSignal): Promise<Process> {
+    const hands = await this.startHands(root, signal);
+    if (!hands) throw new NotFoundError(`${root} isn't a workspace on another computer.`);
+    return hands;
+  }
+
+  /** The computer a root is on, for the daemon's own work there. */
+  async computerOf(root: string): Promise<Computer> {
+    const known = this.computers.get(root);
+    if (known) return known;
+    if (!this.plugins.some((plugin) => plugin.hands)) return thisComputer;
+    const { signal } = this.stopping;
+    const first = await this.startHands(root, signal);
+    if (!first) return thisComputer;
+    // Two may have asked at once.
+    const asked = this.computers.get(root);
+    if (asked) {
+      first.stop();
+      return asked;
+    }
+    let started: Process | undefined = first;
+    const connect = async () => {
+      const hands = started ?? (await this.handsOf(root, signal));
+      started = undefined;
+      return computerOf(hands);
+    };
+    const computer = computerOnDemand(connect, { idleMs: LINE_IDLE_MS });
+    this.computers.set(root, computer);
+    computer.catch(() => this.computers.delete(root));
+    return computer;
+  }
+
+  private async startHands(root: string, signal: AbortSignal): Promise<Process | undefined> {
+    for (const plugin of this.plugins) {
+      const hands = await plugin.hands?.(root, { signal });
+      if (hands) return hands;
+    }
+    return undefined;
   }
 
   async turnStart(turn: Turn): Promise<void> {
@@ -177,6 +231,7 @@ export class PluginHost {
       home,
       log: (message) => this.options.log(`${plugin.name}: ${message}`),
       isTrusted: this.options.isTrusted,
+      computerOf: (root) => this.computerOf(root),
       emit: this.options.emit,
     };
   }

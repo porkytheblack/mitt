@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { InvalidRequestError } from "./errors.js";
 
@@ -53,6 +54,15 @@ export function targetOf(request: IncomingMessage): Target {
 
 /** Whether what a request asks for can only be a path. To whoever resolves it, `//elsewhere/x` is another host, and so is `/\\elsewhere/x`. */
 export const isPath = (sent: string): boolean => /^\/(?![/\\])/.test(sent);
+
+/** Whether a request brings the daemon's token. */
+export function authorized(request: IncomingMessage, token: string): boolean {
+  const header = request.headers.authorization ?? "";
+  if (!header.startsWith("Bearer ")) return false;
+  const given = Buffer.from(header.slice(7));
+  const expected = Buffer.from(token);
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
 
 /** One value of a request's query. */
 export const queried = (request: IncomingMessage, name: string): string | undefined => targetOf(request).query.get(name) ?? undefined;

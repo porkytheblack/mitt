@@ -20,6 +20,8 @@ export interface ThreadWorkspace {
   readonly root: string;
   /** The plugin that made it; absent for the project's own folder. */
   readonly plugin?: string;
+  /** Its root is on another computer than the daemon's: a run reaches it with `DaemonClient.computer`. */
+  readonly elsewhere?: true;
   readonly detail?: Readonly<Record<string, unknown>>;
 }
 

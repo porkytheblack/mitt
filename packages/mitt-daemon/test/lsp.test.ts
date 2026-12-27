@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { after, before, test, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { DaemonEvent, DaemonPlugin, PluginContext, Workspace } from "../src/plugin.js";
+import type { DaemonEvent, DaemonPlugin, Workspace } from "../src/plugin.js";
 import { lspPlugin, type LspPluginOptions, type LspServerConfig, type RunningServer } from "../src/plugins/lsp/index.js";
 import { encodeMessage, ErrorCode, FrameDecoder, JsonRpcConnection, RpcError } from "../src/plugins/lsp/jsonrpc.js";
 import { errorNotes } from "../src/plugins/lsp/notes.js";
 import { answerServerRequest, type Diagnostic } from "../src/plugins/lsp/protocol.js";
 import { findExecutable } from "../src/which.js";
+import { pluginContext } from "./fixtures/context.js";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-lsp.mjs", import.meta.url));
 
@@ -204,14 +205,14 @@ async function startPlugin(t: TestContext, options: LspPluginOptions): Promise<H
   const logs: string[] = [];
   const events: DaemonEvent[] = [];
   const allowed = new Set<string>();
-  const context: PluginContext = {
-    home: await folder("home"),
-    log: (message) => logs.push(message),
-    isTrusted: async (instanceId, key) => allowed.has(`${instanceId} ${key}`),
-    emit: (event) => events.push(event),
-  };
   const plugin = lspPlugin(options);
-  await plugin.start?.(context);
+  await plugin.start?.(
+    pluginContext(await folder("home"), {
+      log: (message) => logs.push(message),
+      isTrusted: async (instanceId, key) => allowed.has(`${instanceId} ${key}`),
+      emit: (event) => events.push(event),
+    }),
+  );
   t.after(() => plugin.stop?.());
   return { plugin, logs, events, allowed };
 }

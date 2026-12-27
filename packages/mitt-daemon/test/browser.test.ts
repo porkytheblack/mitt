@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import type { DaemonEvent, DaemonPlugin, Workspace } from "../src/plugin.js";
 import { browserPlugin, findChrome, type BrowserInfo, type BrowserPluginOptions, type BrowserPluginSettings, type BrowserSession } from "../src/plugins/browser/index.js";
+import { pluginContext } from "./fixtures/context.js";
 
 const scratch = await mkdtemp(join(tmpdir(), "mitt-browser-"));
 after(() => rm(scratch, { recursive: true, force: true }));
@@ -16,7 +17,7 @@ async function harness(options: BrowserPluginSettings = {}) {
   const plugin: DaemonPlugin = browserPlugin(options);
   const events: DaemonEvent[] = [];
   const home = join(scratch, `home-${++homes}`);
-  await plugin.start!({ home, log: () => undefined, isTrusted: async () => false, emit: (event) => events.push(event) });
+  await plugin.start!(pluginContext(home, { emit: (event) => events.push(event) }));
   const call = <T>(method: string, params: unknown) => plugin.methods![method]!(params, { signal: new AbortController().signal }) as Promise<T>;
   const workspace: Workspace = { instanceId: "project_1", projectRoot: scratch, root: scratch };
   const turn = (threadId: string) => ({ runId: `run_${threadId}`, threadId, workspace });

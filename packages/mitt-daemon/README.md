@@ -141,6 +141,7 @@ interface DaemonPlugin {
   trustItems?(workspace): Promise<TrustItem[]>;
   provision?(request): Promise<ProvisionedWorkspace | undefined>;
   release?(workspace): Promise<void>;
+  hands?(root, call): Promise<Process | undefined>;                       // for workspaces on other computers
   onTurnStart?(turn): Promise<void>;
   onFilesChanged?(change): Promise<string[]>;      // notes for the model
   onTurnEnd?(turn): Promise<Record<string, unknown> | void>;
@@ -148,12 +149,12 @@ interface DaemonPlugin {
 }
 ```
 
-- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)` and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
+- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)`, `computerOf(root)`, which is where a workspace's files and commands are, and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
 - **`methods`** are called as `<plugin>.<method>` with JSON params, over HTTP or from a run. Validate the params: they come from outside. Throw `InvalidRequestError` (400) for params the caller can fix and `NotFoundError` (404) for what doesn't exist; anything else is a 500.
 - **`files` and `uploads`** are for what is too big or too binary for JSON. `GET /daemon/files/<plugin>.<name>?<query>` streams the file a method names, as `{ path, name, mediaType, lasting? }`; `PUT` to one of the `uploads` streams the request's body in and answers `{ result }`. See [Files](#files).
 - **`threadState`** adds fields to the state a driver gets of a thread, and **`expecting`** reads the `expects` a message comes with. Both are how `outputs` takes part without the daemon knowing what a result is.
 - **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. Check `isTrusted` before running anything a project names.
-- **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can.
+- **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can. A plugin with **`hands`** makes them on other computers, see [below](#workspaces-on-other-computers).
 - **Turn hooks.** `onTurnStart` is awaited before the agent starts work; a run that resumes after an approval starts the same turn again, so make it idempotent per run id. `onFilesChanged` returns notes for the model, such as type errors in the files. `onTurnEnd` returns what clients should know, and is also called when a run dies without saying so.
 
 A plugin that throws in a turn hook is logged and skipped; the turn goes on.
@@ -189,6 +190,28 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 `match` is one or more patterns for a file's name, and `schema` a JSON Schema. `deliver` answers `{ refused: { expected, problem } }` for a value that doesn't fit, and keeps nothing of it. In a list each expectation also says whether it is `met`. The events `outputs.delivered` `{ threadId, output }` and `outputs.expected` `{ threadId, expects }` tell clients of changes. What an app does about a result that is missing is its own affair.
 
 A plugin's options are set when the daemon starts. `browserPlugin` also takes a function that returns them, read each time a browser opens, for settings a person can change while the daemon runs.
+
+## Workspaces on other computers
+
+A thread can work on another computer than the daemon's: a container, a machine in the cloud. Its agent still runs here, with its model, its keys and its transcript. Only its hands are there: its files and its commands.
+
+```ts
+import { thisComputer, type Computer } from "mitt-daemon/computer";
+
+interface Computer {
+  files: { readFile, writeFile, stat, lstat, readdir, realpath, access, mkdir, rm, rename };   // as in node:fs/promises
+  start(command, args, { cwd?, env?, input? }): Promise<Process>;   // stdin, stdout, stderr, exited, stop()
+  tmp: string; home: string; platform: string; release: string;
+}
+```
+
+What works with a workspace takes a `Computer` and needn't know which one it is. `thisComputer` is the one it runs on, and `localComputer(env)` the same with another environment. Another computer is at the end of a line:
+
+- **`handsCommand()`** is the command that serves a computer's files and programs over its stdin and stdout. It is one argument for `node`, 22 or later, and holds all it needs, so nothing has to be installed there. **`computerOf(process)`** makes the `Computer` out of it, however it was started: `docker exec -i`, `ssh`, a cloud's own API.
+- What comes over a line is taken as anyone's word. It is checked, and all it can break is the line. The hands ask for nothing and are told no secret.
+- When a line ends, what was started over it is stopped, down to the last child. **`computerOnDemand(connect)`** opens the next one when something is asked, and never asks twice for what was under way.
+
+A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins get the computer with `context.computerOf(root)`, which shares one line and closes it after a minute without work, and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
 
 ## Driving a thread
 
@@ -307,6 +330,7 @@ Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "
 | `POST /daemon/call/:plugin.:method {params}` | a plugin method: `{ result }` |
 | `GET`, `HEAD`, `PUT /daemon/files/:plugin.:name` | a file a plugin serves or takes, see [Files](#files) |
 | `POST /daemon/app/:method {params}` | one of the app's own methods: `{ result }` |
+| `GET /daemon/hands?root=` | upgrades to `hands`: a line to a [workspace on another computer](#workspaces-on-other-computers) |
 | `POST /daemon/stop` | stops the daemon |
 | `/api/*`, `/v1/*` | Foundry's whole HTTP API and event stream |
 
@@ -318,4 +342,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.

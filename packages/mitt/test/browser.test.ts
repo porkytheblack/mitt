@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { thisComputer } from "mitt-daemon/computer";
 import { browserPlugin, findChrome, type BrowserInfo, type BrowserSession } from "mitt-daemon/plugins/browser";
 import { BrowserPolicy, browserTools, onThisMachine, sameSite } from "../agents/coder/tools/browser.js";
 import { ImageViewer } from "../agents/coder/tools/vision.js";
@@ -76,7 +77,7 @@ test("the browser tools drive the session's Chrome in the daemon, show screensho
   await new Promise<void>((resolve) => site.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${(site.address() as { port: number }).port}`;
   const plugin = browserPlugin();
-  await plugin.start!({ home: join(base, "daemon"), log: () => undefined, isTrusted: async () => false, emit: () => undefined });
+  await plugin.start!({ home: join(base, "daemon"), log: () => undefined, isTrusted: async () => false, computerOf: async () => thisComputer, emit: () => undefined });
   const call = <T>(method: string, params: unknown) => plugin.methods![method]!(params, { signal: new AbortController().signal }) as Promise<T>;
   const thread = async (): Promise<ThreadBrowsers> => ({
     open: await call<BrowserInfo[]>("list", { threadId: "conv_b" }),

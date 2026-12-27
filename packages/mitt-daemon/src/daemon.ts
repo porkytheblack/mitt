@@ -7,6 +7,7 @@ import type { FoundryConfig } from "glove-foundry/config";
 import type { DaemonApp } from "./app.js";
 import { Driving } from "./driving/index.js";
 import { FileEventLog, RunHistory } from "./history/index.js";
+import { serveHands } from "./hands.js";
 import { createHandler } from "./http.js";
 import { Instances } from "./instances.js";
 import { takeLock } from "./lock.js";
@@ -126,6 +127,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     server.requestTimeout = 0;
     const url = await listen(server, host, options.port ?? 0);
     cleanups.push(() => close(server));
+    const lines = serveHands(server, plugins, token);
+    cleanups.push(() => lines.close());
     await writeInfo(paths, { pid: process.pid, url, app: options.app.name, startedAt });
     cleanups.push(() => removeInfo(paths));
     log(`${options.app.name} daemon listening on ${url}`);

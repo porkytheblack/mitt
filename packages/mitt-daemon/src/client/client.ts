@@ -5,7 +5,9 @@ import { createFoundryClient, type FoundryClient } from "glove-foundry/client";
 import type { ProjectInstance } from "../app.js";
 import type { AnswerRequest, Answered, MessageRequest, Said, StartRequest, Started, ThreadState } from "../driving/index.js";
 import { LONGEST_WAIT_S } from "../driving/state.js";
+import { computerOnDemand, connectComputer, type OnDemandComputer } from "../computer/index.js";
 import type { FolderListing } from "../folders.js";
+import { HANDS_PATH, HANDS_PROTOCOL } from "../hands-line.js";
 import type { RunRecord } from "../history/run-history.js";
 import type { TrustState } from "../instances.js";
 import { isAlive } from "../lock.js";
@@ -187,6 +189,18 @@ export class DaemonClient {
   async callApp<T = unknown>(method: string, params: unknown = {}, signal?: AbortSignal): Promise<T> {
     const { result } = await this.request<{ result: T }>("POST", `/daemon/app/${encodeURIComponent(method)}`, { params }, signal);
     return result;
+  }
+
+  /**
+   * The other computer that the root of a workspace is on, one that is
+   * `elsewhere`. The daemon wakes it when it sleeps, which may take a while.
+   * What is started there over this line ends with it.
+   */
+  computer(root: string, signal?: AbortSignal): Promise<OnDemandComputer> {
+    return computerOnDemand(async () => {
+      const line = await this.connection.line(`${HANDS_PATH}?${new URLSearchParams({ root })}`, HANDS_PROTOCOL, signal);
+      return connectComputer({ from: line, to: line });
+    });
   }
 
   turnStarted(runId: string): Promise<void> {

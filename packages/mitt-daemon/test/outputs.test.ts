@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { inflateRawSync } from "node:zlib";
 import type { DaemonEvent, DaemonPlugin } from "../src/index.js";
 import { DELIVERED, EXPECTED, outputsPlugin, type Delivered, type ExpectationView, type Output, type Refused, type ResultList } from "../src/plugins/outputs/index.js";
+import { pluginContext } from "./fixtures/context.js";
 
 const signal = new AbortController().signal;
 const THREAD = "thread-1";
@@ -19,7 +20,7 @@ let events: DaemonEvent[];
 
 const start = async (): Promise<DaemonPlugin> => {
   const started = outputsPlugin();
-  await started.start!({ home, log: () => undefined, isTrusted: async () => false, emit: (event) => void events.push(event) });
+  await started.start!(pluginContext(home, { emit: (event) => events.push(event) }));
   return started;
 };
 const call = <T>(method: string, params: Record<string, unknown>) => plugin.methods![method]!({ threadId: THREAD, ...params }, { signal }) as Promise<T>;

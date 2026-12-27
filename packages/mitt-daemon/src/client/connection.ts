@@ -1,3 +1,7 @@
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { Readable, type Duplex } from "node:stream";
+import { urlToHttpOptions } from "node:url";
 import { cut, plain } from "../text.js";
 
 /** What the daemon answered when a request failed. */
@@ -69,6 +73,36 @@ export class Connection {
     });
     const text = await reading(() => response.text());
     return text ? jsonIn<T>(text, response.status) : (undefined as T);
+  }
+
+  /** Asks for a connection of its own, on which something else than HTTP is spoken: `protocol`. */
+  line(path: string, protocol: string, signal?: AbortSignal): Promise<Duplex> {
+    const url = new URL(this.address);
+    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+    return reading(
+      () =>
+        new Promise((resolve, reject) => {
+          const request = send({
+            ...urlToHttpOptions(url),
+            path: `${url.pathname.replace(/\/+$/, "")}${path}`,
+            headers: { ...this.headers, connection: "upgrade", upgrade: protocol },
+            agent: false,
+            signal,
+          });
+          request.once("upgrade", (_response, socket, first) => {
+            if (first.length > 0) socket.unshift(first);
+            resolve(socket);
+          });
+          request.once("response", (response) => {
+            const { statusCode: status = 502, statusMessage: statusText } = response;
+            // An answer without a body can't be given one.
+            const answer = status < 200 || status === 204 || status === 304 ? new Response(null) : new Response(Readable.toWeb(response) as ReadableStream, { status, statusText });
+            void failure(answer).then(reject);
+          });
+          request.once("error", (cause) => reject(signal?.aborted ? cause : new TypeError(cause.message, { cause })));
+          request.end();
+        }),
+    );
   }
 
   /** The same for a client that makes its own requests, each a short one: Foundry's. */

@@ -1,0 +1,6 @@
+export type { Computer, ComputerFiles, Exit, FileEntry, FileStats, Process, StartOptions } from "./computer.js";
+export { LineLostError } from "./line.mjs";
+export { localComputer, thisComputer } from "./local.js";
+export { computerOnDemand, type OnDemandComputer } from "./on-demand.js";
+export { handsCommand } from "./program.js";
+export { complaintOf, computerOf, connectComputer, type HandsLine, type RemoteComputer } from "./remote.js";

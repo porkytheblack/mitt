@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
 import type { DaemonEvent } from "../src/plugin.js";
 import { mcpPlugin, type McpPluginOptions, type McpServerSpec, type McpServerState, type McpServerTools } from "../src/plugins/mcp/index.js";
+import { pluginContext } from "./fixtures/context.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-mcp.mjs", import.meta.url));
 const scratch = await mkdtemp(join(tmpdir(), "daemon-mcp-"));
@@ -32,7 +33,7 @@ async function harness(name: string, options: McpPluginOptions = {}) {
   const events: DaemonEvent[] = [];
   const open = async (more: McpPluginOptions = {}) => {
     const plugin = mcpPlugin({ ...options, ...more });
-    await plugin.start!({ home, log: () => undefined, isTrusted: async () => false, emit: (event) => events.push(event) });
+    await plugin.start!(pluginContext(home, { emit: (event) => events.push(event) }));
     const call = <T>(method: string, params: unknown) => plugin.methods![method]!(params, { signal: new AbortController().signal }) as Promise<T>;
     return {
       stop: () => plugin.stop!(),

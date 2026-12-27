@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./client": "./src/client/index.ts",
+    "./computer": "./src/computer/index.ts",
     "./migrations": "./src/migrations/index.ts",
     "./plugins/browser": "./src/plugins/browser/index.ts",
     "./plugins/checkpoints": "./src/plugins/checkpoints/index.ts",

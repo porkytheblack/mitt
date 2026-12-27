@@ -111,7 +111,7 @@ export class Threads {
         ? { kind, root: instance.root }
         : await this.plugins
             .provision({ project, threadId: id, kind, ...(request.title ? { title: request.title } : {}) })
-            .then(({ plugin, root, detail }) => ({ kind, root, plugin, ...(detail ? { detail } : {}) }));
+            .then(({ plugin, root, elsewhere, detail }) => ({ kind, root, plugin, ...(elsewhere ? { elsewhere } : {}), ...(detail ? { detail } : {}) }));
     try {
       const conversation = await this.runtime.createConversation(instance.id, {
         id,

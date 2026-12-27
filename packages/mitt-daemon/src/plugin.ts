@@ -1,4 +1,5 @@
 import type { Readable } from "node:stream";
+import type { Computer, Process } from "./computer/index.js";
 import type { Migration } from "./migrations/store.js";
 
 /**
@@ -16,7 +17,7 @@ export interface Workspace {
   readonly instanceId: string;
   /** The project the instance belongs to. */
   readonly projectRoot: string;
-  /** Where the thread's files are: `projectRoot`, or a worktree of it. */
+  /** Where the thread's files are: `projectRoot`, a worktree of it, or a folder on another computer (see `PluginContext.computerOf`). */
   readonly root: string;
   /** The thread (Foundry conversation), when the workspace is a thread's. */
   readonly threadId?: string;
@@ -75,6 +76,7 @@ export interface ProvisionRequest {
 }
 
 export interface ProvisionedWorkspace {
+  /** Unlike any other workspace's, also when it is on another computer. */
   readonly root: string;
   /** What clients show about it, e.g. `{ branch: "mitt/fix-login" }`. */
   readonly detail?: Readonly<Record<string, unknown>>;
@@ -102,6 +104,8 @@ export interface PluginContext {
   log(message: string): void;
   /** Whether the person has allowed this trust key in the project. */
   isTrusted(instanceId: string, key: string): Promise<boolean>;
+  /** The computer a workspace's root is on: this one, but for what a plugin with `hands` provisioned. */
+  computerOf(root: string): Promise<Computer>;
   /** Puts an event on the daemon's event stream, where clients see it. */
   emit(event: DaemonEvent): void;
 }
@@ -157,6 +161,14 @@ export interface DaemonPlugin {
   provision?(request: ProvisionRequest): Promise<ProvisionedWorkspace | undefined>;
   /** The thread that owned this provisioned workspace is gone. */
   release?(workspace: Workspace): Promise<void>;
+  /**
+   * For a plugin whose workspaces are on other computers: starts the hands
+   * there (`handsCommand` of `mitt-daemon/computer`) for the workspace with
+   * this root, waking its computer first when it sleeps. Undefined for a root
+   * that isn't this plugin's. Each call is a line of its own, and may take
+   * long: `signal` aborts when nobody waits for it any more.
+   */
+  hands?(root: string, call: CallContext): Promise<Process | undefined>;
   /**
    * A turn is about to change files. Awaited before the agent starts work.
    * A suspended run that resumes starts the same turn again: be idempotent per runId.

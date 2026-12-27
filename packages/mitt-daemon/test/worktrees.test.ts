@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, test } from "node:test";
 import type { DaemonEvent, DaemonPlugin, ProvisionedWorkspace, Workspace } from "../src/plugin.js";
 import { worktreesPlugin, type WorktreeSummary } from "../src/plugins/worktrees/index.js";
+import { pluginContext } from "./fixtures/context.js";
 
 // Neither these tests' git nor the plugin's may read the person's own git config.
 process.env.GIT_CONFIG_GLOBAL = devNull;
@@ -52,7 +53,7 @@ async function harness(): Promise<Harness> {
   const plugin = worktreesPlugin();
   const events: DaemonEvent[] = [];
   const logs: string[] = [];
-  await plugin.start!({ home: await folder("home"), log: (message) => logs.push(message), isTrusted: async () => false, emit: (event) => events.push(event) });
+  await plugin.start!(pluginContext(await folder("home"), { log: (message) => logs.push(message), emit: (event) => events.push(event) }));
   const project = (projectRoot: string): Workspace => ({ instanceId: "instance_1", projectRoot, root: projectRoot });
   return {
     plugin,

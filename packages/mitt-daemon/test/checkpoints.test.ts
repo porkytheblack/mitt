@@ -7,6 +7,7 @@ import { afterEach, test } from "node:test";
 import type { DaemonEvent, DaemonPlugin, Turn, TurnEnd, TurnStatus } from "../src/plugin.js";
 import { checkpointsPlugin, type Retention, type TurnRecord } from "../src/plugins/checkpoints/index.js";
 import { pathKey } from "../src/git.js";
+import { pluginContext } from "./fixtures/context.js";
 
 // Neither these tests' git nor the plugin's may read the person's own git config.
 process.env.GIT_CONFIG_GLOBAL = devNull;
@@ -56,7 +57,7 @@ async function harness(retention?: Partial<Retention>): Promise<Harness> {
   const plugin = checkpointsPlugin({ retention });
   const events: DaemonEvent[] = [];
   const home = await folder("home");
-  await plugin.start!({ home, log: () => {}, isTrusted: async () => false, emit: (event) => events.push(event) });
+  await plugin.start!(pluginContext(home, { emit: (event) => events.push(event) }));
   const call = (method: string, params: unknown) => plugin.methods![method]!(params, { signal: new AbortController().signal });
   return {
     plugin,

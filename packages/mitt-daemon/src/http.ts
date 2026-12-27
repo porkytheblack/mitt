@@ -1,16 +1,15 @@
-import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { FoundryRuntime, FoundryServer } from "glove-foundry";
 import type { AppCall, AppMethod } from "./app.js";
 import { drivingRoutes, type Driving } from "./driving/index.js";
-import { InvalidRequestError, NotFoundError, ReservedError } from "./errors.js";
+import { InvalidRequestError, NotFoundError, statusOf } from "./errors.js";
 import { listFolders } from "./folders.js";
 import type { RunHistory } from "./history/index.js";
 import type { Instances } from "./instances.js";
 import type { PluginHost } from "./plugin-host.js";
 import type { FileQuery, TurnStatus } from "./plugin.js";
 import { receiveFile } from "./receive-file.js";
-import { ANSWERED, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
+import { ANSWERED, authorized, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
 import { markHarmless, serveFile } from "./serve-file.js";
 import type { Threads } from "./threads.js";
 import type { Turns } from "./turns.js";
@@ -165,21 +164,6 @@ function limit(value: string | undefined): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) throw new InvalidRequestError("limit must be a whole number above 0.");
   return Math.min(parsed, 500);
-}
-
-function authorized(request: IncomingMessage, token: string): boolean {
-  const header = request.headers.authorization ?? "";
-  if (!header.startsWith("Bearer ")) return false;
-  const given = Buffer.from(header.slice(7));
-  const expected = Buffer.from(token);
-  return given.length === expected.length && timingSafeEqual(given, expected);
-}
-
-function statusOf(error: unknown): number {
-  if (error instanceof InvalidRequestError) return 400;
-  if (error instanceof ReservedError) return 403;
-  if (error instanceof NotFoundError) return 404;
-  return 500;
 }
 
 function send(response: ServerResponse, status: number, value: unknown): void {
