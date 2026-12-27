@@ -3,6 +3,7 @@ import { personFloor, whyAsked, type CallPlace } from "../project/floor.js";
 import { loadProject } from "../project/load.js";
 import { mcpRulePlaces } from "../project/mcp-permissions.js";
 import { allowedCommandsOf, withAllowedCommands } from "../project/permissions.js";
+import { folderRules } from "../project/rules.js";
 import { trustedKeys } from "../project/trust.js";
 import { ALLOWED_COMMANDS_SETTING, MCP_PERMISSIONS_SETTING, REVIEW_EVENT, type ReviewEvent } from "../protocol.js";
 import { uploadsDir } from "../state/paths.js";
@@ -26,7 +27,7 @@ async function callPlace({ instance: { root: project, agent }, thread }: Place):
   return {
     config: withAllowedCommands(config, allowedCommandsOf(settings[ALLOWED_COMMANDS_SETTING])),
     mcp: mcpRulePlaces(layers, settings[MCP_PERMISSIONS_SETTING]),
-    root,
+    rules: folderRules(root),
     uploads: uploadsDir(thread.id),
   };
 }

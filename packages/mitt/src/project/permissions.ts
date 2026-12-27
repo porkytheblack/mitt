@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { globalConfigPath, type Decision, type MittConfig, type RunConfig } from "./config.js";
 import { exists, inside, realOfNearest, realOrSelf } from "./paths.js";
 import { MAX_PATTERN, isCatchAll, literalLength, matchesPattern } from "./patterns.js";
-import { parseShell, type Command, type Word } from "./shell-parse.js";
+import { parseShell, type Command, type Redirect, type Word } from "./shell-parse.js";
 
 /*
  * How Mitt decides a tool call: run it, ask the person, or refuse.
@@ -353,21 +353,26 @@ const NO_PATHS = new Set(["echo", "pwd", "which", "whoami", "uname", "true", "ba
 /** A word whose only expansions are the shell's status parameters: `$?`, `$$`, `$!`, `$#`, `$-`, `$0`–`$9`, `$*`, `$@`. */
 const onlyStatus = (word: Word) => !word.text.includes("${") && !/\$(?![?#$!\-0-9*@])/.test(word.text.replace(/\$[?#$!\-0-9*@]/g, ""));
 
-/**
- * Whether one parsed command only reads, inside the project. Its redirects
- * into files are not counted here: they are edits, decided as such.
- */
-function commandReads(command: Command, cwd: string | undefined, root: string): boolean {
-  if (command.assignments.length) return false;
-  const [program, ...args] = command.words;
+/** Whether a command only reads, by its program and arguments: what it reads is another question, and so is what its redirects write. */
+export function onlyReads({ assignments, words: [program, ...args] }: Command): boolean {
+  if (assignments.length) return false;
   if (!program || program.glob || program.expands || program.tilde || program.text.includes("/")) return false;
   const check = program.text === "git" ? gitReads : READS[program.text];
   if (!check || !check(args)) return false;
   // `echo $TOKEN` reads the environment: a value this cannot see is not a read.
   // The shell's own status (`$?`, `$$`, empty positionals) names no secret, but only where no path is read.
-  if (args.some((arg) => arg.expands && !(NO_PATHS.has(program.text) && onlyStatus(arg)))) return false;
+  return args.every((arg) => !arg.expands || (NO_PATHS.has(program.text) && onlyStatus(arg)));
+}
+
+/**
+ * Whether one parsed command only reads, inside the project. Its redirects
+ * into files are not counted here: they are edits, decided as such.
+ */
+function commandReads(command: Command, cwd: string | undefined, root: string): boolean {
+  if (!onlyReads(command)) return false;
+  const [program, ...args] = command.words;
   const read = [
-    ...(NO_PATHS.has(program.text) ? [] : args),
+    ...(NO_PATHS.has(program!.text) ? [] : args),
     ...command.redirects.filter((redirect) => redirect.op === "<" && redirect.target).map((redirect) => redirect.target!),
   ];
   for (const word of read) {
@@ -409,7 +414,7 @@ function isScratch(path: string, root: string, scratch: ReadonlyArray<string>): 
 }
 
 /** Redirects that open a file for writing. */
-const writes = (command: Command) =>
+export const writes = (command: Command): ReadonlyArray<Redirect> =>
   command.redirects.filter((redirect) => redirect.target && redirect.op !== "<" && redirect.op !== "<<<" && !isDevice(redirect.target.text));
 
 /** Whether a command names a place that holds credentials. `open` are the folders of the skills in use, which don't count as one. */
@@ -449,13 +454,13 @@ function withoutFolder(line: string, folder: string): string {
 
 // ── Rules ──────────────────────────────────────────────────────────────────
 
-interface Rule {
+export interface Rule {
   readonly pattern: string;
   readonly decision: Decision;
 }
 
 /** The most specific pattern that matches: the one with the most literal characters. */
-function matchRule(rules: Readonly<Record<string, Decision>>, text: string): Rule | undefined {
+export function matchRule(rules: Readonly<Record<string, Decision>>, text: string): Rule | undefined {
   const [match] = Object.entries(rules)
     .filter(([pattern]) => matchesPattern(pattern, text))
     .sort(([a], [b]) => literalLength(b) - literalLength(a));

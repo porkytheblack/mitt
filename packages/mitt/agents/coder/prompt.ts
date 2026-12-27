@@ -1,5 +1,3 @@
-import { access, readFile } from "node:fs/promises";
-import { platform, release } from "node:os";
 import { join } from "node:path";
 import type { MittConfig } from "../../src/project/config.js";
 import type { ToolGroup } from "../../src/project/kits/format.js";
@@ -69,7 +67,7 @@ const AUTO = `You are in auto mode. A reviewer approves the calls that would oth
 async function readGuide(ws: Workspace, file: string): Promise<string | undefined> {
   try {
     const path = await ws.resolve(file);
-    const text = await readFile(path, "utf8");
+    const text = await ws.files.readFile(path, "utf8");
     return text.length > MAX_GUIDE_CHARS ? `${text.slice(0, MAX_GUIDE_CHARS)}\n… (cut at ${MAX_GUIDE_CHARS} characters)` : text;
   } catch {
     return undefined;
@@ -87,15 +85,15 @@ async function projectGuides(ws: Workspace, config: MittConfig): Promise<string>
   return sections.join("\n\n");
 }
 
-/** The programs the kit's work uses, and where each is on this computer. */
+/** The programs the kit's work uses, and where each is. */
 const programs = (needs: ReadonlyArray<FoundNeed>): string =>
   needs.map(({ command, for: use, optional, install, path }) =>
     `- ${command} (${use}): ${path ?? `not installed${optional ? "; the work can do without it" : ""}${install ? `. The user can get it from ${install}` : ""}`}`).join("\n");
 
 /** The browser tools, if the session has them, or how to picture a page without them. */
-async function lookingAtPages({ kit, browser = false, scratch }: PromptPlaces): Promise<string | undefined> {
+async function lookingAtPages(ws: Workspace, { kit, browser = false, scratch }: PromptPlaces): Promise<string | undefined> {
   const has = (group: ToolGroup) => !kit?.off.includes(group);
-  if (!browser) return has("shell") && has("vision") ? screenshotHint(scratch) : undefined;
+  if (!browser) return has("shell") && has("vision") ? screenshotHint(ws, scratch) : undefined;
   const look = has("shell")
     ? "To check web work, start its dev server with bash (background: true), load it, take a screenshot with browser_screenshot and compare"
     : "Take a screenshot of a page with browser_screenshot";
@@ -108,19 +106,20 @@ async function lookingAtPages({ kit, browser = false, scratch }: PromptPlaces): 
  */
 export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, places: PromptPlaces = {}): Promise<string> {
   const { kit, waiting = [], scratch } = places;
+  const { platform, release } = ws.computer;
   const guides = await projectGuides(ws, config);
   const environment = [
     `Project root: ${ws.root}`,
     scratch
       ? `Scratch folder: ${scratch}. Put downloads, screenshots, dumps and other files the work needs but the project shouldn't keep there, not in the project; nothing there needs cleaning up.`
       : undefined,
-    `Platform: ${platform()} ${release()}`,
+    `Platform: ${platform} ${release}`,
     // The model reaches for GNU tools; macOS has BSD ones and no `timeout`.
-    platform() === "darwin" ? "macOS: GNU `timeout` isn't installed (bash's timeout_ms limits a command), and sed, date and stat take BSD options." : undefined,
+    platform === "darwin" ? "macOS: GNU `timeout` isn't installed (bash's timeout_ms limits a command), and sed, date and stat take BSD options." : undefined,
     `Today: ${new Date().toISOString().slice(0, 10)}`,
     Object.keys(config.checks ?? {}).length ? `Checks (run_checks): ${Object.entries(config.checks!).map(([name, command]) => `${name} = \`${command}\``).join(", ")}` : undefined,
     kit?.needs.length ? `Programs this work uses, and where they are:\n${programs(kit.needs)}` : undefined,
-    await lookingAtPages(places),
+    await lookingAtPages(ws, places),
     waiting.length
       ? `MCP servers in this project the person hasn't allowed yet, so their tools are missing: ${waiting.join(", ")}. If the work needs one, say so: they allow them with /mcp in the terminal, or from the notice on the web page.`
       : undefined,
@@ -144,10 +143,10 @@ const BROWSERS = [
   "/usr/bin/chromium-browser",
 ];
 
-/** How to take a screenshot on this machine, for checking visual work with view_image. */
-async function screenshotHint(scratch = "/tmp"): Promise<string | undefined> {
+/** How to take a screenshot there, for checking visual work with view_image. */
+async function screenshotHint({ files }: Workspace, scratch = "/tmp"): Promise<string | undefined> {
   for (const browser of BROWSERS) {
-    const found = await access(browser).then(() => true, () => false);
+    const found = await files.access(browser).then(() => true, () => false);
     if (found) return `Screenshots: "${browser}" --headless=new --hide-scrollbars --window-size=1280,1600 --screenshot=${join(scratch, "shot.png")} <url>`;
   }
   return undefined;

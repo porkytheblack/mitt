@@ -1,5 +1,4 @@
 import { resolve } from "node:path";
-import { isReadOnlyCommand } from "../../src/project/permissions.js";
 import type { Redactor } from "../../src/project/redact.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import type { Host } from "./host.js";
@@ -50,10 +49,10 @@ interface Observer {
 }
 
 /** Whether a call could change the files the checks run on, or run the checks themselves. */
-function couldChange(tool: string, input: unknown, root: string): boolean {
+function couldChange(tool: string, input: unknown, { rules }: Workspace): boolean {
   if (FILE_TOOLS.has(tool) || tool === "run_checks") return true;
   const command = (input as { command?: unknown } | undefined)?.command;
-  return tool === "bash" && typeof command === "string" && !isReadOnlyCommand(command, root);
+  return tool === "bash" && typeof command === "string" && !rules.onlyReads(command);
 }
 
 /**
@@ -67,13 +66,13 @@ export function observing(tool: AnyTool, observer: Observer): AnyTool {
   return {
     ...tool,
     async do(input, display, glove, signal, ...rest) {
-      if (observer.baseline && couldChange(tool.name, input, observer.ws.root)) await observer.baseline.settled();
+      if (observer.baseline && couldChange(tool.name, input, observer.ws)) await observer.baseline.settled();
       const result = await tool.do(input, display, glove, signal, ...rest);
       if (tool.name === "run_checks") return result;
       if (result.status !== "success") return result;
       const args = (input ?? {}) as { path?: unknown; command?: unknown };
       if (tool.name === "bash") {
-        if (typeof args.command === "string" && !isReadOnlyCommand(args.command, observer.ws.root)) observer.changes.command();
+        if (typeof args.command === "string" && !observer.ws.rules.onlyReads(args.command)) observer.changes.command();
         return result;
       }
       if (typeof args.path !== "string") return result;

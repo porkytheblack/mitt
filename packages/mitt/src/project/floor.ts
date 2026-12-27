@@ -1,14 +1,14 @@
 import type { RunConfig } from "./config.js";
 import { mcpFloor, type McpRulePlaces } from "./mcp-permissions.js";
 import { realOfNearest } from "./paths.js";
-import { SYSTEM_SCRATCH, approvalFloor } from "./permissions.js";
+import type { Rules } from "./rules.js";
 
 /** Where a call is made, with the person's rules there as they are now. */
 export interface CallPlace {
   readonly config: RunConfig;
   readonly mcp: McpRulePlaces;
-  /** The folder the session works in. */
-  readonly root: string;
+  /** Those of the place the session works in. */
+  readonly rules: Rules;
   /** Where the files are that the person handed the session: the agent's to work on, as its scratch files are. */
   readonly uploads: string;
 }
@@ -18,8 +18,8 @@ export interface CallPlace {
  * answer for them: auto mode's reviewer, `mitt run --yes`, or another agent
  * that drives the session. Undefined when one of those may.
  */
-export const personFloor = ({ config, mcp, root, uploads }: CallPlace, tool: string, input: unknown): string | undefined =>
-  approvalFloor(config, tool, input, root, [...SYSTEM_SCRATCH, uploads, realOfNearest(uploads)]) ?? mcpFloor(mcp, tool);
+export const personFloor = ({ config, mcp, rules, uploads }: CallPlace, tool: string, input: unknown): string | undefined =>
+  rules.floor(config, tool, input, [uploads, realOfNearest(uploads)]) ?? mcpFloor(mcp, tool);
 
 /** Why Mitt asks about a call, where the tool alone says it. */
 export function whyAsked(tool: string): string | undefined {

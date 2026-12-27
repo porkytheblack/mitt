@@ -1,4 +1,3 @@
-import { readdir, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { Places } from "./places.js";
 
@@ -23,7 +22,7 @@ export async function folderFiles(places: Places, folder: string): Promise<Folde
   const left: string[] = [];
 
   const visit = async (dir: string, within: string): Promise<void> => {
-    const entries = await readdir(dir, { withFileTypes: true });
+    const entries = await places.ws.files.readdir(dir, { withFileTypes: true });
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const path = join(dir, entry.name);
       const name = `${within}${entry.name}`;
@@ -50,7 +49,8 @@ async function linkedFile(places: Places, link: string): Promise<{ readonly path
   } catch {
     return { problem: "a link that leads elsewhere" };
   }
-  const path = await realpath(link).catch(() => undefined);
+  const { files } = places.ws;
+  const path = await files.realpath(link).catch(() => undefined);
   if (path === undefined) return { problem: "a link to nothing" };
-  return (await stat(path)).isFile() ? { path } : { problem: "a link to a folder" };
+  return (await files.stat(path)).isFile() ? { path } : { problem: "a link to a folder" };
 }

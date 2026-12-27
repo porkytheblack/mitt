@@ -1,8 +1,6 @@
-import { readFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 import { frameworkBlock, frameworkTag, type Message } from "glove-core";
 import { sniffImage } from "mitt-daemon";
-import { isSecretPath } from "../../src/project/permissions.js";
 import type { Places } from "../../src/project/places.js";
 import { expandHome } from "../../src/project/plugins/sources.js";
 import type { Redactor } from "../../src/project/redact.js";
@@ -103,8 +101,8 @@ async function mentioned(text: string, { places, agents }: MentionOptions): Prom
 /** What the first of these names that is a file or a folder stands for. */
 async function firstFound(ws: Workspace, names: ReadonlyArray<string>): Promise<Found | undefined> {
   for (const name of names) {
-    const path = resolve(ws.root, expandHome(name));
-    const info = await stat(path).catch(() => undefined);
+    const path = resolve(ws.root, expandHome(name, ws.computer.home));
+    const info = await ws.files.stat(path).catch(() => undefined);
     if (!info?.isFile() && !info?.isDirectory()) continue;
     const inside = await ws.resolve(path).then(() => true, () => false);
     return { kind: info.isDirectory() ? "folder" : "file", path, name: inside ? ws.display(path) : name, inside, size: info.size };
@@ -115,10 +113,10 @@ async function firstFound(ws: Workspace, names: ReadonlyArray<string>): Promise<
 /** What goes with the message for a file or a folder, or why nothing does. */
 async function contentsOf(places: Places, { kind, path, inside, size }: Found, signal?: AbortSignal): Promise<{ readonly body: string } | { readonly problem: string }> {
   if (!inside) return { problem: "outside the project, so it is not attached" };
-  if (isSecretPath(path)) return { problem: "it may hold credentials, so it is not attached" };
+  if (places.isSecret(path)) return { problem: "it may hold credentials, so it is not attached" };
   if (kind === "folder") return { body: await listing(places, path, signal) };
   if (size > MAX_FILE_BYTES) return { problem: `too large to attach (${Math.round(size / 1024)} KB): read the parts you need` };
-  const bytes = await readFile(path).catch(() => undefined);
+  const bytes = await places.ws.files.readFile(path).catch(() => undefined);
   if (!bytes) return { problem: "it can't be read" };
   if (sniffImage(bytes)) return { problem: "an image: look at it with view_image" };
   if (isBinary(bytes)) return { problem: "not a text file, so it is not attached" };

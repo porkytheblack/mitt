@@ -1,10 +1,10 @@
-import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { outputOf } from "mitt-daemon/computer";
 import { statePath } from "../state/paths.js";
 import type { CheckResult } from "./checks.js";
-import { runShell } from "./shell.js";
+import { runShell, type ShellPlace } from "./shell.js";
 
 /**
  * What Mitt remembers of a project's checks: their results on a given
@@ -38,10 +38,10 @@ const KEPT_OUTPUT = 2_000;
  * untracked file (not ignored) by its content. Undefined outside git. Writes
  * nothing to the repository: `git hash-object` without -w only hashes.
  */
-export async function treeFingerprint(root: string, signal?: AbortSignal): Promise<string | undefined> {
-  const head = await runShell("git rev-parse HEAD 2>/dev/null || echo none", { cwd: root, timeoutMs: 10_000, ...(signal ? { signal } : {}) });
+export async function treeFingerprint(place: ShellPlace, signal?: AbortSignal): Promise<string | undefined> {
+  const head = await runShell(place, "git rev-parse HEAD 2>/dev/null || echo none", { timeoutMs: 10_000, signal });
   if (head.exitCode !== 0) return undefined;
-  const status = await runShell("git status --porcelain=v1 -z --untracked-files=all", { cwd: root, timeoutMs: 30_000, maxOutput: 4_000_000, ...(signal ? { signal } : {}) });
+  const status = await runShell(place, "git status --porcelain=v1 -z --untracked-files=all", { timeoutMs: 30_000, maxOutput: 4_000_000, signal });
   if (status.exitCode !== 0) return undefined;
   const paths: string[] = [];
   const entries = status.output.split("\0");
@@ -56,13 +56,13 @@ export async function treeFingerprint(root: string, signal?: AbortSignal): Promi
   paths.sort();
   const hash = createHash("sha256").update(head.output.trim());
   const files: string[] = [];
-  for (const path of paths) {
-    const found = await stat(join(root, path)).catch(() => undefined);
-    if (found?.isFile()) files.push(path);
-    else hash.update(`\0${path}\0${found ? "not a file" : "deleted"}`);
-  }
+  const found = await Promise.all(paths.map((path) => place.computer.files.stat(join(place.root, path)).catch(() => undefined)));
+  paths.forEach((path, index) => {
+    if (found[index]?.isFile()) files.push(path);
+    else hash.update(`\0${path}\0${found[index] ? "not a file" : "deleted"}`);
+  });
   if (files.length) {
-    const ids = await hashObjects(root, files, signal);
+    const ids = await hashObjects(place, files, signal).catch(() => undefined);
     if (!ids || ids.length !== files.length) return undefined;
     files.forEach((path, index) => hash.update(`\0${path}\0${ids[index]}`));
   }
@@ -70,16 +70,10 @@ export async function treeFingerprint(root: string, signal?: AbortSignal): Promi
 }
 
 /** Each file's git object id, from `git hash-object --stdin-paths`, which writes nothing. */
-function hashObjects(root: string, files: ReadonlyArray<string>, signal?: AbortSignal): Promise<string[] | undefined> {
-  return new Promise((resolve) => {
-    const child = spawn("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: root, stdio: ["pipe", "pipe", "ignore"], ...(signal ? { signal } : {}) });
-    let output = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => (output += chunk));
-    child.on("error", () => resolve(undefined));
-    child.on("close", (code) => resolve(code === 0 ? output.trim().split("\n") : undefined));
-    child.stdin.end(files.map((file) => `${file}\n`).join(""));
-  });
+async function hashObjects({ root, computer }: ShellPlace, files: ReadonlyArray<string>, signal?: AbortSignal): Promise<string[] | undefined> {
+  const git = await computer.start("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: root, input: true });
+  const { exitCode, stdout } = await outputOf(git, { input: files.map((file) => `${file}\n`).join(""), signal });
+  return exitCode === 0 ? stdout.trim().split("\n") : undefined;
 }
 
 const ANSI = new RegExp(String.fromCharCode(27) + "\\[[0-9;]*[A-Za-z]", "g");

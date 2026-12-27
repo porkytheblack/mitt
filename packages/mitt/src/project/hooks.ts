@@ -6,7 +6,7 @@ import { parseJson } from "./json.js";
 import { fillRoot, type Root } from "./plugins/roots.js";
 import type { Origin } from "./plugins/types.js";
 import type { Redactor } from "./redact.js";
-import { commandEnv } from "./shell.js";
+import { commandEnv } from "./computer.js";
 import { hash, type TrustItem } from "./trust.js";
 
 /**

@@ -1,11 +1,12 @@
-import { access, readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { GloveFoldArgs } from "glove-core";
+import type { Computer, ComputerFiles } from "mitt-daemon/computer";
 import { z } from "zod";
 import { isSecretName } from "../../../src/project/permissions.js";
 import type { Places } from "../../../src/project/places.js";
 import { runShell } from "../../../src/project/shell.js";
 import { shellQuote } from "../../../src/project/shell-parse.js";
+import type { Workspace } from "../../../src/project/workspace.js";
 import { fail, guarded, ok } from "./result.js";
 
 const MAX_MATCHES = 200;
@@ -14,11 +15,11 @@ const MAX_LISTED = 500;
 /** What builds and packages leave: nobody's work, and a great many files. */
 const IGNORED_DIRS = new Set([".git", "node_modules", ".next", "dist", "build", "target", ".venv", "__pycache__", ".turbo", ".cache"]);
 
-async function walk(dir: string, out: string[], limit: number): Promise<void> {
+async function walk(files: ComputerFiles, dir: string, out: string[], limit: number): Promise<void> {
   if (out.length >= limit) return;
   let entries;
   try {
-    entries = await readdir(dir, { withFileTypes: true });
+    entries = await files.readdir(dir, { withFileTypes: true });
   } catch {
     return;
   }
@@ -26,14 +27,14 @@ async function walk(dir: string, out: string[], limit: number): Promise<void> {
     if (out.length >= limit) return;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!IGNORED_DIRS.has(entry.name)) await walk(full, out, limit);
+      if (!IGNORED_DIRS.has(entry.name)) await walk(files, full, out, limit);
     } else {
       out.push(full);
     }
   }
 }
 
-const isGitRepo = (root: string): Promise<boolean> => access(join(root, ".git")).then(() => true, () => false);
+const isGitRepo = ({ root, files }: Workspace): Promise<boolean> => files.access(join(root, ".git")).then(() => true, () => false);
 
 function globToRegExp(glob: string): RegExp {
   let source = "";
@@ -55,14 +56,14 @@ function globToRegExp(glob: string): RegExp {
 
 /** The files under a folder: in the project's git repository all but the ones it ignores, elsewhere all but what builds and packages leave. */
 export async function filesUnder(places: Places, dir: string, signal?: AbortSignal): Promise<string[]> {
-  const { root } = places.ws;
-  if (!places.isBeside(dir) && (await isGitRepo(root))) {
-    const listed = await runShell(`git ls-files -z -co --exclude-standard -- ${shellQuote(places.display(dir))}`, { cwd: root, signal, maxOutput: 2_000_000 });
-    return listed.output.split("\0").filter(Boolean).map((file) => join(root, file));
+  const { ws } = places;
+  if (!places.isBeside(dir) && (await isGitRepo(ws))) {
+    const listed = await runShell(ws, `git ls-files -z -co --exclude-standard -- ${shellQuote(places.display(dir))}`, { signal, maxOutput: 2_000_000 });
+    return listed.output.split("\0").filter(Boolean).map((file) => join(ws.root, file));
   }
-  const files: string[] = [];
-  await walk(dir, files, 20_000);
-  return files;
+  const found: string[] = [];
+  await walk(ws.files, dir, found, 20_000);
+  return found;
 }
 
 export function listTool(places: Places): GloveFoldArgs<{ path?: string; pattern?: string }> {
@@ -88,8 +89,14 @@ export function listTool(places: Places): GloveFoldArgs<{ path?: string; pattern
   };
 }
 
-let ripgrep: Promise<boolean> | undefined;
-const hasRipgrep = () => (ripgrep ??= runShell("command -v rg", { cwd: "/" }).then((result) => result.exitCode === 0));
+/** Whether each computer has ripgrep, once it is known. */
+const ripgrep = new WeakMap<Computer, boolean>();
+
+async function hasRipgrep({ computer }: Workspace): Promise<boolean> {
+  const known = ripgrep.get(computer) ?? (await runShell({ root: "/", computer }, "command -v rg")).exitCode === 0;
+  ripgrep.set(computer, known);
+  return known;
+}
 
 interface Search {
   readonly pattern: string;
@@ -102,13 +109,13 @@ interface Search {
 }
 
 /** The command that searches: ripgrep, else git's own search in a repository, else grep. */
-async function searchCommand(root: string, { pattern, target, beside, include, ignoreCase }: Search): Promise<string> {
+async function searchCommand(ws: Workspace, { pattern, target, beside, include, ignoreCase }: Search): Promise<string> {
   const flags = ignoreCase ? "-i" : "";
   const what = `-e ${shellQuote(pattern)} -- `;
-  if (await hasRipgrep()) {
+  if (await hasRipgrep(ws)) {
     return `rg -n --no-heading --with-filename --color never ${beside ? "--no-ignore --hidden" : ""} ${flags} ${include ? `-g ${shellQuote(include)}` : ""} ${what}${shellQuote(target)}`;
   }
-  if (!beside && (await isGitRepo(root))) {
+  if (!beside && (await isGitRepo(ws))) {
     return `git -c core.quotePath=false grep -n -I -E --untracked ${flags} ${what}${shellQuote(include ? join(target, `**/${include}`) : target)}`;
   }
   const skip = [...IGNORED_DIRS].map((dir) => `--exclude-dir=${shellQuote(dir)}`).join(" ");
@@ -132,16 +139,16 @@ export function grepTool(places: Places): GloveFoldArgs<{ pattern: string; path?
     requiresPermission: ({ path }) => path !== undefined && places.asks(path),
     async do({ pattern, path = ".", include, ignore_case }, _display, _glove, signal) {
       return guarded(async () => {
-        const { root } = places.ws;
+        const { ws } = places;
         const target = await places.resolve(path);
-        const command = await searchCommand(root, { pattern, target: places.display(target), beside: places.isBeside(target), include, ignoreCase: ignore_case });
-        const result = await runShell(command, { cwd: root, signal, maxOutput: 400_000 });
+        const command = await searchCommand(ws, { pattern, target: places.display(target), beside: places.isBeside(target), include, ignoreCase: ignore_case });
+        const result = await runShell(ws, command, { signal, maxOutput: 400_000 });
         // 1 is no matches; anything above is a search that didn't work.
         if (result.exitCode !== 0 && result.exitCode !== 1) return fail(`Search failed: ${result.output.slice(0, 2_000)}`);
         const lines = result.output.split("\n").filter(Boolean);
         // A search of a folder reaches files nobody named. Those that may hold credentials are asked for one by one.
-        const folder = await stat(target).then((info) => info.isDirectory(), () => false);
-        const secret = new Set(folder ? lines.map(fileOf).filter((file) => isSecretName(basename(file))) : []);
+        const folder = await ws.files.stat(target).then((info) => info.isDirectory(), () => false);
+        const secret = new Set(folder && !ws.sandboxed ? lines.map(fileOf).filter((file) => isSecretName(basename(file))) : []);
         const found = lines.filter((line) => !secret.has(fileOf(line)));
         const shown = found.slice(0, MAX_MATCHES).map((line) => (line.length > 300 ? `${line.slice(0, 300)}…` : line));
         return ok([

@@ -141,7 +141,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
         viewer,
         background,
         changes: new TurnChanges(),
-        baseline: Baseline.forProject(ws.root),
+        baseline: Baseline.forWorkspace(ws),
         mcp: () => (mcp ??= mcpTools({ servers: catalogue.mcp, trusted, live, mode, redact, host, emit })),
         browser: async () => {
           if (!browserOn(config) || without.has("browser")) return undefined;

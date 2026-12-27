@@ -19,3 +19,6 @@ export const isCatchAll = (pattern: string): boolean => pattern.replace(/[*?\s]/
 
 /** How much of a pattern is said outright: the more, the more specific. */
 export const literalLength = (pattern: string): number => pattern.replace(/[*?]/g, "").length;
+
+/** What a pattern says outright: `git push *--force*` says `git push` and `--force`. */
+export const literalsOf = (pattern: string): string[] => pattern.split(/[*?]+/).map((words) => words.trim()).filter(Boolean);

@@ -1,27 +1,53 @@
-import { realpath } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, relative, resolve } from "node:path";
+import type { Computer, ComputerFiles } from "mitt-daemon/computer";
+import { agentsComputer } from "./computer.js";
+import { inside } from "./paths.js";
+import { folderRules, sandboxRules, type Rules } from "./rules.js";
 
 /**
- * The project Mitt works in: one directory, usually a git checkout. Every
- * path a tool takes resolves inside it, through symlinks too.
+ * Where Mitt works: one directory, usually a git checkout, the computer it
+ * is on, and what goes there without asking.
  */
 export class Workspace {
-  private constructor(readonly root: string) {}
+  private constructor(
+    readonly root: string,
+    /** The computer its files are on and its commands run on. */
+    readonly computer: Computer,
+    /** A machine of the session's own: nothing on it is the person's, and all of it is there for the agent to use. */
+    readonly sandboxed: boolean,
+    readonly rules: Rules,
+  ) {}
 
+  /** A project on this computer, or a worktree of one. */
   static async open(root: string): Promise<Workspace> {
-    return new Workspace(await realpath(root));
+    const real = await agentsComputer.files.realpath(root);
+    return new Workspace(real, agentsComputer, false, folderRules(real));
   }
 
-  /** The absolute path for a path the model gave, or an error if it leaves the project. */
+  /** A copy of a project on a machine that was made for the session. */
+  static sandbox(root: string, computer: Computer): Workspace {
+    return new Workspace(root, computer, true, sandboxRules);
+  }
+
+  get files(): ComputerFiles {
+    return this.computer.files;
+  }
+
+  /**
+   * The absolute path for one the model wants to write. On the person's
+   * computer that is in the project, through symlinks too, or an error; in a
+   * sandbox it is anywhere.
+   */
   async resolve(path: string): Promise<string> {
-    const target = isAbsolute(path) ? resolve(path) : resolve(this.root, path);
-    if (!this.contains(target)) throw new OutsideWorkspaceError(path);
+    const target = resolve(this.root, path);
+    if (this.sandboxed) return target;
+    if (!inside(target, this.root)) throw new OutsideWorkspaceError(path);
     // The nearest part that exists decides where a symlink really points.
     let existing = target;
     for (;;) {
       try {
-        const real = await realpath(existing);
-        if (!this.contains(real)) throw new OutsideWorkspaceError(path);
+        const real = await this.files.realpath(existing);
+        if (!inside(real, this.root)) throw new OutsideWorkspaceError(path);
         return target;
       } catch (error) {
         if (error instanceof OutsideWorkspaceError) throw error;
@@ -33,14 +59,9 @@ export class Workspace {
     }
   }
 
-  /** A path relative to the root, for showing to the model and the person. */
+  /** A path as the model and the person are shown it: relative in the project, whole outside of it. */
   display(path: string): string {
-    const rel = relative(this.root, path);
-    return rel === "" ? "." : rel;
-  }
-
-  private contains(path: string): boolean {
-    return path === this.root || path.startsWith(this.root + sep);
+    return inside(path, this.root) ? relative(this.root, path) || "." : path;
   }
 }
 

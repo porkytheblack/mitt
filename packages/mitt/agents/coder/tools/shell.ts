@@ -1,11 +1,10 @@
 import type { GloveFoldArgs } from "glove-core";
 import { z } from "zod";
 import type { RunConfig } from "../../../src/project/config.js";
-import { bashDecision } from "../../../src/project/permissions.js";
 import { checksReport, runChecks } from "../../../src/project/checks.js";
-import { runShell, startBackground, type BackgroundCommand } from "../../../src/project/shell.js";
+import { runShell, startBackground, type BackgroundCommand, type ShellPlace } from "../../../src/project/shell.js";
 import type { Workspace } from "../../../src/project/workspace.js";
-import { fail, ok, refused } from "./result.js";
+import { fail, guarded, ok, refused } from "./result.js";
 
 const BASH_INPUT = z.object({
   command: z.string().min(1),
@@ -25,16 +24,22 @@ const FIRST_OUTPUT_MS = 2_500;
  */
 export class BackgroundCommands {
   private readonly commands = new Map<string, BackgroundCommand>();
+  private starting = 0;
   private next = 0;
 
-  start(command: string, cwd: string): { readonly id: string; readonly handle: BackgroundCommand } {
-    if ([...this.commands.values()].filter((handle) => handle.running).length >= MAX_BACKGROUND) {
+  async start(place: ShellPlace, command: string): Promise<{ readonly id: string; readonly handle: BackgroundCommand }> {
+    if (this.starting + [...this.commands.values()].filter((handle) => handle.running).length >= MAX_BACKGROUND) {
       throw new Error(`${MAX_BACKGROUND} background commands are running already. Stop one with bash_output (stop: true) first.`);
     }
-    const id = `bg${++this.next}`;
-    const handle = startBackground(command, { cwd });
-    this.commands.set(id, handle);
-    return { id, handle };
+    this.starting++;
+    try {
+      const handle = await startBackground(place, command);
+      const id = `bg${++this.next}`;
+      this.commands.set(id, handle);
+      return { id, handle };
+    } finally {
+      this.starting--;
+    }
   }
 
   get(id: string): BackgroundCommand | undefined {
@@ -49,7 +54,6 @@ export class BackgroundCommands {
   async stopAll(): Promise<void> {
     await Promise.all([...this.commands.values()].map((handle) => handle.stop()));
   }
-
 }
 
 const status = (read: { running: boolean; exitCode: number | null; signal: NodeJS.Signals | null }) =>
@@ -71,43 +75,41 @@ export function bashTool(
     description: [
       "Run a shell command with bash in the project root and get its combined output and exit code.",
       "Use it for builds, tests, git and package managers. Prefer read_file, list and grep for reading files.",
-      "Commands that only read inside the project run straight away; others may need the user's approval, and so do edits to mitt.json, .git and CI files and anything that touches credentials.",
+      ws.sandboxed
+        ? "It runs on a machine made for this session alone, where nothing is the user's: install what the work needs and change what you like, without asking."
+        : "Commands that only read inside the project run straight away; others may need the user's approval, and so do edits to mitt.json, .git and CI files and anything that touches credentials.",
       "Nothing is interactive: pass flags such as --yes, and never start a pager or an editor.",
       ...(background
         ? ["A command that doesn't exit by itself (a dev server, a watcher) takes background: true: it returns after its first output and keeps running until you stop it with bash_output or this turn ends; bash_output reads what it prints. Anything else a command leaves running when it ends is stopped."]
         : ["Nothing a command starts outlives it: to use a server, start it, use it and stop it in the same command (`npx serve -l 4173 dist > /tmp/serve.log 2>&1 & pid=$!; sleep 2; curl -s localhost:4173; kill $pid`)."]),
     ].join(" "),
     inputSchema: background ? BASH_INPUT.extend({ background: z.boolean().optional().describe("Start it and leave it running for the rest of this turn: a dev server, a watcher") }) : BASH_INPUT,
-    requiresPermission: async ({ command }) => bashDecision(await current(), command, ws.root) === "ask",
+    requiresPermission: async ({ command }) => ws.rules.bash(await current(), command) === "ask",
     async do({ command, timeout_ms, background: inBackground }, _display, _glove, signal) {
-      if (bashDecision(await current(), command, ws.root) === "deny") return refused(`The command \`${command}\``);
-      if (inBackground && background) return startInBackground(background, command, ws.root, signal);
-      const result = await runShell(command, { cwd: ws.root, timeoutMs: timeout_ms, signal });
-      const status = result.timedOut
-        ? `timed out after ${timeout_ms ?? 120_000} ms`
-        : result.aborted
-          ? "stopped"
-          : result.signal
-            ? `killed by ${result.signal}`
-            : `exit code ${result.exitCode}`;
-      const left = result.leftRunning
-        ? `\n[it left something running in the background, which was stopped: ${background ? "start a server with background: true" : "start, use and stop a server within one command"}]`
-        : "";
-      const data = `$ ${command}\n${result.output || "(no output)"}\n[${status}]${left}`;
-      if (result.aborted) return { status: "aborted", data, message: "The user stopped the command." };
-      return result.exitCode === 0 ? ok(data) : fail(`Command failed (${status}).`, data);
+      if (ws.rules.bash(await current(), command) === "deny") return refused(`The command \`${command}\``);
+      return guarded(async () => {
+        if (inBackground && background) return startInBackground(background, ws, command, signal);
+        const result = await runShell(ws, command, { timeoutMs: timeout_ms, signal });
+        const status = result.timedOut
+          ? `timed out after ${timeout_ms ?? 120_000} ms`
+          : result.aborted
+            ? "stopped"
+            : result.signal
+              ? `killed by ${result.signal}`
+              : `exit code ${result.exitCode}`;
+        const left = result.leftRunning
+          ? `\n[it left something running in the background, which was stopped: ${background ? "start a server with background: true" : "start, use and stop a server within one command"}]`
+          : "";
+        const data = `$ ${command}\n${result.output || "(no output)"}\n[${status}]${left}`;
+        if (result.aborted) return { status: "aborted", data, message: "The user stopped the command." };
+        return result.exitCode === 0 ? ok(data) : fail(`Command failed (${status}).`, data);
+      });
     },
   };
 }
 
-async function startInBackground(commands: BackgroundCommands, command: string, cwd: string, signal?: AbortSignal) {
-  let started;
-  try {
-    started = commands.start(command, cwd);
-  } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
-  }
-  const { id, handle } = started;
+async function startInBackground(commands: BackgroundCommands, place: ShellPlace, command: string, signal?: AbortSignal) {
+  const { id, handle } = await commands.start(place, command);
   // Long enough to catch a quick failure or a server's "listening on" line.
   await Promise.race([handle.done, new Promise((resolve) => setTimeout(resolve, FIRST_OUTPUT_MS)), new Promise((resolve) => signal?.addEventListener("abort", resolve, { once: true }))]);
   const read = handle.read();
@@ -155,10 +157,12 @@ export function runChecksTool(ws: Workspace, config: RunConfig): GloveFoldArgs<{
       const selected = wanted?.length ? wanted : names;
       const unknown = selected.filter((name) => !(name in checks));
       if (unknown.length) return fail(`No check named ${unknown.join(", ")}. Configured: ${names.join(", ")}.`);
-      const run = await runChecks(ws.root, checks, selected, signal);
-      const { summary, detail } = checksReport(run.results);
-      if (run.aborted) return { status: "aborted", data: detail, message: "The user stopped the checks." };
-      return run.results.every((result) => result.passed) ? ok(`${summary}\n\n${detail}`) : fail(summary, detail);
+      return guarded(async () => {
+        const run = await runChecks(ws, checks, selected, signal);
+        const { summary, detail } = checksReport(run.results);
+        if (run.aborted) return { status: "aborted", data: detail, message: "The user stopped the checks." };
+        return run.results.every((result) => result.passed) ? ok(`${summary}\n\n${detail}`) : fail(summary, detail);
+      });
     },
   };
 }

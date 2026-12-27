@@ -18,7 +18,7 @@ import {
 } from "../src/project/permissions.js";
 import { REDACTED, makeRedactor, redactDeep, secretValues } from "../src/project/redact.js";
 import { parseShell, type Command } from "../src/project/shell-parse.js";
-import { commandEnv } from "../src/project/shell.js";
+import { commandEnv } from "../src/project/computer.js";
 import { Places } from "../src/project/places.js";
 import { Workspace } from "../src/project/workspace.js";
 import { mittTools, type AnyTool } from "../agents/coder/tools/index.js";

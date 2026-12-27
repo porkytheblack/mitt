@@ -1,9 +1,7 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import type { GloveFoldArgs } from "glove-core";
 import { z } from "zod";
 import type { MittConfig } from "../../../src/project/config.js";
-import { editPathDecision } from "../../../src/project/permissions.js";
 import type { Places } from "../../../src/project/places.js";
 import type { Workspace } from "../../../src/project/workspace.js";
 import { fail, guarded, ok, refused } from "./result.js";
@@ -40,9 +38,9 @@ export function readFileTool(places: Places): GloveFoldArgs<{ path: string; offs
     async do({ path, offset, limit }) {
       return guarded(async () => {
         const file = await places.resolve(path);
-        const info = await stat(file);
+        const info = await places.ws.files.stat(file);
         if (info.isDirectory()) return fail(`${path} is a directory. Use list to see what is in it.`);
-        const bytes = await readFile(file);
+        const bytes = await places.ws.files.readFile(file);
         if (isBinary(bytes)) return fail(`${path} looks like a binary file (${info.size} bytes); it was not read.`);
         return ok(`${places.display(file)}\n${numbered(bytes.toString("utf8"), offset, limit)}`);
       });
@@ -52,6 +50,8 @@ export function readFileTool(places: Places): GloveFoldArgs<{ path: string; offs
 
 // ── Writing ────────────────────────────────────────────────────────────────
 
+const decisionOn = (ws: Workspace, config: MittConfig, path: string) => ws.rules.edit(config, resolve(ws.root, path));
+
 export function writeFileTool(ws: Workspace, config: MittConfig): GloveFoldArgs<{ path: string; content: string }> {
   return {
     name: "write_file",
@@ -60,14 +60,14 @@ export function writeFileTool(ws: Workspace, config: MittConfig): GloveFoldArgs<
       path: z.string().describe("File path, relative to the project root"),
       content: z.string().describe("The complete new contents"),
     }),
-    requiresPermission: ({ path }) => editPathDecision(config, resolve(ws.root, path), ws.root) === "ask",
+    requiresPermission: ({ path }) => decisionOn(ws, config, path) === "ask",
     async do({ path, content }) {
-      if (editPathDecision(config, resolve(ws.root, path), ws.root) === "deny") return refused("Writing files");
+      if (decisionOn(ws, config, path) === "deny") return refused("Writing files");
       return guarded(async () => {
         const file = await ws.resolve(path);
-        const existed = await stat(file).then((info) => info.isFile(), () => false);
-        await mkdir(dirname(file), { recursive: true });
-        await writeFile(file, content);
+        const existed = await ws.files.stat(file).then((info) => info.isFile(), () => false);
+        await ws.files.mkdir(dirname(file), { recursive: true });
+        await ws.files.writeFile(file, content);
         const lines = content === "" ? 0 : content.split("\n").length;
         return ok(`${existed ? "Replaced" : "Created"} ${ws.display(file)} (${lines} lines).`);
       });
@@ -85,18 +85,18 @@ export function editFileTool(ws: Workspace, config: MittConfig): GloveFoldArgs<{
       new_string: z.string().describe("The text to put in its place"),
       replace_all: z.boolean().optional().describe("Replace every occurrence instead of exactly one"),
     }),
-    requiresPermission: ({ path }) => editPathDecision(config, resolve(ws.root, path), ws.root) === "ask",
+    requiresPermission: ({ path }) => decisionOn(ws, config, path) === "ask",
     async do({ path, old_string, new_string, replace_all }) {
-      if (editPathDecision(config, resolve(ws.root, path), ws.root) === "deny") return refused("Editing files");
+      if (decisionOn(ws, config, path) === "deny") return refused("Editing files");
       return guarded(async () => {
         if (old_string === new_string) return fail("old_string and new_string are the same; nothing to change.");
         const file = await ws.resolve(path);
-        const text = await readFile(file, "utf8");
+        const text = await ws.files.readFile(file, "utf8");
         const count = text.split(old_string).length - 1;
         if (count === 0) return fail(`old_string was not found in ${ws.display(file)}. Read the file again and copy the text exactly.`);
         if (count > 1 && !replace_all) return fail(`old_string appears ${count} times in ${ws.display(file)}. Add surrounding lines to make it unique, or set replace_all.`);
         const updated = replace_all ? text.split(old_string).join(new_string) : text.replace(old_string, () => new_string);
-        await writeFile(file, updated);
+        await ws.files.writeFile(file, updated);
         const firstLine = text.slice(0, text.indexOf(old_string)).split("\n").length;
         return ok(`Edited ${ws.display(file)}: ${replace_all ? `${count} replacements` : `1 replacement at line ${firstLine}`}.`);
       });

@@ -1,4 +1,3 @@
-import { realpath, stat } from "node:fs/promises";
 import { extname } from "node:path";
 import type { GloveFoldArgs } from "glove-core";
 import { mediaTypeOf } from "mitt-daemon";
@@ -73,19 +72,20 @@ async function goodsOf({ path, value, name }: DeliverInput, places: Places): Pro
 }
 
 async function onDisk(path: string, places: Places): Promise<Goods> {
+  const { files } = places.ws;
   const target = await places.resolve(path);
   if (places.isSecret(path)) throw new NotDeliverable(`${path} may hold credentials, so it isn't handed over. Tell the user what you would have given them.`);
-  const info = await stat(target).catch(() => undefined);
+  const info = await files.stat(target).catch(() => undefined);
   if (!info) throw new NotDeliverable(`${path} isn't there.`);
   // Where it really is: the daemon takes no links.
-  const real = await realpath(target);
+  const real = await files.realpath(target);
   const shown = places.display(target);
   const source = shown === "." ? {} : { source: shown };
   if (info.isFile()) return { what: { file: real, ...source } };
   if (!info.isDirectory()) throw new NotDeliverable(`${path} is neither a file nor a folder.`);
-  const { files, left } = await folderFiles(places, real);
-  if (files.length === 0) throw new NotDeliverable(`There is nothing in ${path} to hand over${left.length ? `, but for ${left.join(", ")}` : ""}.`);
-  return { what: { files, folder: real, ...source }, left };
+  const { files: held, left } = await folderFiles(places, real);
+  if (held.length === 0) throw new NotDeliverable(`There is nothing in ${path} to hand over${left.length ? `, but for ${left.join(", ")}` : ""}.`);
+  return { what: { files: held, folder: real, ...source }, left };
 }
 
 /** A value as it was meant: a named file's text, or JSON, also when the model wrote that down as a string. */

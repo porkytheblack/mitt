@@ -21,6 +21,7 @@ const { contextBudget, maxOutputOf, thinkingLevels } = await import("../src/mode
 const { sessionChoiceOf, sessionModel } = await import("../src/models/session.js");
 const { costOf, formatCost, priceUsage } = await import("../src/models/cost.js");
 const { CheckMemory, compareChecks, failureSignature, remembered, treeFingerprint } = await import("../src/project/check-memory.js");
+const { agentsComputer } = await import("../src/project/computer.js");
 
 after(async () => {
   for (const [key, value] of Object.entries(saved)) {
@@ -335,15 +336,16 @@ describe("the checks before a turn", () => {
     const root = await mkdtemp(join(scratch, "repo-"));
     await run("git", ["init", "-q"], { cwd: root });
     await writeFile(join(root, "a.txt"), "one\n");
-    const first = await treeFingerprint(root);
+    const fingerprint = (root: string) => treeFingerprint({ root, computer: agentsComputer });
+    const first = await fingerprint(root);
     assert.ok(first);
-    assert.equal(await treeFingerprint(root), first, "the same tree, the same fingerprint");
+    assert.equal(await fingerprint(root), first, "the same tree, the same fingerprint");
     await writeFile(join(root, "a.txt"), "two\n");
-    const second = await treeFingerprint(root);
+    const second = await fingerprint(root);
     assert.notEqual(second, first);
     await writeFile(join(root, "a.txt"), "one\n");
-    assert.equal(await treeFingerprint(root), first, "back as it was, back to the same fingerprint");
-    assert.equal(await treeFingerprint(await mkdtemp(join(scratch, "plain-"))), undefined, "no fingerprint outside git");
+    assert.equal(await fingerprint(root), first, "back as it was, back to the same fingerprint");
+    assert.equal(await fingerprint(await mkdtemp(join(scratch, "plain-"))), undefined, "no fingerprint outside git");
 
     const memory = new CheckMemory(join(scratch, "checks", "memory.json"));
     const checks = { test: "npm test" };

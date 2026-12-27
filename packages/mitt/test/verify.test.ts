@@ -8,6 +8,7 @@ import { after, before, test } from "node:test";
 import { Baseline } from "../agents/coder/baseline.js";
 import { TurnChanges } from "../agents/coder/changes.js";
 import { CheckMemory } from "../src/project/check-memory.js";
+import { agentsComputer as computer } from "../src/project/computer.js";
 import { verifyPlan, verifyTurn } from "../agents/coder/verify.js";
 import type { MittConfig } from "../src/project/config.js";
 import type { ChecksEvent } from "../src/protocol.js";
@@ -37,7 +38,7 @@ function turnWith(again: (message: string, changes: TurnChanges) => Promise<unkn
     events,
     messages,
     turn: {
-      root,
+      place: { root, computer },
       plan: verifyPlan(config({}))!,
       changes,
       signal: new AbortController().signal,
@@ -106,7 +107,7 @@ function baselineTurn(repo: string, plan: ReturnType<typeof verifyPlan> & object
     events,
     messages,
     turn: {
-      root: repo,
+      place: { root: repo, computer },
       plan,
       changes,
       baseline,
@@ -123,7 +124,7 @@ function baselineTurn(repo: string, plan: ReturnType<typeof verifyPlan> & object
 test("failures that were there before the turn don't send the agent back", async () => {
   const { repo, plan, memory, cleanup } = await repository();
   try {
-    const baseline = new Baseline(repo, memory);
+    const baseline = new Baseline({ root: repo, computer }, memory);
     baseline.start(plan, new AbortController().signal);
     await baseline.settled();
     await writeFile(join(repo, "app.txt"), "v2\n");
@@ -140,7 +141,7 @@ test("a check the turn broke still sends it back, saying it passed before", asyn
   const { repo, plan, memory, cleanup } = await repository();
   try {
     await writeFile(join(repo, "fixed"), "");
-    const baseline = new Baseline(repo, memory);
+    const baseline = new Baseline({ root: repo, computer }, memory);
     baseline.start(plan, new AbortController().signal);
     await baseline.settled();
     await rm(join(repo, "fixed"));
@@ -160,7 +161,7 @@ test("a check the turn broke still sends it back, saying it passed before", asyn
 test("the next turn starts from the last turn's checks, without running them again", async () => {
   const { repo, plan, memory, runs, cleanup } = await repository();
   try {
-    const first = new Baseline(repo, memory);
+    const first = new Baseline({ root: repo, computer }, memory);
     first.start(plan, new AbortController().signal);
     await first.settled();
     assert.equal(await runs(), 1);
@@ -168,11 +169,11 @@ test("the next turn starts from the last turn's checks, without running them aga
     const { turn } = baselineTurn(repo, plan, first, async () => "unused");
     await verifyTurn("done", turn);
     assert.equal(await runs(), 2, "the checks ran once after the turn");
-    const next = new Baseline(repo, memory);
+    const next = new Baseline({ root: repo, computer }, memory);
     next.start(plan, new AbortController().signal);
     assert.equal((await next.before())?.[0]?.passed, false);
     assert.equal(await runs(), 2, "the tree hadn't changed: Mitt knew how the checks stood");
-    const off = new Baseline(repo, memory);
+    const off = new Baseline({ root: repo, computer }, memory);
     off.start({ ...plan, baseline: false }, new AbortController().signal);
     assert.equal(await off.before(), undefined, "verify.baseline: false runs nothing first");
   } finally {

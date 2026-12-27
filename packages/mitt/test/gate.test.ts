@@ -5,6 +5,7 @@ import { WaitingCalls, gatedTools, type WaitingCall } from "../agents/coder/gate
 import { LiveSettings, liveOf, type PersonSettings } from "../agents/coder/live.js";
 import type { RunContext } from "../agents/coder/run-context.js";
 import { bashDecision } from "../src/project/permissions.js";
+import { folderRules } from "../src/project/rules.js";
 
 const root = "/nowhere/project";
 
@@ -61,7 +62,7 @@ describe("who answers a call that asks", () => {
     process.env.MITT_DEMO = "1";
     const events: string[] = [];
     const run = {
-      ws: { root }, config: {}, uploads: "/nowhere/uploads", redact: (text: string) => text, kit: { kit: {} }, catalogue: {},
+      ws: { root, rules: folderRules(root) }, config: {}, uploads: "/nowhere/uploads", redact: (text: string) => text, kit: { kit: {} }, catalogue: {},
       live: new LiveSettings({ mode: "build", config: {} }, async () => ({ thread: { mode: modes.length > 1 ? modes.shift() : modes[0] }, project: {} })),
       waiting: { add: () => events.push("waits") },
       emit: ({ type }: { type: string }) => events.push(type),

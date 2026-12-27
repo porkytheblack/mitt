@@ -104,7 +104,7 @@ async function finish(first: unknown, run: RunContext, ctx: AgentHandlerContext)
   let result = first;
   for (;;) {
     if (plan && run.changes.any) {
-      result = await verifyTurn(result, { root: run.ws.root, plan, changes: run.changes, signal: ctx.signal, emit: run.emit, again, baseline: run.baseline });
+      result = await verifyTurn(result, { place: run.ws, plan, changes: run.changes, signal: ctx.signal, emit: run.emit, again, baseline: run.baseline });
     }
     const note = await unfinished();
     if (note === undefined) return result;

@@ -7,7 +7,7 @@ import type { Workspace } from "../../src/project/workspace.js";
  * Runtime context, frozen per request, so the system prompt stays cacheable.
  */
 export async function gitStatus(ws: Workspace, signal?: AbortSignal): Promise<string> {
-  const result = await runShell("git status --short --branch --untracked-files=normal", { cwd: ws.root, signal, timeoutMs: 10_000, maxOutput: 6_000 });
+  const result = await runShell(ws, "git status --short --branch --untracked-files=normal", { signal, timeoutMs: 10_000, maxOutput: 6_000 });
   if (result.exitCode !== 0) {
     return frameworkBlock("git-status", "The project is not a git repository: there is no undo for edits, so be careful with them.", { repository: "none" });
   }

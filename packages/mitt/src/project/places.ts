@@ -9,7 +9,8 @@ const READS = "Mitt reads in the project, the session's scratch folder, the file
  * Where the agent may look: the project, and folders beside it that are the
  * session's own or belong to what it uses, such as its scratch folder, the
  * files it was handed and its skills. Reading there asks nobody. Writing is
- * another matter, and goes by the project alone.
+ * another matter, and goes by the project alone. In a sandbox it may look
+ * anywhere, and nothing there is a secret of the person's.
  */
 export class Places {
   /**
@@ -20,7 +21,7 @@ export class Places {
   private readonly beside: ReadonlyArray<string>;
 
   constructor(readonly ws: Workspace, beside: ReadonlyArray<string> = []) {
-    this.beside = [...new Set(beside.flatMap((folder) => [resolve(folder), realOfNearest(folder)]))];
+    this.beside = ws.sandboxed ? [] : [...new Set(beside.flatMap((folder) => [resolve(folder), realOfNearest(folder)]))];
   }
 
   /** The absolute path for one the model gave, or an error when it, or what it links to, is in none of these places. */
@@ -32,7 +33,7 @@ export class Places {
 
   /** As the model and the person are shown it: relative in the project, whole beside it. */
   display(path: string): string {
-    return this.isBeside(path) ? path : this.ws.display(path);
+    return this.ws.display(path);
   }
 
   /** Whether a path is in one of the folders beside the project, rather than in the project. */
@@ -42,7 +43,7 @@ export class Places {
 
   /** Whether a path is a file that may hold credentials, or leads to one. */
   isSecret(path: string): boolean {
-    return isSecretPath(resolve(this.ws.root, path), this.beside);
+    return !this.ws.sandboxed && isSecretPath(resolve(this.ws.root, path), this.beside);
   }
 
   /** Whether reading it is the person's to allow. What can't be read at all is refused without bothering them. */
@@ -51,6 +52,7 @@ export class Places {
   }
 
   private holds(target: string): boolean {
+    if (this.ws.sandboxed) return true;
     const folders = [this.ws.root, ...this.beside];
     return [target, realOfNearest(target)].every((path) => folders.some((folder) => inside(path, folder)));
   }

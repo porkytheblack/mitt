@@ -1,4 +1,3 @@
-import { readFile, stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { frameworkTag, type ContentPart, type GloveFoldArgs, type IGloveRunnable, type ToolResultData } from "glove-core";
 import { sniffImage, type ImageType } from "mitt-daemon";
@@ -109,7 +108,7 @@ export function viewImageTool(places: Places, viewer: ImageViewer): GloveFoldArg
     async do({ path }): Promise<ToolResultData> {
       try {
         const { file, label } = await locate(places, path);
-        const info = await stat(file);
+        const info = await places.ws.files.stat(file);
         if (info.isDirectory()) return { status: "error", data: null, message: `${path} is a directory.` };
         if (info.size > MAX_IMAGE_BYTES) {
           return {
@@ -118,7 +117,7 @@ export function viewImageTool(places: Places, viewer: ImageViewer): GloveFoldArg
             message: `${label} is ${(info.size / 1024 / 1024).toFixed(1)} MB; view_image takes up to ${MAX_IMAGE_BYTES / 1024 / 1024} MB. Make a smaller copy first (for a screenshot, a smaller window or JPEG).`,
           };
         }
-        const bytes = await readFile(file);
+        const bytes = await places.ws.files.readFile(file);
         const image = sniffImage(bytes);
         if (!image) return { status: "error", data: null, message: `${label} is not a PNG, JPEG, GIF or WebP image.` };
         viewer.show({ label, mediaType: image.mediaType, data: bytes.toString("base64") });

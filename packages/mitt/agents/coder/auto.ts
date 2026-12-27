@@ -45,7 +45,7 @@ function reviewer(run: RunContext, offline: boolean): ApprovalReviewer {
     ...(decider ? { decider } : {}),
     agent: agentOf(run),
     // The floors read the person's rules as they are now: one they wrote to be asked holds at once.
-    escalateAlways: ({ name, input }) => personFloor({ config: live.current.config, mcp: live.current.mcp, root: ws.root, uploads }, name, input),
+    escalateAlways: ({ name, input }) => personFloor({ config: live.current.config, mcp: live.current.mcp, rules: ws.rules, uploads }, name, input),
     // The person's profile and changes to it: how sure, how much risk, and what they always decide.
     confidence: settings.confidence,
     maxRisk: settings.maxRisk,

@@ -47,7 +47,7 @@ export function userConfigDir(): string {
 }
 
 /** A path with the `~` it may start with written out. */
-export const expandHome = (path: string): string => (path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path);
+export const expandHome = (path: string, home = homedir()): string => (path === "~" || path.startsWith("~/") ? join(home, path.slice(1)) : path);
 
 /** A path as the person writes one in their config: `~` is their home, and anything relative starts at the config. */
 export const configuredPath = (path: string): string => resolve(userConfigDir(), expandHome(path));

@@ -1,6 +1,7 @@
 import { compareChecks, failureSignature, type Change, type RememberedCheck } from "../../src/project/check-memory.js";
 import { checksReport, runChecks, type CheckResult } from "../../src/project/checks.js";
 import type { MittConfig } from "../../src/project/config.js";
+import type { ShellPlace } from "../../src/project/shell.js";
 import { CHECKS_EVENT, mittNote, type ChecksEvent } from "../../src/protocol.js";
 import type { Baseline } from "./baseline.js";
 import type { TurnChanges } from "./changes.js";
@@ -23,7 +24,7 @@ export function verifyPlan(config: MittConfig): VerifyPlan | undefined {
 }
 
 export interface VerifyTurn {
-  readonly root: string;
+  readonly place: ShellPlace;
   readonly plan: VerifyPlan;
   readonly changes: TurnChanges;
   readonly signal: AbortSignal;
@@ -62,7 +63,7 @@ export async function verifyTurn(first: unknown, turn: VerifyTurn): Promise<unkn
   let result = first;
   const before = await turn.baseline?.before();
   for (let round = 1; ; round++) {
-    const run = await runChecks(turn.root, turn.plan.checks, turn.plan.names, turn.signal);
+    const run = await runChecks(turn.place, turn.plan.checks, turn.plan.names, turn.signal);
     if (run.aborted) return result;
     // The next turn starts on this tree: it needn't run the checks to know how they stand.
     await turn.baseline?.after(run.results, turn.signal).catch(() => undefined);

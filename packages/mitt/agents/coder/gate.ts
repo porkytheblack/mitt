@@ -1,5 +1,4 @@
 import type { GloveFoldArgs, ToolCallContext } from "glove-core";
-import { suggestAllowed } from "../../src/project/permissions.js";
 import { ASK_EVENT, parseMcpToolName, type AskEvent } from "../../src/protocol.js";
 import { autoTools, type AutoAssembly } from "./auto.js";
 import type { Host } from "./host.js";
@@ -51,7 +50,7 @@ function allowFor(run: RunContext, tool: string, input: unknown): Pick<AskEvent,
   const mcp = parseMcpToolName(tool);
   if (mcp) return { allow: [tool], mcp };
   const command = tool === "bash" && input && typeof input === "object" ? (input as { command?: unknown }).command : undefined;
-  return { allow: typeof command === "string" ? suggestAllowed(run.live.current.config, command, run.ws.root) : [] };
+  return { allow: typeof command === "string" ? run.ws.rules.suggest(run.live.current.config, command) : [] };
 }
 
 export interface WaitingCall {

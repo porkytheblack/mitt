@@ -1,4 +1,4 @@
-import { runShell } from "./shell.js";
+import { runShell, type ShellPlace } from "./shell.js";
 
 export interface CheckResult {
   readonly name: string;
@@ -16,7 +16,7 @@ export interface ChecksRun {
 
 /** Runs named checks one after another in the project root, each for up to ten minutes. */
 export async function runChecks(
-  root: string,
+  place: ShellPlace,
   checks: Readonly<Record<string, string>>,
   names: ReadonlyArray<string>,
   signal?: AbortSignal,
@@ -24,7 +24,7 @@ export async function runChecks(
   const results: CheckResult[] = [];
   for (const name of names) {
     const command = checks[name]!;
-    const result = await runShell(command, { cwd: root, timeoutMs: 600_000, signal, maxOutput: 12_000 });
+    const result = await runShell(place, command, { timeoutMs: 600_000, signal, maxOutput: 12_000 });
     if (result.aborted) return { results, aborted: true };
     const passed = result.exitCode === 0;
     results.push({ name, command, passed, output: passed ? "" : result.output });
