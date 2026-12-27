@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
-import type { Readable } from "node:stream";
+import { PassThrough, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Computer, ComputerFiles } from "./computer.js";
 import { complaintOf } from "./remote.js";
@@ -29,15 +29,25 @@ const COPIED_AT_ONCE = 8;
 /** Most files that are brought of one folder: the nearest to its top. */
 const MOST_FILES = 5_000;
 
-/** Writes what a stream brings to a file on a computer, however much it is. */
+/**
+ * Writes what a stream brings to a file on a computer, however much it is.
+ * Give it a program's output in the same breath as the program starts: what
+ * nobody reads by the time a program ends is thrown away.
+ */
 export async function writeFrom(
   source: Readable,
   computer: Computer,
   path: string,
   { mode, maxBytes = Number.POSITIVE_INFINITY, signal }: CopyOptions & { readonly mode?: number } = {},
 ): Promise<void> {
+  // Read at once, though there is nowhere to write it yet. What goes wrong with it is told by whoever reads on from here.
+  const held = new PassThrough();
+  pipeline(source, held).catch(() => undefined);
   const line = mode === undefined ? ['cat > "$0"', path] : ['cat > "$0" && chmod "$1" "$0"', path, mode.toString(8)];
-  const writer = await computer.start("sh", ["-c", ...line], { input: true });
+  const writer = await computer.start("sh", ["-c", ...line], { input: true }).catch((error) => {
+    held.destroy();
+    throw error;
+  });
   const complaint = complaintOf(writer);
   writer.stdout.resume();
   const counted = async function* (chunks: AsyncIterable<Buffer>) {
@@ -49,7 +59,7 @@ export async function writeFrom(
     }
   };
   try {
-    await pipeline(source, counted, writer.stdin, { signal });
+    await pipeline(held, counted, writer.stdin, { signal });
   } catch (error) {
     writer.stop();
     await writer.exited.catch(() => undefined);

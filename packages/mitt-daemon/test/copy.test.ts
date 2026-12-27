@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { bringFolder, copyFile, thisComputer, type Computer, type ComputerFiles } from "../src/computer/index.js";
+import { bringFolder, copyFile, thisComputer, type Computer, type ComputerFiles, type Process } from "../src/computer/index.js";
 
 /** Another computer, whose whole disk is a folder here. What was started there is written down. */
 async function another(t: TestContext) {
@@ -35,6 +35,22 @@ test("a file is copied whole, with what may be done with it, into folders that w
   assert.ok(large.equals(await readFile(join(two.disk, "deep/er/run me.sh"))));
   assert.equal((await stat(join(two.disk, "deep/er/run me.sh"))).mode & 0o777, 0o750);
   assert.deepEqual(await readdir(join(two.disk, "deep/er")), ["run me.sh"]);
+});
+
+test("a copy is whole also when all of the file was read before there was anywhere to write it", async (t) => {
+  const [one, two] = [await another(t), await another(t)];
+  await writeFile(join(one.disk, "short"), "said and gone");
+  let reader: Process | undefined;
+  const quick: Computer = { ...one.computer, start: async (...asked) => (reader = await one.computer.start(...asked)) };
+  const slow: Computer = {
+    ...two.computer,
+    async start(...asked) {
+      await reader!.exited;
+      return two.computer.start(...asked);
+    },
+  };
+  await copyFile({ computer: quick, path: "/short" }, { computer: slow, path: "/short" });
+  assert.equal(await two.has("short"), "said and gone");
 });
 
 test("a copy that fails leaves what was there, and nothing else", async (t) => {
