@@ -31,10 +31,12 @@ export function checkpointsPlugin(options: { readonly retention?: Partial<Retent
     async start(context) {
       checkpoints = await Checkpoints.open(context, retention);
     },
+    // Whoever gives a thread a computer of its own sees to its code too.
     async onTurnStart(turn) {
-      await started().begin(turn);
+      if (!turn.workspace.elsewhere) await started().begin(turn);
     },
     async onTurnEnd(turn) {
+      if (turn.workspace.elsewhere) return undefined;
       const summary = await started().end(turn);
       return summary && { checkpoint: summary };
     },

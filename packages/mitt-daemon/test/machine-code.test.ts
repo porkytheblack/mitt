@@ -60,6 +60,13 @@ test("a machine gets the code as it was committed, on the thread's branch", asyn
   assert.deepEqual(branches(project), ["main"], "nothing shows in the project before there is anything to show");
 });
 
+test("commits can be made there also when the person's git doesn't know who they are", async (t) => {
+  const { machine } = await thread(t, await repository(t));
+  const { top } = await machine();
+  execFileSync("git", ["commit", "--quiet", "--allow-empty", "--message", "mine"], { cwd: top });
+  assert.equal(run(top, "log", "-1", "--format=%an <%ae>"), "Mitt <mitt@localhost>");
+});
+
 test("commits come home on the thread's branch, and the next machine goes on from them", async (t) => {
   const project = await repository(t);
   const { machine, code } = await thread(t, project);

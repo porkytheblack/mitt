@@ -17,8 +17,10 @@ export interface Workspace {
   readonly instanceId: string;
   /** The project the instance belongs to. */
   readonly projectRoot: string;
-  /** Where the thread's files are: `projectRoot`, a worktree of it, or a folder on another computer (see `PluginContext.computerOf`). */
+  /** Where the thread's files are: `projectRoot`, a worktree of it, or a folder on another computer. */
   readonly root: string;
+  /** That it is on another computer, where `PluginContext.computerOf` leads. To this one its files are not there. */
+  readonly elsewhere?: true;
   /** The thread (Foundry conversation), when the workspace is a thread's. */
   readonly threadId?: string;
 }

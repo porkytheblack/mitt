@@ -51,6 +51,8 @@ export function lspPlugin(options: LspPluginOptions = {}): DaemonPlugin {
     },
 
     async onFilesChanged(change) {
+      // The language servers run here, and see only what is here.
+      if (change.workspace.elsewhere) return [];
       const files = change.files.map((file) => resolve(file));
       const { notes } = await running().check(normalized(change.workspace), files, change.signal);
       return notes;

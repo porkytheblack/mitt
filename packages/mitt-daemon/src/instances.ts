@@ -103,7 +103,13 @@ export class Instances {
   /** Where a thread works: the workspace it was given, else the project. */
   threadWorkspace(instance: ProjectInstance, thread: Conversation): Workspace {
     const given = threadWorkspaceOf(thread);
-    return { instanceId: instance.id, projectRoot: instance.root, root: given?.root ?? instance.root, threadId: thread.id };
+    return {
+      instanceId: instance.id,
+      projectRoot: instance.root,
+      root: given?.root ?? instance.root,
+      ...(given?.elsewhere ? { elsewhere: true } : {}),
+      threadId: thread.id,
+    };
   }
 
   /** Everything in the project that waits on the person, from the app and the plugins. */

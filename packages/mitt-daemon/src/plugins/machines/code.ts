@@ -50,7 +50,7 @@ const MOST_BYTES = 1024 ** 3;
 
 const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
-/** Who makes the commits that hold what isn't committed. Nobody sees them. */
+/** Who makes the commits that hold what isn't committed, which nobody sees, and the thread's own when the person's git doesn't know who they are. */
 const NOBODY = { GIT_AUTHOR_NAME: "Mitt", GIT_AUTHOR_EMAIL: "mitt@localhost", GIT_COMMITTER_NAME: "Mitt", GIT_COMMITTER_EMAIL: "mitt@localhost" };
 
 /**
@@ -87,9 +87,9 @@ export class ThreadCode {
     await git("init", "--quiet", `--object-format=${base.length === 64 ? "sha256" : "sha1"}`);
     await this.sendDepth(there);
     await carryCommits(this.here, there, { names: ["base", "head", ...(kept.work ? ["work"] : [])], signal });
-    for (const name of ["user.name", "user.email"]) {
-      const value = await this.repo.config(name);
-      if (value) await git("config", name, value);
+    // Git makes no commit without knowing whose it is.
+    for (const [name, nobody] of [["user.name", NOBODY.GIT_AUTHOR_NAME], ["user.email", NOBODY.GIT_AUTHOR_EMAIL]] as const) {
+      await git("config", name, (await this.repo.config(name)) || nobody);
     }
     const origin = withoutSignIn((await this.repo.config("remote.origin.url")) ?? "");
     if (origin) await git("remote", "add", "origin", origin);

@@ -208,11 +208,12 @@ interface Computer {
 
 What works with a workspace takes a `Computer` and needn't know which one it is. `thisComputer` is the one it runs on, and `localComputer(env)` the same with another environment. Another computer is at the end of a line:
 
+- **`copyFile(from, to)`** copies a file from one computer to another, whole or not at all, and **`bringFolder(folder, from, to)`** sees to it that a folder is on another computer too, at the same path: it brings what isn't there and what has changed since.
 - **`handsCommand()`** is the command that serves a computer's files and programs over its stdin and stdout. It is one argument for `node`, 22 or later, and holds all it needs, so nothing has to be installed there. **`computerOf(process)`** makes the `Computer` out of it, however it was started: `docker exec -i`, `ssh`, a cloud's own API.
 - What comes over a line is taken as anyone's word. It is checked, and all it can break is the line. The hands ask for nothing and are told no secret.
 - When a line ends, what was started over it is stopped, down to the last child. **`computerOnDemand(connect)`** opens the next one when something is asked, and never asks twice for what was under way.
 
-A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins get the computer with `context.computerOf(root)`, which shares one line and closes it after a few seconds without work, and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
+A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins see it on the workspace (`elsewhere`), and leave the thread alone when they only know this computer's files, as `checkpoints` and `lsp` do, or get its computer with `context.computerOf(root)`, which shares one line and closes it after a few seconds without work; and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
 
 ### Machines
 
