@@ -126,7 +126,7 @@ test("a thread works in a container, and its branch comes home", { skip }, async
     await say(computer, 'git -c user.name=Mitt -c user.email=mitt@localhost commit --quiet --all --message "Fix the sum"', root);
     computer.close();
     const told = await plugin.onTurnEnd!({ ...turn, status: "completed" });
-    assert.deepEqual(told, { branch: "mitt/fix-the-sum-dddd", commits: 1, files: 1, added: 1, removed: 1, uncommitted: false });
+    assert.deepEqual(told, { branch: "mitt/fix-the-sum-dddd", revision: "mitt/fix-the-sum-dddd", commits: 1, files: 1, added: 1, removed: 1, uncommitted: false });
     assert.equal(run(project, "show", "mitt/fix-the-sum-dddd:sum.mjs"), "export const sum = (a, b) => a + b;");
   } finally {
     await plugin.stop!();

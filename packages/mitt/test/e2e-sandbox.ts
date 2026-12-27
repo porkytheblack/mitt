@@ -63,7 +63,7 @@ try {
     assert.equal(status, "completed", error);
     assert.match(said, /its test passes\.[^]*Committed\./);
     assert.deepEqual(heard, ["starting", "Building a folder", "Copying the code", "awake"]);
-    assert.deepEqual(progress, { branch, commits: 1, files: 1, added: 1, removed: 1, uncommitted: false });
+    assert.deepEqual(progress, { branch, revision: branch, commits: 1, files: 1, added: 1, removed: 1, uncommitted: false });
     assert.match(git("show", `${branch}:src/sum.js`), /return a \+ b;/);
     assert.equal(git("log", "-1", "--format=%an: %s", branch), "Mitt: Make sum add\n");
     assert.match(await readFile(join(project, "src", "sum.js"), "utf8"), /return a - b;/);

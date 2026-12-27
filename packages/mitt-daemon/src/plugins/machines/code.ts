@@ -18,6 +18,8 @@ export interface CodeOf {
 /** What a thread has made of the code so far. */
 export interface Progress {
   readonly branch: string;
+  /** What `git merge` takes in the project to get every commit: the branch, or the last commit while the branch isn't there yet. */
+  readonly revision: string;
   /** Commits on top of what it started from. */
   readonly commits: number;
   /** What it changes in all, committed or not. */
@@ -121,7 +123,7 @@ export class ThreadCode {
     for (const [, commit] of commits) {
       // One that is here already has to be the thread's: a machine could name any.
       const holders = await this.repo.git(["for-each-ref", "--count=1", `--contains=${commit}`, refs]);
-      if (!holders.trim()) throw new Error("The machine names a commit that it didn't send.");
+      if (!holders.trim()) throw new Error("The sandbox names a commit that it didn't send.");
     }
     const arrived = await this.refsBelow(arrival);
     await this.move([
@@ -148,9 +150,12 @@ export class ThreadCode {
     const commits = await this.repo.git(["rev-list", "--count", `${base}..${head}`]);
     const changes = await this.repo.git(["diff", "--no-ext-diff", "--shortstat", base, work ?? head]);
     const count = (what: RegExp) => Number(what.exec(changes)?.[1] ?? 0);
-    const behind = await this.obstacle(kept, await this.repo.commitOf(`refs/heads/${this.thread.branch}`));
+    const { branch } = this.thread;
+    const at = await this.repo.commitOf(`refs/heads/${branch}`);
+    const behind = await this.obstacle(kept, at);
     return {
-      branch: this.thread.branch,
+      branch,
+      revision: at === head ? branch : head.slice(0, 12),
       commits: Number(commits.trim()),
       files: count(/(\d+) files? changed/),
       added: count(/(\d+) insertions?/),

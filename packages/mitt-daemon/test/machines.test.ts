@@ -123,7 +123,7 @@ test("a thread has its place at once, and its machine when it first works in it"
     ["starting", "Copying the code"],
     ["awake", undefined],
   ]);
-  assert.deepEqual(told, { branch: "mitt/fix-the-login-aaaa", commits: 1, files: 1, added: 1, removed: 0, uncommitted: false });
+  assert.deepEqual(told, { branch: "mitt/fix-the-login-aaaa", revision: "mitt/fix-the-login-aaaa", commits: 1, files: 1, added: 1, removed: 0, uncommitted: false });
   assert.equal(run(project, "show", "mitt/fix-the-login-aaaa:login.ts"), "fixed");
   assert.deepEqual(runs, ["run_1", "run_1", "run_1", "run_1"], "whoever follows the turn hears of it");
   await call("sleep", { threadId: A });
@@ -156,7 +156,7 @@ test("what a thread changed in all can be looked at, committed or not, while its
   assert.match(one.diff, /\+a name like a pattern/);
   assert.doesNotMatch(one.diff, /one/);
   for (const path of ["/etc/passwd", "../other", "a/../../b", "", 7]) await assert.rejects(call("diff", { threadId: A, path }), /must be a file in the repository/);
-  await assert.rejects(call("changes", { threadId: B }), /doesn't work in a machine/);
+  await assert.rejects(call("changes", { threadId: B }), /doesn't work in a sandbox/);
   assert.deepEqual(provider.log, before, "none of it woke the machine");
 });
 
@@ -316,8 +316,8 @@ test("a person can put a machine to sleep and remove it, but not while its threa
   const { provision, turn, call, plugin, work } = await start();
   const { root } = await provision(A);
   await turn(A, async () => {
-    await assert.rejects(call("sleep", { threadId: A }), /works in this machine/);
-    await assert.rejects(call("remove", { threadId: A }), /works in this machine/);
+    await assert.rejects(call("sleep", { threadId: A }), /at work in it/);
+    await assert.rejects(call("remove", { threadId: A }), /at work in it/);
   });
   // A line that is kept in case it is needed again is no reason not to.
   const kept = (await plugin.hands!(root, { signal: new AbortController().signal }))!;
@@ -336,7 +336,7 @@ test("a person can put a machine to sleep and remove it, but not while its threa
   await assert.rejects(call("remove", { threadId: A }), /would be lost: .*can't be read/);
   assert.equal(provider.machines.size, 1);
   assert.equal((await call<MachineInfo>("remove", { threadId: A, force: true })).state, "none");
-  await assert.rejects(call("remove", { threadId: B }), /doesn't work in a machine/);
+  await assert.rejects(call("remove", { threadId: B }), /doesn't work in a sandbox/);
 });
 
 test("a thread that is gone takes its machine along, and leaves its branch when that holds work", async (t) => {

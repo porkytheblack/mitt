@@ -73,11 +73,15 @@ export function tellState(state: ThreadState, listener: Listener): string {
 }
 
 /** What it did to the code in its sandbox, and where that is to be found. */
-function workOf({ branch, commits, files, added, removed, uncommitted, behind, unsaved }: ThreadMachine): string[] {
+function workOf({ branch, revision, commits, files, added, removed, uncommitted, behind, unsaved }: ThreadMachine): string[] {
   if (files === 0 && commits === 0) return [];
+  const where =
+    revision === branch
+      ? `Its commits are on the branch ${quoted(branch)} of the project.`
+      : `Its commits are in the project's repository, up to ${revision}. The branch ${quoted(branch)} there hasn't got all of them${behind ? `: ${behind}` : " yet"}.`;
   return [
     `What it changed so far: ${counted(commits, "commit")}, ${counted(files, "file")}, ${counted(added, "line")} added and ${removed} removed.`,
-    ...(commits > 0 ? [behind ? `The project's own branch ${quoted(branch)} hasn't got all of its commits: ${behind}.` : `Its commits are on the branch ${quoted(branch)} of the project.`] : []),
+    ...(commits > 0 ? [where] : []),
     ...(uncommitted ? ["Not all of it is committed, and what isn't is only in the sandbox. mitt_send can have it committed."] : []),
     ...(unsaved ? [`Not everything came out of the sandbox, which keeps it: ${quoted(unsaved, 1_000)}`] : []),
   ];

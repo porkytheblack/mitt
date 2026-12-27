@@ -72,7 +72,7 @@ test("commits come home on the thread's branch, and the next machine goes on fro
   const { machine, code } = await thread(t, project);
   const first = await machine();
   await first.collect();
-  assert.deepEqual(await code.progress(), { branch: BRANCH, commits: 0, files: 0, added: 0, removed: 0, uncommitted: false });
+  assert.deepEqual(await code.progress(), { branch: BRANCH, revision: run(project, "rev-parse", "--short=12", "main"), commits: 0, files: 0, added: 0, removed: 0, uncommitted: false });
   assert.deepEqual(branches(project), ["main"]);
 
   await writeFile(join(first.top, "login.ts"), "one\ntwo\n");
@@ -80,7 +80,7 @@ test("commits come home on the thread's branch, and the next machine goes on fro
   await first.collect();
   assert.equal(run(project, "rev-parse", BRANCH), head);
   assert.equal(run(project, "log", "-1", "--format=%an: %s", BRANCH), "Test: Fix the login");
-  assert.deepEqual(await code.progress(), { branch: BRANCH, commits: 1, files: 1, added: 2, removed: 0, uncommitted: false });
+  assert.deepEqual(await code.progress(), { branch: BRANCH, revision: BRANCH, commits: 1, files: 1, added: 2, removed: 0, uncommitted: false });
   assert.equal(run(project, "status", "--porcelain"), "", "the project's own files are as they were");
 
   const second = await machine();
@@ -175,12 +175,15 @@ test("a branch that someone else moved, or works on, is left to them", async (t)
   await collect();
   assert.equal(run(project, "rev-parse", BRANCH), first);
   assert.equal(run(project, "status", "--porcelain"), "");
-  assert.equal((await code.progress()).behind, `${BRANCH} is checked out in the project`);
+  const { behind, revision } = await code.progress();
+  assert.deepEqual([behind, revision], [`${BRANCH} is checked out in the project`, second.slice(0, 12)]);
+  assert.equal(run(project, "log", "-1", "--format=%s", revision), "two", "whoever wants it now can have it by its commit");
 
   run(project, "switch", "--quiet", "main");
+  assert.equal((await code.progress()).revision, revision, "nothing is in the way any more, but the branch isn't there yet");
   await collect();
   assert.equal(run(project, "rev-parse", BRANCH), second, "once it isn't in the way, though nothing is new");
-  assert.equal((await code.progress()).behind, undefined);
+  assert.deepEqual([(await code.progress()).behind, (await code.progress()).revision], [undefined, BRANCH]);
 
   run(project, "switch", "--quiet", BRANCH);
   await writeFile(join(project, "mine"), "mine\n");

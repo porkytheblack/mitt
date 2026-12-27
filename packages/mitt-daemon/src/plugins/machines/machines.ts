@@ -279,7 +279,7 @@ export class Machines {
   async rest(threadId: string): Promise<MachineInfo> {
     const source = this.sourceOf(threadId);
     await this.endLines(threadId);
-    if (!(await source.pool.rest(threadId))) throw new InvalidRequestError("Someone has just begun to use this machine.");
+    if (!(await source.pool.rest(threadId))) throw new InvalidRequestError("Its session has just begun to use it.");
     return this.info(threadId);
   }
 
@@ -291,7 +291,7 @@ export class Machines {
     if (!force) await this.rescue(source, threadId);
     const { unsaved } = this.recordOf(threadId);
     if (unsaved && !force) throw new InvalidRequestError(`Not all of its code could be brought home, so it would be lost: ${unsaved}`);
-    if (!(await source.pool.retire(threadId, () => this.discard(source, threadId)))) throw new InvalidRequestError("Someone has just begun to use this machine.");
+    if (!(await source.pool.retire(threadId, () => this.discard(source, threadId)))) throw new InvalidRequestError("Its session has just begun to use it.");
     return this.info(threadId);
   }
 
@@ -476,7 +476,7 @@ export class Machines {
 
   /** Ends the lines to a thread's machine that are only kept in case they are needed again. */
   private async endLines(threadId: string): Promise<void> {
-    if (this.working.has(threadId)) throw new InvalidRequestError("The session works in this machine. Stop it first.");
+    if (this.working.has(threadId)) throw new InvalidRequestError("Its session is at work in it. Stop that first.");
     const lines = [...(this.lines.get(threadId) ?? [])];
     for (const line of lines) line.stop();
     await Promise.allSettled(lines.map((line) => line.exited));
@@ -503,7 +503,7 @@ export class Machines {
 
   private recordOf(threadId: string): MachineRecord {
     const record = this.threads.get(threadId);
-    if (!record) throw new NotFoundError("This session doesn't work in a machine of its own.");
+    if (!record) throw new NotFoundError("This session doesn't work in a sandbox.");
     return record;
   }
 
@@ -516,7 +516,7 @@ export class Machines {
   private sourceOf(threadId: string): Source {
     const { provider } = this.recordOf(threadId);
     const source = this.sources.find((candidate) => candidate.provider.name === provider);
-    if (!source) throw new InvalidRequestError(`This session's machine comes from "${provider}", which isn't set up any more.`);
+    if (!source) throw new InvalidRequestError(`This session's sandbox comes from "${provider}", which isn't set up any more.`);
     return source;
   }
 
@@ -527,7 +527,7 @@ export class Machines {
       if (!whyNot) return source;
       reasons.push(whyNot);
     }
-    throw new InvalidRequestError(reasons.join(" ") || "There is no place set up that machines could come from.");
+    throw new InvalidRequestError(reasons.join(" ") || "No place is set up that sandboxes could come from.");
   }
 
   private provisioned({ root, branch, base, provider }: MachineRecord): ProvisionedWorkspace {
