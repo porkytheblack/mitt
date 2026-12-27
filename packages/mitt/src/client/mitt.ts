@@ -1,6 +1,6 @@
 import { titleOf, type DaemonClient, type Opening, type ThreadSummary } from "mitt-daemon/client";
 import type { Expectation } from "mitt-daemon/plugins/outputs";
-import { FROM_SETTING, isArchived, KIT_SETTING, MODE_SETTING, type Mode } from "../protocol.js";
+import { FROM_SETTING, isArchived, KIT_SETTING, MODE_SETTING, type Mode, type Workplace } from "../protocol.js";
 import { kitNamed } from "../setup/kit-named.js";
 import type { KitList } from "../setup/types.js";
 import { modeFor, type Driver } from "./driver.js";
@@ -27,8 +27,8 @@ export interface Work {
   readonly kit?: string;
   /** Default: how the message begins. */
   readonly title?: string;
-  /** Works in a git worktree of its own, apart from the checkout and from other sessions. */
-  readonly worktree?: boolean;
+  /** Where it is done. Default: in the project's own folder. In a worktree or a sandbox it is apart from that, and from other sessions. */
+  readonly workspace?: Workplace;
   readonly signal?: AbortSignal;
 }
 
@@ -79,13 +79,13 @@ export class Mitt {
   }
 
   /** Starts a session with its work. What can be looked at is, before anything is made. */
-  async start({ project, create, message, files, expects, mode = "build", kit, title, worktree, signal }: Work): Promise<Session> {
+  async start({ project, create, message, files, expects, mode = "build", kit, title, workspace, signal }: Work): Promise<Session> {
     const { driver, link } = this;
     const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: { name: driver.name }, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();
-    const request = { ...(await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), ...(worktree ? { workspace: "worktree" } : {}), settings, expects };
+    const request = { ...(await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
     const context = { ...driver.context, mode };
     if (ready.length === 0) return this.session((await daemon.start({ ...request, message, context })).thread.id);
 

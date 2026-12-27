@@ -1,4 +1,5 @@
 import type { FoundryEvent } from "glove-foundry";
+import type { MachineInfo, ThreadProgress } from "mitt-daemon/plugins/machines";
 import { noticeOf } from "../notices.js";
 import {
   ASK_EVENT,
@@ -43,6 +44,10 @@ export interface EventHandlers {
   onReview?(review: ReviewEvent): void;
   /** A call went to the person; `allow` holds the command patterns they could always allow in the project. */
   onAsk?(ask: AskEvent): void;
+  /** The session's sandbox came to be in another state: it waits for room, it starts, it is ready. */
+  onSandbox?(sandbox: MachineInfo): void;
+  /** What a session with a sandbox has made of the code so far, as its turn ends. */
+  onProgress?(progress: ThreadProgress): void;
 }
 
 function record(data: unknown): Record<string, unknown> {
@@ -94,6 +99,14 @@ export class TurnEvents {
       case RESULTS_EVENT:
         handlers.onResults?.(data as unknown as ResultsEvent);
         break;
+      case "machines.changed":
+        handlers.onSandbox?.(data as unknown as MachineInfo);
+        break;
+      case "daemon.turn.ended": {
+        const { machines } = record(data.plugins);
+        if (machines) handlers.onProgress?.(machines as ThreadProgress);
+        break;
+      }
       case "compaction_start":
         handlers.onCompaction?.();
         break;

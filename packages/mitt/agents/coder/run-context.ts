@@ -107,6 +107,8 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
   if (!found) {
     found = (async () => {
       const daemon = await connectHost(ctx.runId);
+      // Before a machine is woken for the turn, so that clients see that as a part of it.
+      await daemon.turnStarted();
       const given = ctx.conversation.context.workspace as Partial<ThreadWorkspace> | undefined;
       const root = given?.root || projectRoot(ctx);
       const sandbox = given?.elsewhere ? new Sandbox(root, await daemon.computer(root), ctx.conversationId) : undefined;

@@ -3,6 +3,7 @@ import { DaemonError } from "mitt-daemon/client";
 import { z } from "zod";
 import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
+import { WORKPLACES } from "../protocol.js";
 import { giveOutput } from "./results.js";
 import type { Roots } from "./roots.js";
 import { paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
@@ -103,7 +104,7 @@ const start = (setting: Setting): Tool => tool({
     files,
     expects: expects.optional().describe("What it is to hand over. That is checked, and its agent sent back for what is missing"),
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
-    worktree: z.boolean().optional().describe("Works in a git worktree of its own, apart from the user's checkout and from other sessions"),
+    workspace: z.enum(WORKPLACES).optional().describe("Where it works. project (the default): in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. In the last two it starts from the last commit, and what it does ends up on a branch of its own"),
   },
   async run({ project = setting.project, files: paths, ...work }, { mitt, roots, signal }) {
     if (project === undefined) throw new Error("Say which project: a folder. mitt_projects lists those there are.");

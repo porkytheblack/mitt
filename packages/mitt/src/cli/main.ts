@@ -25,6 +25,7 @@ async function run(argv: string[]): Promise<number> {
       continue: { type: "boolean", short: "c" },
       session: { type: "string", short: "s" },
       worktree: { type: "boolean", short: "w" },
+      sandbox: { type: "boolean", short: "x" },
       plan: { type: "boolean" },
       auto: { type: "boolean" },
       kit: { type: "string" },
@@ -59,7 +60,9 @@ async function run(argv: string[]): Promise<number> {
   }
   const place: Place = { remote: values.remote, project: values.project, create: values.create };
   const mode: Mode = values.plan ? "plan" : values.auto ? "auto" : "build";
-  const session = { session: values.session, latest: values.continue, worktree: values.worktree, kit: values.kit };
+  if (values.worktree && values.sandbox) throw new Error("A session works in a worktree or in a sandbox, not in both.");
+  const workspace = values.worktree ? ("worktree" as const) : values.sandbox ? ("sandbox" as const) : undefined;
+  const session = { session: values.session, latest: values.continue, workspace, kit: values.kit };
   switch (command) {
     case undefined:
       return (await import("./interactive.js")).interactiveCommand({ ...place, ...session, mode });

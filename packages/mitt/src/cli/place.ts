@@ -4,7 +4,7 @@ import { Project } from "../client/project.js";
 import { rootHere } from "../client/roots.js";
 import { inside } from "../project/paths.js";
 import { isExposed } from "../project/remotes.js";
-import type { Mode } from "../protocol.js";
+import type { Mode, Workplace } from "../protocol.js";
 import { yellow } from "./terminal.js";
 
 /** Where a command works, as its options say. */
@@ -23,8 +23,8 @@ export interface SessionOptions extends Place {
   /** One to go on with: by its id or the end of it, or the project's latest. Without either, a new one. */
   readonly session?: string;
   readonly latest?: boolean;
-  /** A new session gets a git worktree of its own. */
-  readonly worktree?: boolean;
+  /** Where a new session works. Default: in the project's own folder. */
+  readonly workspace?: Workplace;
   /** The kit for this session, by its id. Default: the project's, or what a session has already. */
   readonly kit?: string;
 }

@@ -314,7 +314,7 @@ try {
 
   await check("a session in a worktree changes its own copy, not the checkout", async () => {
     git("checkout", "-q", "--", "src/sum.js");
-    const apart = await mitt.newSession({ title: "Apart", worktree: true });
+    const apart = await mitt.newSession({ title: "Apart", workspace: "worktree" });
     assert.equal(apart.workspace.kind, "worktree");
     assert.notEqual(apart.workspace.root, project);
     const result = await turn(apart, "The sum test fails. Fix it.", "build", "fix-sum", { onApproval: async () => "approve" });

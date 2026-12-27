@@ -6,6 +6,6 @@ import { readable } from "./params.js";
 export const configMethods: Readonly<Record<string, AppMethod>> = {
   /** Which keys are set, never a key. */
   "config.get": () => readable(configView),
-  /** Changes the model, thinking, a provider's key or endpoint, a model's settings, Auto mode, the browser, the web or the remotes (see user-config.ts). */
+  /** Changes the model, thinking, a provider's key or endpoint, a model's settings, Auto mode, the browser, sandboxes, the web or the remotes (see user-config.ts). */
   "config.set": (params) => readable(() => updateUserConfig(params)),
 };

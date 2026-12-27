@@ -9,6 +9,7 @@ import type { Kit } from "./kits/types.js";
 import { webConfigSchema } from "./net.js";
 import { OffLists } from "./off.js";
 import { Remotes } from "./remotes.js";
+import { Sandboxes } from "./sandboxes.js";
 import { settingsTrustItem, withoutWidening } from "./trust.js";
 
 /** What a permission rule decides: run it, ask the person first, or refuse. */
@@ -212,6 +213,12 @@ export const MittConfig = z.object({
     }).strict(),
   ]).optional(),
   /**
+   * The machines that sessions work in which have one of their own, by where
+   * they come from: `{ "docker": { "atOnce": 2, "memoryGb": 4 } }`. Only in
+   * `~/.config/mitt/config.json`.
+   */
+  sandboxes: Sandboxes.optional(),
+  /**
    * After a turn changes files, Mitt runs the checks itself and sends the
    * agent back to fix failures, up to `rounds` times (default 2). `false`
    * turns this off; `checks` picks which checks run (default: all).
@@ -336,6 +343,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     projects: `What you set up for one project is kept in ${mine}.`,
     lsp: `Language servers run programs on your computer: they are yours to set, in ${mine}.`,
     browser: `Which browser runs on your computer is yours to set, in ${mine}.`,
+    sandboxes: `What sandboxes are made of, and may use of your computer, is yours to set, in ${mine}.`,
     remotes: `The other computers Mitt works on are yours to set, in ${mine}.`,
   };
 }
@@ -419,6 +427,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     projects: user.projects,
     lsp: user.lsp,
     browser: user.browser,
+    sandboxes: user.sandboxes,
     remotes: user.remotes,
     checks: { ...user.checks, ...project.checks },
     models: mergeModels(user.models, project.models),

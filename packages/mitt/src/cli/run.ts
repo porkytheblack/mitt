@@ -8,6 +8,7 @@ import { answerUnattended, askAtTerminal } from "./approvals.js";
 import { LineReader } from "./line-reader.js";
 import { projectAt, type SessionOptions } from "./place.js";
 import { requireModel, requireReviewer } from "./preflight.js";
+import { placeOf } from "./sessions.js";
 import { printOutcome, printingHandlers } from "./stream.js";
 import { dim } from "./terminal.js";
 import { offerTrust } from "./trust.js";
@@ -40,7 +41,8 @@ export async function runCommand(words: ReadonlyArray<string>, options: RunOptio
     const handlers = printingHandlers(input ? askAtTerminal(input, project) : answerUnattended(options.yes));
     const result = await runTurn(project, session, text, handlers, { mode: options.mode, signal: controller.signal, context: demoContext() });
     printOutcome(result);
-    process.stderr.write(dim(`session ${session.id}${session.workspace.kind === "project" ? "" : ` (${session.workspace.root})`}\n`));
+    const place = placeOf(session);
+    process.stderr.write(dim(`session ${session.id}${place ? ` (${place})` : ""}\n`));
     return result.status === "completed" ? 0 : 1;
   } finally {
     input?.close();
@@ -48,9 +50,9 @@ export async function runCommand(words: ReadonlyArray<string>, options: RunOptio
 }
 
 /** The session the message is for: a new one, unless the options name one. What they ask for is looked at before one is made. */
-async function sessionFor(project: Project, text: string, { session: id, latest, worktree, kit }: RunOptions): Promise<Thread> {
+async function sessionFor(project: Project, text: string, { session: id, latest, workspace, kit }: RunOptions): Promise<Thread> {
   const chosen = kit === undefined ? undefined : kitNamed(await project.kits(), kit);
-  const session = id ? await project.session(id) : latest ? (await project.sessions())[0] : await project.newSession({ title: titleOf(text), worktree });
+  const session = id ? await project.session(id) : latest ? (await project.sessions())[0] : await project.newSession({ title: titleOf(text), workspace });
   if (!session) throw new Error(`No session ${id ? `${id} ` : ""}in this project.`);
   const changes = { ...(chosen ? { [KIT_SETTING]: chosen.id } : {}), ...(isArchived(session) ? { [ARCHIVED_SETTING]: null } : {}) };
   return Object.keys(changes).length ? project.configureSession(session, changes) : session;

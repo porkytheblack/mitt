@@ -22,6 +22,13 @@ export async function sessionsCommand(place: Place, archived: boolean): Promise<
 const titled = ({ title }: Pick<Thread, "title">): string => (title ? short(title) : dim("(untitled)"));
 const dated = (session: Thread): string => dim(`${new Date(session.updatedAt).toLocaleString()}${isArchived(session) ? "  archived" : ""}`);
 
+/** Where a session works, unless that is the project's own folder. */
+export function placeOf({ workspace: { kind, root, detail } }: Pick<Thread, "workspace">): string | undefined {
+  if (kind === "project") return undefined;
+  // A folder in a sandbox leads nowhere here. Its branch is where its work comes to.
+  return kind === "sandbox" ? `sandbox, on branch ${String(detail?.branch)}` : `${kind} at ${root}`;
+}
+
 /** A session of the project at hand. */
 export function sessionLine(session: Thread, current?: string): string {
   const { id, workspace } = session;
@@ -33,6 +40,6 @@ export function sessionLine(session: Thread, current?: string): string {
 export function summaryLine(session: ThreadSummary): string {
   const { id, workspace, running, instance } = session;
   const state = running ? green("● working") : dim("○ idle   ");
-  const where = workspace.kind === "project" ? "" : `  ${cyan(workspace.kind)} ${dim(workspace.root)}`;
+  const where = workspace.kind === "project" ? "" : `  ${cyan(workspace.kind)} ${dim(workspace.kind === "sandbox" ? String(workspace.detail?.branch) : workspace.root)}`;
   return `${state}  ${instance.name}  ${dim(id.slice(0, 8))}  ${titled(session)}${where}  ${dated(session)}`;
 }

@@ -4,6 +4,7 @@ import { checkpointsPlugin } from "mitt-daemon/plugins/checkpoints";
 import { filesPlugin } from "mitt-daemon/plugins/files";
 import { gitPlugin } from "mitt-daemon/plugins/git";
 import { lspPlugin } from "mitt-daemon/plugins/lsp";
+import { dockerMachines, machinesPlugin, type MachineProvider } from "mitt-daemon/plugins/machines";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
 import { outputsPlugin } from "mitt-daemon/plugins/outputs";
 import { uploadsPlugin } from "mitt-daemon/plugins/uploads";
@@ -11,6 +12,7 @@ import { worktreesPlugin } from "mitt-daemon/plugins/worktrees";
 import { remoteComputer } from "../client/link.js";
 import { demoContext } from "../models/demo.js";
 import { readUserConfig, type MittConfig } from "../project/config.js";
+import { machineLimits } from "../project/sandboxes.js";
 import { daemonHome } from "../state/paths.js";
 import { mittApp } from "./app.js";
 import { webPlugin } from "./web/index.js";
@@ -25,11 +27,17 @@ export const WEB_PORT = 4151;
  */
 const DIAGNOSTICS_WAIT_MS = 2_500;
 
+/** Where the machines come from that sessions can have to themselves. The person's settings are read as one is made, so a change holds for the next. */
+const machineProviders = (): MachineProvider[] => [
+  dockerMachines({ home: daemonHome(), settings: async () => (await readUserConfig()).sandboxes?.docker ?? {} }),
+];
+
 /** What the daemon does for Mitt besides running it. */
-export function mittPlugins(config: MittConfig): DaemonPlugin[] {
+export function mittPlugins(config: MittConfig, providers: ReadonlyArray<MachineProvider> = machineProviders()): DaemonPlugin[] {
   return [
     checkpointsPlugin(),
     worktreesPlugin(),
+    machinesPlugin({ providers, limits: async (provider) => machineLimits((await readUserConfig()).sandboxes, provider) }),
     lspPlugin({ diagnosticsWaitMs: DIAGNOSTICS_WAIT_MS, ...(config.lsp ? { servers: config.lsp.servers } : {}) }),
     mcpPlugin(),
     gitPlugin(),
@@ -57,17 +65,22 @@ export interface DaemonListen {
   readonly port?: number;
 }
 
+export interface DaemonOptions extends DaemonListen {
+  /** Where sessions' own machines come from, in place of Docker. */
+  readonly machines?: ReadonlyArray<MachineProvider>;
+}
+
 /**
  * Runs Mitt's daemon in this process until it is stopped. Beyond loopback
  * it needs `server.token` in the person's config; on loopback it keeps a
  * token of its own, which local clients read from its home.
  */
-export async function runDaemon(listen: DaemonListen = {}): Promise<Daemon> {
+export async function runDaemon({ machines, ...listen }: DaemonOptions = {}): Promise<Daemon> {
   const config = await readUserConfig();
   return startDaemon({
     home: daemonHome(),
     app: mittApp,
-    plugins: mittPlugins(config),
+    plugins: mittPlugins(config, machines),
     ...listen,
     ...(config.server?.token ? { token: config.server.token } : {}),
   });

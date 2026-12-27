@@ -3,6 +3,7 @@ import { chmod, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { mittApp } from "../src/daemon/app.js";
+import { machineLimits } from "../src/project/sandboxes.js";
 import type { ConfigView } from "../src/project/user-config.js";
 import type { PermissionsView } from "../src/setup/types.js";
 import { missing, refusal, scene } from "./fixtures/mitt-api.js";
@@ -85,6 +86,25 @@ describe("config.get and config.set", () => {
     assert.equal((await config()).browser, undefined);
     await assert.rejects(set(api, { browser: { executable: "/nowhere/chrome" } }), refusal(/isn't a program on this computer/));
     await assert.rejects(set(api, { browser: { idleMinutes: 0 } }), refusal(/idleMinutes/));
+  });
+
+  test("sandboxes: what is set holds over the defaults, until it is put back", async (t) => {
+    const { api, config } = await scene(t);
+    const defaults = { atOnce: 2, idleMinutes: 10, keepDays: 7 };
+    assert.deepEqual((await api.call<ConfigView>("config.get")).sandboxes, { docker: defaults });
+    await set(api, { sandboxes: { docker: { atOnce: 4, memoryGb: 6, image: " node:24 " } } });
+    const { sandboxes } = await set(api, { sandboxes: { docker: { idleMinutes: 5, memoryGb: null } } });
+    assert.deepEqual(sandboxes, { docker: { ...defaults, atOnce: 4, idleMinutes: 5, image: "node:24" } });
+    const kept = (await config()).sandboxes;
+    assert.deepEqual(kept, { docker: { atOnce: 4, idleMinutes: 5, image: "node:24" } });
+    assert.deepEqual(machineLimits(kept, "docker"), { atOnce: 4, idleMs: 5 * 60_000, keepMs: 7 * 24 * 60 * 60_000 });
+    assert.deepEqual(machineLimits(undefined, "docker"), machineLimits({}, "elsewhere"));
+    await set(api, { sandboxes: { docker: { atOnce: null, idleMinutes: null, image: null } } });
+    assert.equal((await config()).sandboxes, undefined);
+    for (const docker of [{ atOnce: 0 }, { atOnce: 1.5 }, { keepDays: 0 }, { cpus: 0 }, { image: "" }]) {
+      await assert.rejects(set(api, { sandboxes: { docker } }), refusal(new RegExp(Object.keys(docker)[0]!)));
+    }
+    await assert.rejects(set(api, { sandboxes: { docker: { mounts: ["/"] } } }), refusal(/mounts/));
   });
 
   test("web search: a key is kept until another is given, and never sent back", async (t) => {

@@ -1,5 +1,5 @@
 import type { TurnHandlers, TurnResult } from "../client/turn.js";
-import { describeFailure, dim, print, printChecks, printResults, printReview, printToolEnd, printToolStart, red, yellow } from "./terminal.js";
+import { describeFailure, describeSandbox, dim, print, printChecks, printProgress, printResults, printReview, printToolEnd, printToolStart, red, yellow } from "./terminal.js";
 
 /** Prints a turn as it happens: the reply as it streams, each tool call, and what Mitt itself did. */
 export function printingHandlers(onApproval: TurnHandlers["onApproval"]): TurnHandlers {
@@ -37,6 +37,16 @@ export function printingHandlers(onApproval: TurnHandlers["onApproval"]): TurnHa
     onRetry(attempt, error) {
       newline();
       print(`${dim(`(the model's request failed${error ? `: ${error}` : ""}; trying again, attempt ${attempt})`)}\n`);
+    },
+    onSandbox(sandbox) {
+      const what = describeSandbox(sandbox);
+      if (!what) return;
+      newline();
+      print(`${dim(`(${what})`)}\n`);
+    },
+    onProgress(progress) {
+      newline();
+      printProgress(progress);
     },
     onReview: printReview,
     onApproval,

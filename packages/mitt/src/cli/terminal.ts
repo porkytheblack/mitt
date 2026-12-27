@@ -1,4 +1,5 @@
-import { plain, sizeOf, type WaitingApproval } from "mitt-daemon/client";
+import { counted, plain, sizeOf, type WaitingApproval } from "mitt-daemon/client";
+import type { MachineInfo, ThreadProgress } from "mitt-daemon/plugins/machines";
 import type { Output } from "mitt-daemon/plugins/outputs";
 import type { ToolEnd, ToolStart } from "../client/turn.js";
 import { parseMcpToolName, type ChecksEvent, type ResultsEvent, type ReviewEvent } from "../protocol.js";
@@ -38,8 +39,7 @@ function field(input: unknown, name: string): string | undefined {
 export function describeFailure(error: string | undefined): string {
   const timedOut = error?.match(/^Timed out after (\d+)ms/);
   if (timedOut) {
-    const minutes = Math.round(Number(timedOut[1]) / 60_000);
-    return `This run reached its time limit (${minutes} minute${minutes === 1 ? "" : "s"}) and stopped. Ask Mitt to continue and it picks up from here.`;
+    return `This run reached its time limit (${counted(Math.round(Number(timedOut[1]) / 60_000), "minute")}) and stopped. Ask Mitt to continue and it picks up from here.`;
   }
   return error ?? "The run failed.";
 }
@@ -159,4 +159,22 @@ export function printResults({ outcome, missing, round, rounds }: ResultsEvent):
   const what = missing.map(({ name, problem }) => `${name} ${dim(`(${problem})`)}`).join(", ");
   const mark = outcome === "retry" ? yellow("✗") : red("✗");
   print(`\n${mark} still missing: ${what}${outcome === "retry" ? ` ${dim(`(sending it back for them, round ${round} of ${rounds})`)}` : ""}\n`);
+}
+
+/** What a session waits for before it can work in its sandbox; undefined when that is ready. */
+export function describeSandbox({ state, step }: Pick<MachineInfo, "state" | "step">): string | undefined {
+  if (state === "waiting") return "as many sandboxes as may be awake are at work: waiting for one of them";
+  if (state !== "starting") return undefined;
+  return step ? `sandbox: ${step.charAt(0).toLowerCase()}${step.slice(1)}` : "starting the sandbox";
+}
+
+/** What a session has made of the code in its sandbox so far, and how to get it. */
+export function printProgress({ branch, commits, files, added, removed, uncommitted, behind, unsaved }: ThreadProgress): void {
+  if (files > 0 || commits > 0) {
+    print(`\n${green("⎇")} ${bold(branch)} ${dim(`${counted(commits, "commit")}, ${counted(files, "file")}, +${added} -${removed}`)}\n`);
+    if (commits > 0 && !behind) print(dim(`  git merge ${branch} takes them into the branch you are on\n`));
+    if (behind) print(`  ${yellow("the branch isn't up to date here:")} ${behind}\n`);
+    if (uncommitted) print(`  ${yellow("not all of it is committed, and what isn't is only in the sandbox")}\n`);
+  }
+  if (unsaved) print(`\n${red("✗")} not everything came out of the sandbox, which keeps it: ${unsaved}\n`);
 }

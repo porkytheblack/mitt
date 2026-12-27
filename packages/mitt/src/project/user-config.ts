@@ -11,6 +11,7 @@ import { AUTO_KINDS, AUTO_PROFILES, autoSettings, type AutoConfig, type AutoSett
 import { maskedUrl, unmaskedUrl } from "./masked.js";
 import { webConfigSchema } from "./net.js";
 import { RemoteChanges, changedRemotes, remoteViews, type RemoteView } from "./remotes.js";
+import { SandboxChanges, sandboxesView, type SandboxesView } from "./sandboxes.js";
 
 /**
  * A change to the person's own config, from the CLI or a client of the
@@ -56,6 +57,8 @@ export const ConfigChange = z.object({
     executable: z.string().trim().min(1).nullable().optional(),
     idleMinutes: z.number().int().min(1).max(24 * 60).nullable().optional(),
   }).strict().optional(),
+  /** The machines of sessions that have one of their own. `null` puts a setting back to its default. */
+  sandboxes: SandboxChanges.optional(),
   /**
    * What of the web is read without asking, and who searches it. `search:
    * null` turns searching off. Brave and Tavily take a key, and the one in use
@@ -104,6 +107,7 @@ export interface ConfigView {
   readonly kits: ReadonlyArray<string>;
   readonly auto: AutoView;
   readonly browser: BrowserView;
+  readonly sandboxes: SandboxesView;
   readonly web: WebView;
   /** Mitt on other computers. */
   readonly remotes: ReadonlyArray<RemoteView>;
@@ -182,6 +186,7 @@ export async function configView(): Promise<ConfigView> {
       kinds: AUTO_KINDS,
     },
     browser: await browserView(config),
+    sandboxes: sandboxesView(config.sandboxes),
     web: webView(config.web),
     remotes: remoteViews(config.remotes),
     server: { ...(await listening()), tokenSet: Boolean(config.server?.token) },
@@ -246,6 +251,7 @@ export async function updateUserConfig(input: unknown): Promise<ConfigView> {
     }
     if (change.modelSettings) changeModelSettings(config, change.modelSettings);
     if (change.browser) changeBrowser(config, change.browser);
+    if (change.sandboxes) changeSandboxes(config, change.sandboxes);
     if (change.web) changeWeb(config, change.web);
     if (change.remotes) changeRemotes(config, change.remotes);
   });
@@ -282,6 +288,11 @@ function changeBrowser(config: MittConfig, { on, ...fields }: NonNullable<Config
   // On is the default, so only off is written; `false` for all of it is the older way to say off.
   const settings = changed(config.browser || undefined, { ...fields, on: (on ?? browserOn(config)) ? null : false });
   config.browser = isEmpty(settings) ? undefined : settings;
+}
+
+function changeSandboxes(config: MittConfig, { docker = {} }: NonNullable<ConfigChange["sandboxes"]>): void {
+  const settings = changed(config.sandboxes?.docker, docker);
+  config.sandboxes = isEmpty(settings) ? undefined : { docker: settings };
 }
 
 function changeWeb(config: MittConfig, { hosts, search }: NonNullable<ConfigChange["web"]>): void {

@@ -15,8 +15,8 @@ import { verifyPlan, verifyTurn } from "./verify.js";
 const STOP_ROUNDS = 3;
 
 /**
- * One turn of Mitt. The daemon hears of it before anything changes (it
- * snapshots the files, so the turn can be undone). The person's message goes
+ * One turn of Mitt. The daemon has heard of it (see run-context.ts), and
+ * snapshot the files so that it can be undone. The person's message goes
  * past their hooks, the agent works, and before it may finish Mitt checks
  * the work, looks whether everything that was asked for is handed over (and,
  * in a sandbox, committed), and asks the Stop hooks. The daemon hears how the turn ended, even when it
@@ -24,7 +24,6 @@ const STOP_ROUNDS = 3;
  */
 export async function mittRun(agent: IGloveRunnable, ctx: AgentHandlerContext): Promise<unknown> {
   const run = await runContext(ctx);
-  await run.host.turnStarted();
   if (beginsTurn(ctx)) {
     sayKitProblem(run);
     // How the checks stand before it, found while the agent reads.

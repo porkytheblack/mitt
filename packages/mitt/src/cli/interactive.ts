@@ -1,5 +1,5 @@
 import { titleOf } from "mitt-daemon/client";
-import type { Project, Thread, TurnRecord } from "../client/project.js";
+import type { Diff, Project, Thread, TurnRecord } from "../client/project.js";
 import { injectMessage, runTurn, unreadOf, type Mode } from "../client/turn.js";
 import { demoContext } from "../models/demo.js";
 import { Thinking } from "../project/config.js";
@@ -14,7 +14,7 @@ import { printKits } from "./kits.js";
 import { LineReader } from "./line-reader.js";
 import { projectAt, type SessionOptions } from "./place.js";
 import { requireModel, requireReviewer } from "./preflight.js";
-import { sessionLine } from "./sessions.js";
+import { placeOf, sessionLine } from "./sessions.js";
 import { printOutcome, printingHandlers } from "./stream.js";
 import { bold, cyan, dim, green, print, red, short, yellow } from "./terminal.js";
 import { offerTrust, printTrust } from "./trust.js";
@@ -23,10 +23,10 @@ export const SESSION_HELP = `In a session
   /plan, /build, /auto         switch mode: plan reads only; build changes files and
                                asks before commands; auto has a reviewer answer those
                                asks and bring you only what it should
-  /new [worktree]              start a new session, in a git worktree of its own if asked
+  /new [worktree | sandbox]    start a new session, in a git worktree or a sandbox of its own if asked
   /sessions                    list sessions;  /resume <id> to switch
   /archive                     put this session away: the lists leave it out from then on
-  /diff [n]                    what the last turn (or the nth last) changed
+  /diff [n]                    what the last turn (or the nth last) changed; in a sandbox, all it changed
   /undo [n]                    put back the files the last turn (or the nth last) changed
   /trust                       what this project runs or allows;  /trust allow
   /mcp                         MCP servers: whether they run, and why not
@@ -82,6 +82,14 @@ function printServers(servers: ReadonlyArray<ServerView>): void {
     print(`  ${bold(name)}  ${SERVER_STATE[state]}${count}\n    ${dim(url ?? [command, ...args].join(" "))}\n${problem ? `    ${red(problem)}\n` : ""}`);
   }
   if (used.some(({ state }) => state === "waiting")) print(dim("/trust allow to start the waiting ones\n"));
+}
+
+function printDiff({ diff, truncated }: Diff): void {
+  if (!diff) print(dim("nothing changed\n"));
+  for (const line of diff.split("\n")) {
+    print(`${line.startsWith("+") && !line.startsWith("+++") ? green(line) : line.startsWith("-") && !line.startsWith("---") ? red(line) : line.startsWith("@@") ? cyan(line) : line}\n`);
+  }
+  if (truncated) print(dim("(cut short; the web page shows each file whole)\n"));
 }
 
 /** `mitt`: a conversation with the agent in this project, at the terminal. */
@@ -161,19 +169,21 @@ class InteractiveSession {
   }
 
   private where(session: Thread): string {
-    return session.workspace.kind === "project" ? "" : ` (${session.workspace.kind} at ${session.workspace.root})`;
+    const place = placeOf(session);
+    return place ? ` (${place})` : "";
   }
 
   private async turn(text: string): Promise<void> {
     const { project } = this;
     try {
-      this.session ??= await project.newSession({ title: titleOf(text), worktree: this.options.worktree });
+      this.session ??= await project.newSession({ title: titleOf(text), workspace: this.options.workspace });
       if (isArchived(this.session)) this.pending = { ...this.pending, [ARCHIVED_SETTING]: null };
       if (Object.keys(this.pending).length) {
         this.session = await project.configureSession(this.session, this.pending);
         this.pending = {};
       }
-      if (this.session.workspace.kind !== "project") print(dim(`working in ${this.session.workspace.root}\n`));
+      const place = placeOf(this.session);
+      if (place) print(dim(`working in a ${place}\n`));
     } catch (error) {
       print(`${red("✗")} ${error instanceof Error ? error.message : String(error)}\n`);
       return;
@@ -254,7 +264,8 @@ class InteractiveSession {
           break;
         }
         case "new":
-          this.session = argument === "worktree" ? await this.project.newSession({ worktree: true }) : undefined;
+          if (argument !== undefined && argument !== "worktree" && argument !== "sandbox") throw new Error('"worktree" or "sandbox", or nothing for the project\'s own folder');
+          this.session = argument ? await this.project.newSession({ workspace: argument }) : undefined;
           print(dim(this.session ? `new session${this.where(this.session)}\n` : "new session\n"));
           break;
         case "sessions":
@@ -403,16 +414,14 @@ class InteractiveSession {
   }
 
   private async diff(argument: string | undefined): Promise<void> {
+    const { session } = this;
+    if (session?.workspace.kind === "sandbox") return printDiff(await this.project.sandboxDiff(session));
     const turn = await this.pickTurn(argument);
-    if (!turn || !this.session) return;
-    const { diff, truncated } = await this.project.diff(this.session, turn.runId);
-    for (const line of diff.split("\n")) {
-      print(`${line.startsWith("+") && !line.startsWith("+++") ? green(line) : line.startsWith("-") && !line.startsWith("---") ? red(line) : line.startsWith("@@") ? cyan(line) : line}\n`);
-    }
-    if (truncated) print(dim("(cut short; the web page shows each file whole)\n"));
+    if (turn && session) printDiff(await this.project.diff(session, turn.runId));
   }
 
   private async undo(argument: string | undefined): Promise<void> {
+    if (this.session?.workspace.kind === "sandbox") throw new Error("a sandbox's work is on a branch of its own: ask Mitt to take something back, or leave the branch alone");
     const turn = await this.pickTurn(argument);
     if (!turn || !this.session) return;
     const files = turn.files.map((file) => `  ${file.change === "added" ? green("+") : file.change === "deleted" ? red("-") : yellow("~")} ${file.path}`);

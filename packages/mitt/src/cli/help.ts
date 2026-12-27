@@ -17,6 +17,7 @@ Usage
   mitt -c, --continue       continue the latest session
   mitt -s, --session <id>   continue a session
   mitt -w, --worktree       new sessions work in a git worktree of their own
+  mitt -x, --sandbox        new sessions work in a sandbox of their own: a container, by Docker
   mitt --auto               start in auto mode (see below)
   mitt --kit <id>           set the session up for other work than the project's (see kits)
 ${RUN_HELP}

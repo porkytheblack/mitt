@@ -64,6 +64,14 @@ export interface AskEvent {
   readonly mcp?: McpToolName;
 }
 
+/**
+ * Where a session works: in the project's own folder, in a git worktree of
+ * its own, or in a sandbox, a machine of its own. The daemon calls them the
+ * same (a thread's `workspace.kind`).
+ */
+export const WORKPLACES = ["project", "worktree", "sandbox"] as const;
+export type Workplace = (typeof WORKPLACES)[number];
+
 /** Where a session keeps its mode, in the daemon's settings. */
 export const MODE_SETTING = "mode";
 /** Where a session keeps the model it runs on (`provider/model`) and how much that model thinks; unset, the config's. */

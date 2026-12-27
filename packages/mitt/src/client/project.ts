@@ -1,11 +1,12 @@
 import { settingsOf, type DaemonClient, type Opening, type ProjectInstance, type Settings, type Thread, type TrustState } from "mitt-daemon/client";
 import type { CheckpointSummary, TurnRecord, UndoResult } from "mitt-daemon/plugins/checkpoints";
+import type { MachineInfo } from "mitt-daemon/plugins/machines";
 import type { ProviderModels, ModelInfo } from "../models/catalogue.js";
 import type { SessionUsage } from "../models/cost.js";
 import type { Decision, Thinking } from "../project/config.js";
 import type { CatalogueSummary } from "../project/plugins.js";
 import { findProjectRoot } from "../project/root.js";
-import { isArchived, type McpToolName } from "../protocol.js";
+import { isArchived, type McpToolName, type Workplace } from "../protocol.js";
 import type { KitList, KitSummary, ProjectSummary, ServerView, Setup } from "../setup/types.js";
 
 /** What a session runs on and what it has spent, as the daemon's Mitt app tells it. */
@@ -30,8 +31,14 @@ export interface SessionInfo {
 
 export interface NewSession {
   readonly title?: string;
-  /** Work in a git worktree of its own, so it doesn't disturb the checkout or other sessions. */
-  readonly worktree?: boolean;
+  /** Where it works. Default: in the project's own folder. */
+  readonly workspace?: Workplace;
+}
+
+/** A unified diff, or as much of it as comes at once. */
+export interface Diff {
+  readonly diff: string;
+  readonly truncated: boolean;
 }
 
 /**
@@ -134,8 +141,8 @@ export class Project {
     return (await this.sessions({ archived: true })).find((thread) => thread.id === id || thread.id.endsWith(id));
   }
 
-  newSession({ title, worktree }: NewSession = {}): Promise<Thread> {
-    return this.daemon.createThread(this.id, { ...(title ? { title } : {}), ...(worktree ? { workspace: "worktree" } : {}) });
+  newSession(session: NewSession = {}): Promise<Thread> {
+    return this.daemon.createThread(this.id, session);
   }
 
   /** What in the project runs programs or widens permissions, and whether the person allowed it. */
@@ -154,8 +161,18 @@ export class Project {
     return this.daemon.call<TurnRecord[]>("checkpoints.list", { root: session.workspace.root, threadId: session.id });
   }
 
-  diff(session: Thread, runId: string, path?: string): Promise<{ diff: string; truncated: boolean }> {
+  diff(session: Thread, runId: string, path?: string): Promise<Diff> {
     return this.daemon.call("checkpoints.diff", { root: session.workspace.root, runId, ...(path ? { path } : {}) });
+  }
+
+  /** What a session with a sandbox has changed since it started, committed or not. */
+  sandboxDiff(session: Thread): Promise<Diff> {
+    return this.daemon.call("machines.diff", { threadId: session.id });
+  }
+
+  /** The sandboxes of its sessions, the one used last first. */
+  sandboxes(): Promise<MachineInfo[]> {
+    return this.daemon.call("machines.list", { projectRoot: this.root });
   }
 
   /** Puts the files a turn changed back as they were before it; refuses if they changed since, unless `force`. */

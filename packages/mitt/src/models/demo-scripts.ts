@@ -73,6 +73,23 @@ function verify({ text, called }: DemoTurn): DemoStep {
   return say("Done.");
 }
 
+/** In a sandbox: fixes sum and tests it, and commits that once Mitt says it isn't. */
+function commits({ text, called, lastResult }: DemoTurn): DemoStep {
+  const left = text.includes('<mitt-note kind="commits">');
+  const fix = [
+    call("edit_file", { path: "src/sum.js", old_string: "return a - b;", new_string: "return a + b;" }),
+    call("bash", { command: "node --test", description: "Run the tests" }),
+  ];
+  const commit = [call("bash", { command: "git add -A && git commit -q -m 'Make sum add'", description: "Commit the fix" })];
+  return (left ? commit : fix)[called.length] ?? say(left ? "Committed." : /pass 1/.test(lastResult) ? "Fixed `sum`: its test passes." : `The test still fails: ${lastResult.slice(0, 400)}`);
+}
+
+/** Runs the message as a command, and says what it printed. What Mitt has to say of that changes nothing. */
+function shell({ text, called, lastResult }: DemoTurn): DemoStep {
+  if (text.startsWith("<mitt-note")) return say("That is on purpose.");
+  return called.length === 0 ? call("bash", { command: text }) : say(`Printed: ${lastResult}`);
+}
+
 /** Answers at once with the message it got, for checking what a slash command sent. */
 function reply({ text }: DemoTurn): DemoStep {
   return say(`Got: ${text}`);
@@ -129,7 +146,9 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
   return steps[called.length] ?? say(`Results: ${results.join(" | ")}`);
 }
 
-const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = { "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, reply, look, deliver, expect: expected, attached };
+const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, commits, shell, reply, look, deliver, expect: expected, attached,
+};
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {
   const script = SCRIPTS[name];

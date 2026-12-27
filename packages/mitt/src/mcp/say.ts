@@ -1,4 +1,5 @@
-import { cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval } from "mitt-daemon/client";
+import { counted, cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval } from "mitt-daemon/client";
+import type { ThreadMachine } from "mitt-daemon/plugins/machines";
 import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
 import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
@@ -52,10 +53,11 @@ function since(at: string): string {
 
 /** How a session stands, what to do next, what it made, and what its agent said. */
 export function tellState(state: ThreadState, listener: Listener): string {
-  const { threadId, title, root, notices = [], outputs = [], expects = [], untrusted = [], reply } = state;
+  const { threadId, title, root, machine, notices = [], outputs = [], expects = [], untrusted = [], reply } = state;
   const missing = expects.filter(({ met, required }) => !met && required !== false);
   return paragraphs(
-    [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${quoted(root, 500)}: ${standing(state)}`, ...next(state, listener)],
+    [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${machine ? `a sandbox of ${quoted(machine.projectRoot, 500)}` : quoted(root, 500)}: ${standing(state)}`, ...next(state, listener)],
+    machine ? workOf(machine) : [],
     notices.length ? ["To know of this turn:", ...list(notices.map((notice) => quoted(notice, 1_000)))] : [],
     outputs.length ? ["It has handed over (mitt_output shows or saves one):", ...list(outputs.map(outputLine))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
@@ -70,11 +72,24 @@ export function tellState(state: ThreadState, listener: Listener): string {
   );
 }
 
-function standing({ state, run, error, doing, approvals }: ThreadState): string {
+/** What it did to the code in its sandbox, and where that is to be found. */
+function workOf({ branch, commits, files, added, removed, uncommitted, behind, unsaved }: ThreadMachine): string[] {
+  if (files === 0 && commits === 0) return [];
+  return [
+    `What it changed so far: ${counted(commits, "commit")}, ${counted(files, "file")}, ${counted(added, "line")} added and ${removed} removed.`,
+    ...(commits > 0 ? [behind ? `The project's own branch ${quoted(branch)} hasn't got all of its commits: ${behind}.` : `Its commits are on the branch ${quoted(branch)} of the project.`] : []),
+    ...(uncommitted ? ["Not all of it is committed, and what isn't is only in the sandbox. mitt_send can have it committed."] : []),
+    ...(unsaved ? [`Not everything came out of the sandbox, which keeps it: ${quoted(unsaved, 1_000)}`] : []),
+  ];
+}
+
+function standing({ state, run, error, doing, approvals, machine }: ThreadState): string {
   switch (state) {
     case "new":
       return "nobody has sent it a message yet.";
     case "working":
+      if (machine?.state === "waiting") return "it waits for a sandbox: as many as may be awake are at work.";
+      if (machine?.state === "starting") return `its sandbox is being made ready${machine.step ? `: ${machine.step}` : ""}.`;
       return `at work${run ? ` for ${since(run.startedAt)}` : ""}${doing ? `, now with ${quoted(doing.tool)} ${shown(doing.input, 200)}` : ""}.`;
     case "waiting":
       return `it waits for ${approvals.length === 1 ? "an answer" : `${approvals.length} answers`} before it goes on.`;
