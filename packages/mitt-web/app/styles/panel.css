@@ -236,6 +236,14 @@
   color: var(--text-3);
 }
 
+.panel-link {
+  color: var(--blue-text);
+}
+
+.panel-link:hover {
+  text-decoration: underline;
+}
+
 .panel-empty,
 .panel-note {
   padding: 10px 10px 8px;

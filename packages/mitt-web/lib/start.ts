@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
+import { driverOf } from "./drivers";
+import type { EventHub } from "./hub";
+import { Arrivals, placeOfItsOwn, type Arrival, type Repository, type RepositoryName } from "./repositories";
 import type { Expectation } from "./results";
 import type { Place } from "./routes";
+import type { SessionsState } from "./sessions";
 import type { ListedSession, Project, Workplace } from "./types";
 
 /** Where a new session will work: a project the daemon has, or a folder it will open as one. */
@@ -10,15 +14,37 @@ export interface ProjectChoice {
   readonly name: string;
   /** Set for a project the daemon has already. */
   readonly id?: string;
+  /** It was chosen as a repository of a host, for a branch to hand back there. */
+  readonly forBranch?: true;
 }
 
 export const choiceOf = (project: Pick<Project, "id" | "name" | "root">): ProjectChoice => ({ root: project.root, name: project.name, id: project.id });
 
+/** "shop", of "acme/shop". */
+export const shortName = (id: string): string => id.split("/").pop() || id;
+
+/** Where a new session in a project works unless the person says otherwise: where their latest one there does. Newest first. */
+export const usualPlace = (sessions: ReadonlyArray<ListedSession>, root: string | undefined): Workplace =>
+  sessions.find(({ instance, settings }) => instance.root === root && !driverOf(settings))?.workspace.kind ?? "project";
+
 export interface Start {
   readonly projects: ReadonlyArray<Project>;
   readonly readProjects: () => void;
+  /** Undefined while nothing is chosen, and while a repository is on its way. */
   readonly choice: ProjectChoice | undefined;
   readonly choose: (choice: ProjectChoice) => void;
+  /** The repository that was chosen, while it is on its way. */
+  readonly coming: Arrival | undefined;
+  /** The same, or why it doesn't come. */
+  readonly arrival: Arrival | undefined;
+  /** Chooses a repository of a host, which is brought here first when it isn't. */
+  readonly chooseRepository: (repository: Repository) => void;
+  /** Asks for it again, when it didn't come. */
+  readonly tryAgain: () => void;
+  /** Stops bringing it here: what was chosen before it holds again. */
+  readonly giveUp: () => void;
+  /** The folder it will work in, or that of the repository that is on its way. */
+  readonly root: string | Promise<string> | undefined;
   /** In the project's folder, or in a worktree or sandbox of its own. */
   readonly workspace: Workplace;
   readonly setWorkspace: (workspace: Workplace) => void;
@@ -31,10 +57,11 @@ export interface Start {
 }
 
 /** Where the next session starts: the project the address names, else where the latest session worked. */
-export function useStart(place: Place, latest: ListedSession["instance"] | undefined): Start {
+export function useStart(place: Place, { listed, sessions = [] }: Pick<SessionsState, "listed" | "sessions">, hub: EventHub): Start {
   const [projects, setProjects] = useState<ReadonlyArray<Project>>([]);
-  const [choice, choose] = useState<ProjectChoice>();
-  const [workspace, setWorkspace] = useState<Workplace>("project");
+  const [chosen, setChosen] = useState<ProjectChoice>();
+  const [picked, setWorkspace] = useState<Workplace>();
+  const [placeForBranch, setPlaceForBranch] = useState<Workplace>("worktree");
   const [kit, setKit] = useState<string>();
   const [expects, setExpects] = useState<ReadonlyArray<Expectation>>([]);
   const readProjects = useCallback(() => {
@@ -47,16 +74,75 @@ export function useStart(place: Place, latest: ListedSession["instance"] | undef
     if (!asked) return;
     let live = true;
     api.project(asked).then(
-      (found) => live && choose(choiceOf(found)),
+      (found) => live && setChosen(choiceOf(found)),
       () => undefined,
     );
     return () => {
       live = false;
     };
   }, [asked]);
+  const latest = (listed[0] ?? sessions[0])?.instance;
   useEffect(() => {
-    if (latest) choose((current) => current ?? { root: latest.root, name: latest.name, id: latest.id });
+    if (latest) setChosen((current) => current ?? choiceOf(latest));
   }, [latest]);
 
-  return { projects, readProjects, choice, choose, workspace, setWorkspace, kit, setKit, expects, setExpects };
+  // ── A repository on its way ────────────────────────────────────────────
+  const [arrival, setArrival] = useState<Arrival>();
+  const [arriving, setArriving] = useState<Promise<string>>();
+  const arrivals = useRef<Arrivals>(undefined);
+  useEffect(() => {
+    const made = new Arrivals(hub, setArrival);
+    arrivals.current = made;
+    return () => made.stop();
+  }, [hub]);
+  const giveUp = useCallback(() => arrivals.current?.giveUp(), []);
+  const choose = useCallback(
+    (choice: ProjectChoice) => {
+      giveUp();
+      setChosen(choice);
+    },
+    [giveUp],
+  );
+  const bring = useCallback((name: RepositoryName) => {
+    const root = arrivals.current!.bring(name).then((project) => {
+      setChosen({ ...choiceOf(project), forBranch: true });
+      return project.root;
+    });
+    // Why it doesn't come is said with the arrival, and to whoever waits for it.
+    root.catch(() => undefined);
+    setArriving(root);
+  }, []);
+  const chooseRepository = useCallback<Start["chooseRepository"]>(
+    (repository) => {
+      void placeOfItsOwn().then(setPlaceForBranch);
+      // Picked for a folder of the person's own: here it would leave nothing to hand back. They may still pick it for this one.
+      setWorkspace((picked) => (picked === "project" ? undefined : picked));
+      const { id, root } = repository;
+      if (!root) return bring(repository);
+      const known = projects.find((project) => project.root === root);
+      choose({ ...(known ? choiceOf(known) : { root, name: shortName(id) }), forBranch: true });
+    },
+    [projects, choose, bring],
+  );
+  const tryAgain = useCallback(() => arrival && bring(arrival), [arrival, bring]);
+  const coming = arrival?.problem ? undefined : arrival;
+
+  return {
+    projects,
+    readProjects,
+    choice: coming ? undefined : chosen,
+    choose,
+    coming,
+    arrival,
+    chooseRepository,
+    tryAgain,
+    giveUp,
+    root: coming ? arriving : chosen?.root,
+    workspace: picked ?? (coming || chosen?.forBranch ? placeForBranch : usualPlace(sessions, chosen?.root)),
+    setWorkspace,
+    kit,
+    setKit,
+    expects,
+    setExpects,
+  };
 }

@@ -1,6 +1,6 @@
 # Mitt
 
-An agent for your projects. Out of the box it writes, changes, runs and reviews code; a kit sets it up for something else, such as 3D modelling. It works in your folder, in a git worktree, or in a container of its own that hands you back a branch. It runs on [Glove Foundry](https://glove.dterminal.net/foundry), as one daemon on your computer that every client talks to: the terminal, the web page, a script, or another agent.
+An agent for your projects. Out of the box it writes, changes, runs and reviews code; a kit sets it up for something else, such as 3D modelling. It works in your folder, in a git worktree, or in a container of its own that hands you back a branch. On the web page you can pick a repository on GitHub for it to work in, and open a pull request from what comes back. It runs on [Glove Foundry](https://glove.dterminal.net/foundry), as one daemon on your computer that every client talks to: the terminal, the web page, a script, or another agent.
 
 ```sh
 pnpm install
@@ -14,7 +14,7 @@ It needs Node 22.13 or later, and a model: a key goes in `~/.config/mitt/config.
 | Package | |
 | --- | --- |
 | [`mitt-agent`](packages/mitt) | The agent and the `mitt` command. |
-| [`mitt-daemon`](packages/mitt-daemon) | The daemon: projects, threads and turns, and plugins for files, git, browsers, language servers, MCP, results, and containers to work in. It knows nothing about Mitt, and can host another Foundry app. |
+| [`mitt-daemon`](packages/mitt-daemon) | The daemon: projects, threads and turns, and plugins for files, git, GitHub, browsers, language servers, MCP, results, and containers to work in. It knows nothing about Mitt, and can host another Foundry app. |
 | [`mitt-web`](packages/mitt-web) | The web front. |
 | [`mitt-bench`](benches/mitt-bench) | Small coding tasks with checks of their own, to measure what a change to Mitt or its model does. |
 

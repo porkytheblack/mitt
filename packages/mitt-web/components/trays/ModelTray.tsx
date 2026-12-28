@@ -120,8 +120,8 @@ export function ModelList({
         <span className="choice-text">
           <span className="choice-name">
             {name}
-            {model?.thinking ? <span className="model-tag">thinks</span> : null}
-            {model?.images ? <span className="model-tag">sees images</span> : null}
+            {model?.thinking ? <span className="tag">thinks</span> : null}
+            {model?.images ? <span className="tag">sees images</span> : null}
           </span>
           {model ? <ModelFacts model={model} /> : <span className="choice-about">{about}</span>}
         </span>

@@ -1,7 +1,8 @@
 "use client";
 
 import { homePath } from "@/lib/describe";
-import type { ProjectChoice } from "@/lib/start";
+import type { Arrival } from "@/lib/repositories";
+import { shortName, type ProjectChoice } from "@/lib/start";
 import { useNow } from "@/lib/time";
 import type { ListedSession } from "@/lib/types";
 import { SessionEnd } from "../shell/SessionEnd";
@@ -14,16 +15,17 @@ const STARTS_SHOWN = 4;
 /** Sessions to carry on with here: the latest few. The sidebar has the rest. */
 const LATEST = 3;
 
-/** The question at the top of a new session. The project in it is a button that changes it. */
-export function HomeWords({ choice, onPick }: { choice: ProjectChoice | undefined; onPick: (from: HTMLElement) => void }) {
+/** The question at the top of a new session. The project in it, which may still be on its way, is a button that changes it. */
+export function HomeWords({ choice, coming, onPick }: { choice: ProjectChoice | undefined; coming: Arrival | undefined; onPick: (from: HTMLElement) => void }) {
+  const project = choice ? { name: choice.name, where: homePath(choice.root) } : coming && { name: shortName(coming.id), where: coming.id };
   return (
     <div className="words">
       <h1 className="words-title">
-        {choice ? (
+        {project ? (
           <>
             What should Mitt do in{" "}
-            <button type="button" className="words-project" data-tray="project" title={`${homePath(choice.root)}: choose another project`} onClick={(event) => onPick(event.currentTarget)}>
-              {choice.name}
+            <button type="button" className="words-project" data-tray="project" title={`${project.where}: choose another project`} onClick={(event) => onPick(event.currentTarget)}>
+              {project.name}
             </button>
             ?
           </>
@@ -37,7 +39,7 @@ export function HomeWords({ choice, onPick }: { choice: ProjectChoice | undefine
           </>
         )}
       </h1>
-      {choice ? <p className="words-where">{homePath(choice.root)}</p> : null}
+      {project ? <p className="words-where">{project.where}</p> : null}
     </div>
   );
 }

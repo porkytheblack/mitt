@@ -42,8 +42,8 @@ export interface ConversationState {
 
 /** Where a new session starts: the first message creates it there. */
 export interface SessionStart {
-  /** The project's folder: opened as a project first if the daemon hasn't yet. */
-  readonly root: string;
+  /** The project's folder: opened as a project first if the daemon hasn't yet. One that is on its way is waited for. */
+  readonly root: string | Promise<string>;
   /** In that folder itself, or in a worktree or sandbox of its own. */
   readonly workspace: Workplace;
   /** Settings the session starts with: the model and thinking chosen before it existed. */
@@ -88,6 +88,8 @@ interface Followed {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** The person stopped it themselves, and knows. */
+const wasStopped = (error: unknown): boolean => error instanceof DOMException && error.name === "AbortError";
 const conversationOf = (run: Run) => run.conversationId ?? run.input?.conversationId;
 
 /** How a run ended, from its last event or the run itself. */
@@ -127,6 +129,10 @@ export class ConversationController {
   private readonly allowances = new Allowances();
   /** The messages being sent. Until their run is followed the transcript doesn't have them, so it isn't read for its own sake. */
   private readonly sending = new Set<string>();
+  /** They go one after the other: the first may have to wait for its project, and none overtakes one with large files. */
+  private line: Promise<void> = Promise.resolve();
+  /** The session that the first message makes. */
+  private making: Promise<string> | undefined;
   private disposed = false;
 
   /** The session's project: known from the start for a session that exists, set by the first message of a new one. */
@@ -439,30 +445,45 @@ export class ConversationController {
       why = "Files this large can't join work in progress.";
     }
     const key = `u:${crypto.randomUUID()}`;
-    this.say({ kind: "user", key, ...shown, queued: this.followed.size > 0, ...(why ? { why } : {}) });
+    this.say({ kind: "user", key, ...shown, queued: this.followed.size > 0 || this.sending.size > 0, ...(why ? { why } : {}) });
     this.sending.add(key);
-    try {
-      let id = this.state.id;
-      if (!id) {
-        if (!start) throw new Error("choose a project for the session first.");
-        // Opening it is harmless for a project the daemon has, and makes one of a new folder.
-        const project = await api.reopen(start.root);
-        this.project = project.id;
-        const session = await api.createSession(project.id, titleFrom(body || attachments[0]!.name), start.workspace);
-        id = session.id;
-        if (start.settings && Object.keys(start.settings).length) await api.configureSession(project.id, id, start.settings);
-        if (start.expects?.length) await api.expect(id, start.expects);
-        this.set({ id });
-        this.hooks.onCreated({ ...session, instance: { id: project.id, name: project.name, root: project.root }, running: true });
+    const deliver = async () => {
+      // It went back to the composer with the one before it.
+      if (!this.sending.has(key)) return;
+      try {
+        const id = this.state.id ?? (await (this.making ??= this.make(titleFrom(body || attachments[0]!.name), start)));
+        await this.keepMode(id, mode);
+        const run = await api.send(this.agentId, id, await contentFor(id), mode);
+        await this.follow(run, true, key);
+      } catch (error) {
+        // Without a session, nothing that was written after it can go either.
+        const gone = this.state.id || this.making ? new Set([key]) : new Set(this.sending);
+        this.giveBack((item) => gone.has(item.key));
+        for (const each of gone) this.sending.delete(each);
+        if (!wasStopped(error)) this.complain("Couldn't send", error);
+      } finally {
+        this.sending.delete(key);
       }
-      await this.keepMode(id, mode);
-      const run = await api.send(this.agentId, id, await contentFor(id), mode);
-      await this.follow(run, true, key);
+    };
+    return (this.line = this.line.then(deliver));
+  }
+
+  /** The session of the first message, where that says it starts. */
+  private async make(title: string, start: SessionStart | undefined): Promise<string> {
+    try {
+      if (!start) throw new Error("choose a project for the session first.");
+      // Opening it is harmless for a project the daemon has, and makes one of a new folder.
+      const project = await api.reopen(await start.root);
+      const session = await api.createSession(project.id, title, start.workspace);
+      if (start.settings && Object.keys(start.settings).length) await api.configureSession(project.id, session.id, start.settings);
+      if (start.expects?.length) await api.expect(session.id, start.expects);
+      this.project = project.id;
+      this.set({ id: session.id });
+      this.hooks.onCreated({ ...session, instance: { id: project.id, name: project.name, root: project.root }, running: true });
+      return session.id;
     } catch (error) {
-      this.giveBack((item) => item.key === key);
-      this.complain("Couldn't send", error);
-    } finally {
-      this.sending.delete(key);
+      this.making = undefined;
+      throw error;
     }
   }
 

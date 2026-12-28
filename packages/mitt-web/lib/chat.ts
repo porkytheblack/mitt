@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { api } from "./api";
 import { ConversationController, type ConversationHooks, type ConversationState } from "./conversation";
 import { draftOf, keepDraft, withBack } from "./drafts";
@@ -10,8 +10,24 @@ const IDLE: ConversationState = { id: null, items: [], loading: false, running: 
 const noSubscribe = () => () => undefined;
 const idle = () => IDLE;
 
+export interface ChatHooks extends Omit<ConversationHooks, "onCreated"> {
+  /** `isShown`: the person is still where they wrote its first message, which may have waited a while for the project to be here. */
+  onCreated(session: ListedSession, isShown: boolean): void;
+}
+
+export interface Chat {
+  readonly state: ConversationState;
+  readonly controller: RefObject<ConversationController | null>;
+  /**
+   * An empty page for the next session. A first message that still waits for
+   * its project goes on by itself, and is where it belongs once that is here.
+   * Answers whether there was one.
+   */
+  readonly renew: () => boolean;
+}
+
 /** The conversation on screen: one controller for each session, kept while the address catches up with one it just made. */
-export function useConversation(place: Place, hub: EventHub, hooks: ConversationHooks): { state: ConversationState; controller: RefObject<ConversationController | null> } {
+export function useConversation(place: Place, hub: EventHub, hooks: ChatHooks): Chat {
   const sessionId = place.kind === "session" ? place.sessionId : null;
   const projectId = place.kind === "session" ? place.projectId : null;
   const latest = useRef(hooks);
@@ -19,23 +35,34 @@ export function useConversation(place: Place, hub: EventHub, hooks: Conversation
   const controller = useRef<ConversationController | null>(null);
   const [shown, setShown] = useState<ConversationController | null>(null);
 
+  const show = useCallback(
+    (session: { readonly projectId: string; readonly sessionId: string } | null) => {
+      controller.current?.dispose();
+      const made = new ConversationController(session, hub, {
+        onCreated: (session) => latest.current.onCreated(session, controller.current === made),
+        onSettled: () => latest.current.onSettled(),
+        onUnsent: (message) => {
+          if (controller.current === made) return latest.current.onUnsent(message);
+          // The person is elsewhere by now: its text waits where it was written.
+          const place = made.id ?? "new";
+          keepDraft(place, withBack(draftOf(place), message.text));
+        },
+      });
+      controller.current = made;
+      setShown(made);
+    },
+    [hub],
+  );
   useEffect(() => {
-    const existing = controller.current;
-    if (existing && existing.id === sessionId) return;
-    existing?.dispose();
-    const made = new ConversationController(sessionId && projectId ? { projectId, sessionId } : null, hub, {
-      onCreated: (session) => latest.current.onCreated(session),
-      onSettled: () => latest.current.onSettled(),
-      onUnsent: (message) => {
-        if (controller.current === made) return latest.current.onUnsent(message);
-        // The person is elsewhere by now: its text waits where it was written.
-        const place = made.id ?? "new";
-        keepDraft(place, withBack(draftOf(place), message.text));
-      },
-    });
-    controller.current = made;
-    setShown(made);
-  }, [sessionId, projectId, hub]);
+    if (controller.current && controller.current.id === sessionId) return;
+    show(sessionId && projectId ? { projectId, sessionId } : null);
+  }, [sessionId, projectId, show]);
+  const renew = useCallback(() => {
+    const { id, items } = controller.current?.getState() ?? IDLE;
+    if (id || items.length === 0) return false;
+    show(null);
+    return true;
+  }, [show]);
   useEffect(
     () => () => {
       controller.current?.dispose();
@@ -61,7 +88,7 @@ export function useConversation(place: Place, hub: EventHub, hooks: Conversation
     });
   }, [sessionId, hub]);
 
-  return { state: useSyncExternalStore(shown?.subscribe ?? noSubscribe, shown?.getState ?? idle, idle), controller };
+  return { state: useSyncExternalStore(shown?.subscribe ?? noSubscribe, shown?.getState ?? idle, idle), controller, renew };
 }
 
 /**

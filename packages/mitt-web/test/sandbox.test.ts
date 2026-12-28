@@ -3,52 +3,25 @@ import { afterEach, beforeEach, describe, test } from "node:test";
 import { changedBy } from "../lib/changes";
 import { noteLine } from "../lib/notices";
 import { hasWork, SandboxWatch, sizeOf, waitOf, type Sandbox, type SandboxWork, type SessionSandbox } from "../lib/sandbox";
-import type { FileChange, MittEvent, Session, TurnRecord } from "../lib/types";
+import type { FileChange, Session, TrustState, TurnRecord } from "../lib/types";
+import { waitingIn } from "../lib/project";
+import { settle, StandInDaemon } from "./fixtures/daemon";
 
 const file = (path: string): FileChange => ({ path, change: "modified", added: 1, removed: 1 });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-/** The daemon as the page's calls see it: one session's sandbox, and the calls it was asked. */
-class Daemon {
+/** The daemon with one session's sandbox. */
+class Daemon extends StandInDaemon {
   sandbox: Sandbox = { threadId: "s1", projectRoot: "/work/sum", where: "Docker", state: "asleep", usedAt: "2026-12-28T10:00:00.000Z" };
   work: SandboxWork = { branch: "mitt/fix-the-sum", revision: "mitt/fix-the-sum", commits: 0, files: 0, added: 0, removed: 0, uncommitted: false };
   files: FileChange[] = [];
-  readonly asked: string[] = [];
-  /** Holds answers back until it is let go. */
-  hold: Promise<void> | undefined;
-  private listener: ((event: MittEvent) => void) | undefined;
-  private reset: (() => void) | undefined;
 
-  readonly hub = {
-    subscribe: (listen: (event: MittEvent) => void) => {
-      this.listener = listen;
-      return () => (this.listener = undefined);
-    },
-    onReset: (listen: () => void) => {
-      this.reset = listen;
-      return () => (this.reset = undefined);
-    },
-  };
-
-  get isFollowed(): boolean {
-    return this.listener !== undefined || this.reset !== undefined;
+  constructor() {
+    super({
+      "machines.state": () => ({ ...this.sandbox, ...this.work }),
+      "machines.changes": () => this.files,
+      "machines.diff": () => ({ diff: "", truncated: false }),
+    });
   }
-
-  tell(type: string, data: Record<string, unknown>): void {
-    this.listener?.({ id: "1", sequence: 1, type, timestamp: "", data } as MittEvent);
-  }
-
-  comesBack(): void {
-    this.reset?.();
-  }
-
-  readonly fetch = async (address: string): Promise<Response> => {
-    const method = new URL(address, "http://page").pathname.split("/").at(-1)!;
-    this.asked.push(method);
-    const result = method === "machines.state" ? { ...this.sandbox, ...this.work } : method === "machines.changes" ? this.files : { diff: "", truncated: false };
-    await this.hold;
-    return Response.json({ result });
-  };
 }
 
 const { fetch } = globalThis;
@@ -139,11 +112,11 @@ describe("the sandbox of the session on screen", () => {
 });
 
 test("what it has done in a few words", () => {
-  assert.equal(hasWork({ commits: 0, files: 0 }), false);
+  assert.equal(hasWork({ commits: 0, uncommitted: false }), false);
+  assert.equal(hasWork({ commits: 0, uncommitted: true }), true);
   assert.equal(sizeOf({ commits: 0, files: 1 }), "1 file");
   assert.equal(sizeOf({ commits: 2, files: 3 }), "2 commits, 3 files");
-  // A commit that takes back what the one before it did.
-  assert.equal(hasWork({ commits: 2, files: 0 }), true);
+  assert.equal(hasWork({ commits: 2, uncommitted: false }), true);
 });
 
 test("files of turns: each once, as the latest turn that wasn't undone left it", async () => {
@@ -151,6 +124,14 @@ test("files of turns: each once, as the latest turn that wasn't undone left it",
   const turn = (runId: string, paths: string[], undoneAt?: string) => ({ runId, files: paths.map(file), ...(undoneAt ? { undoneAt } : {}) }) as unknown as TurnRecord;
   const changed = changedBy(session, [turn("r3", ["b.js"], "now"), turn("r2", ["b.js"]), turn("r1", ["b.js", "a.js"])]);
   assert.deepEqual(changed.map(({ key }) => key.split("\n").slice(1)), [["r1", "a.js"], ["r2", "b.js"]]);
+});
+
+test("a sandbox isn't asked about what only this computer would run", () => {
+  const item = (key: string, more: Partial<TrustState> = {}): TrustState => ({ key, kind: "mcp", title: key, detail: "", source: ".mcp.json", allowed: false, ...more });
+  const trust = [item("site"), item("program", { onlyHere: true }), item("known", { allowed: true })];
+  const keys = (place: Parameters<typeof waitingIn>[0]) => waitingIn(place, trust).map(({ key }) => key);
+  assert.deepEqual([keys("project"), keys("worktree"), keys("sandbox")], [["site", "program"], ["site", "program"], ["site"]]);
+  assert.deepEqual(waitingIn("project", undefined), []);
 });
 
 test("Mitt sent back to commit reads as that, with how many files wait", () => {

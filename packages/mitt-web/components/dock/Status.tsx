@@ -4,8 +4,9 @@ import { useState } from "react";
 import { activityLine, elapsed, type BackgroundTask } from "@/lib/activity";
 import { useNow } from "@/lib/time";
 import type { Task } from "@/lib/timeline";
-import { Swap, Unfold } from "../motion";
+import { Swap } from "../motion";
 import { Icon } from "../ui/Icon";
+import { Strip } from "./Strip";
 
 const labelOf = (task: Task) => (task.status === "in_progress" ? task.activeForm ?? task.content : task.content);
 
@@ -20,7 +21,6 @@ export function Elapsed({ since }: { since: string }) {
  * It folds away once everything is done.
  */
 export function StatusStrip({ tasks, going, running }: { tasks: ReadonlyArray<Task>; going: ReadonlyArray<BackgroundTask>; running: boolean }) {
-  const [open, setOpen] = useState(false);
   const done = tasks.filter((task) => task.status === "completed").length;
   const unfinished = done < tasks.length;
   const activity = running ? activityLine(going) : undefined;
@@ -34,9 +34,11 @@ export function StatusStrip({ tasks, going, running }: { tasks: ReadonlyArray<Ta
   const oldest = going[0]?.startedAt;
 
   return (
-    <Unfold open={wanted}>
-      <section className="strip status" aria-label="Progress" data-open={open ? "" : undefined}>
-        <button type="button" className="strip-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Strip
+      shown={wanted}
+      about="Progress"
+      line={
+        <>
           {shown.tasks.length ? (
             <span className="stitches" aria-hidden>
               {shown.tasks.map((task, index) => (
@@ -56,30 +58,28 @@ export function StatusStrip({ tasks, going, running }: { tasks: ReadonlyArray<Ta
           ) : oldest ? (
             <Elapsed since={oldest} />
           ) : null}
-          <span className="chevron" aria-hidden />
-        </button>
-        <Unfold open={open}>
-          <ol className="status-tasks">
-            {shown.tasks.map((task, index) => (
-              <li key={index} data-state={task.status}>
-                <span className="status-knot" aria-hidden />
-                {task.content}
-              </li>
-            ))}
-          </ol>
-          {going.length ? (
-            <ul className="status-going" aria-label="Still going">
-              {going.map((task) => (
-                <li key={task.key}>
-                  <Icon name={task.kind === "subagent" ? "subagent" : "terminal"} />
-                  <span className="status-what">{task.label}</span>
-                  {task.startedAt ? <Elapsed since={task.startedAt} /> : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </Unfold>
-      </section>
-    </Unfold>
+        </>
+      }
+    >
+      <ol className="status-tasks">
+        {shown.tasks.map((task, index) => (
+          <li key={index} data-state={task.status}>
+            <span className="status-knot" aria-hidden />
+            {task.content}
+          </li>
+        ))}
+      </ol>
+      {going.length ? (
+        <ul className="status-going" aria-label="Still going">
+          {going.map((task) => (
+            <li key={task.key}>
+              <Icon name={task.kind === "subagent" ? "subagent" : "terminal"} />
+              <span className="status-what">{task.label}</span>
+              {task.startedAt ? <Elapsed since={task.startedAt} /> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Strip>
   );
 }

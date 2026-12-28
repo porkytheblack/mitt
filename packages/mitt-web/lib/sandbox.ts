@@ -3,6 +3,7 @@ import { api } from "./api";
 import type { ChangedFile } from "./changes";
 import { plural } from "./describe";
 import type { EventHub } from "./hub";
+import { useWhileLooking } from "./looking";
 import type { MittEvent } from "./types";
 
 // A sandbox is a machine of its own that a session works in: a container, for
@@ -77,7 +78,7 @@ export function waitOf({ state, step }: Pick<Sandbox, "state" | "step">): string
 }
 
 /** Whether the session has done anything to the code yet. */
-export const hasWork = ({ commits, files }: Pick<SandboxWork, "commits" | "files">): boolean => commits > 0 || files > 0;
+export const hasWork = ({ commits, uncommitted }: Pick<SandboxWork, "commits" | "uncommitted">): boolean => commits > 0 || uncommitted;
 
 /** "2 commits, 3 files", or "3 files" while nothing is committed. */
 export const sizeOf = ({ commits, files }: Pick<SandboxWork, "commits" | "files">): string => [...(commits ? [plural(commits, "commit")] : []), plural(files, "file")].join(", ");
@@ -185,19 +186,5 @@ function withChange(list: ReadonlyArray<Sandbox>, changed: Sandbox): ReadonlyArr
   return isThere ? list.map((sandbox) => (sandbox.threadId === changed.threadId ? changed : sandbox)) : [changed, ...list];
 }
 
-/** Where sandboxes come from, for as long as someone looks: read again when they come back to the window, since they may have started Docker meanwhile. */
-export function useSandboxSources(looking: boolean): ReadonlyArray<SandboxSource> | undefined {
-  const [sources, setSources] = useState<ReadonlyArray<SandboxSource>>();
-  useEffect(() => {
-    if (!looking) return;
-    let live = true;
-    const read = () => void api.sandboxSources().then((found) => live && setSources(found), () => undefined);
-    read();
-    window.addEventListener("focus", read);
-    return () => {
-      live = false;
-      window.removeEventListener("focus", read);
-    };
-  }, [looking]);
-  return sources;
-}
+/** Where sandboxes come from, for as long as someone looks. */
+export const useSandboxSources = (looking: boolean): ReadonlyArray<SandboxSource> | undefined => useWhileLooking(looking, api.sandboxSources);

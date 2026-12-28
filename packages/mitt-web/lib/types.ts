@@ -318,6 +318,8 @@ export interface TrustState {
   readonly detail: string;
   /** Where it is defined: ".mcp.json", "mitt.json", "installed on this computer". */
   readonly source: string;
+  /** Only sessions that work on this computer have it: a sandbox hasn't. */
+  readonly onlyHere?: true;
   readonly allowed: boolean;
 }
 

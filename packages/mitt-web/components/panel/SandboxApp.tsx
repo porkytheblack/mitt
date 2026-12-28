@@ -2,12 +2,13 @@
 
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
+import type { SessionRepository } from "@/lib/repositories";
 import { hasWork, sizeOf, STATE_WORD, type SandboxWork, type SessionSandbox } from "@/lib/sandbox";
 import type { Project, Workspace } from "@/lib/types";
 import { Problem, useSaving } from "../settings/parts";
 import { RemoveSandboxTray } from "../trays/SandboxTray";
 import { useTray } from "../ui/Tray";
-import { PanelRow } from "./parts";
+import { PanelRow, RepositoryRow } from "./parts";
 
 /** What of the work is on the branch. */
 const workText = (work: SandboxWork): string => {
@@ -16,7 +17,19 @@ const workText = (work: SandboxWork): string => {
 };
 
 /** Where a session with a sandbox works: which one, its branch, and what can be done with it between turns. */
-export function SandboxWhere({ project, workspace, known, running }: { project: Project | undefined; workspace: Workspace; known: SessionSandbox | undefined; running: boolean }) {
+export function SandboxWhere({
+  project,
+  workspace,
+  known,
+  repository,
+  running,
+}: {
+  project: Project | undefined;
+  workspace: Workspace;
+  known: SessionSandbox | undefined;
+  repository: SessionRepository | undefined;
+  running: boolean;
+}) {
   const removing = useTray("remove-sandbox");
   const { busy, problem, run } = useSaving();
   const { detail } = workspace;
@@ -35,6 +48,7 @@ export function SandboxWhere({ project, workspace, known, running }: { project: 
         <PanelRow icon="branch" sub={known ? workText(known.work) : undefined}>
           {known?.work.branch ?? detail?.branch ?? "…"}
         </PanelRow>
+        {repository ? <RepositoryRow repository={repository} /> : null}
       </ul>
       {detail?.note ? <p className="panel-note">{detail.note}</p> : null}
       {sandbox && canGo ? (

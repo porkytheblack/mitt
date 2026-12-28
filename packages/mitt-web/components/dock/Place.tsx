@@ -4,7 +4,7 @@ import { bareModel, THINKING_LABEL } from "@/lib/models";
 import type { ModelChoice } from "@/lib/choices";
 import { lookOfKit, PLAIN_KIT, type KitView } from "@/lib/kits";
 import type { Expectation, Wanted } from "@/lib/results";
-import type { Start } from "@/lib/start";
+import { shortName, type Start } from "@/lib/start";
 import type { GitStatus, Project, Session, Workspace } from "@/lib/types";
 import { PLACES } from "../trays/PlaceTray";
 import { Chip } from "../ui/Chip";
@@ -77,12 +77,18 @@ export function StartPlace({
   onKeys: () => void;
 }) {
   const place = PLACES[start.workspace];
+  const { choice, coming } = start;
   return (
     <div className="chips">
-      <Chip icon="folder" title={start.choice?.root ?? "Choose where to work"} onClick={(from) => (projectTray.open ? projectTray.close() : projectTray.show(from))}>
-        {start.choice?.name ?? "Choose a project"}
+      <Chip
+        icon={coming ? "globe" : "folder"}
+        mark={coming ? `${Math.round(coming.done * 100)} %` : undefined}
+        title={choice?.root ?? (coming ? `${coming.id}, on its way here` : "Choose where to work")}
+        onClick={(from) => (projectTray.open ? projectTray.close() : projectTray.show(from))}
+      >
+        {choice?.name ?? (coming ? shortName(coming.id) : "Choose a project")}
       </Chip>
-      {kit && start.choice ? <KitChip kit={kit} once={start.kit !== undefined} problem={kitProblem} tray={kitTray} /> : null}
+      {kit && choice ? <KitChip kit={kit} once={start.kit !== undefined} problem={kitProblem} tray={kitTray} /> : null}
       <Chip icon={iconOf(start.workspace)} tray="place" title={place.about} onClick={(from) => (placeTray.open ? placeTray.close() : placeTray.show(from))}>
         {place.inShort}
       </Chip>

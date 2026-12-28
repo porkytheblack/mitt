@@ -88,7 +88,7 @@ export function Tray({
   };
 
   return (
-    <Floating open={open} from={from} onClose={onClose} width={width} sheet className="tray" role="dialog" aria-modal="true" aria-label={title}>
+    <Floating open={open} from={from} onClose={onClose} width={width} step={step} sheet className="tray" role="dialog" aria-modal="true" aria-label={title}>
       <header className="tray-head" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <h2 className="tray-title" key={title}>
           {title}

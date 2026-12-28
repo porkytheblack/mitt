@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import type { TrustState } from "@/lib/types";
-import { Unfold } from "../motion";
 import { Icon, Tile, type IconName, type TileKind } from "../ui/Icon";
 import { Tray, type TrayState } from "../ui/Tray";
+import { Strip } from "./Strip";
 
 // A project's own MCP servers, hooks and language servers start programs on
 // this computer, and its mitt.json can widen what runs without asking.
@@ -58,15 +58,18 @@ export function TrustItem({ item, state = false }: { item: TrustState; state?: b
   );
 }
 
-/** Runs `allow`, keeping what went wrong to show. */
-function useAllowing(allow: () => Promise<void>) {
+/** Allows the things with these keys. */
+type Allow = (keys: ReadonlyArray<string>) => Promise<void>;
+
+/** Allows what is shown, keeping what went wrong to show. */
+function useAllowing(allow: Allow, shown: ReadonlyArray<TrustState>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const run = async () => {
     setBusy(true);
     setError(undefined);
     try {
-      await allow();
+      await allow(shown.map(({ key }) => key));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -77,53 +80,53 @@ function useAllowing(allow: () => Promise<void>) {
 }
 
 /** What waits to be allowed, where the person starts work: one line, open to all of it. */
-export function TrustStrip({ waiting, project, onAllow, onDismiss }: { waiting: ReadonlyArray<TrustState>; project: string; onAllow: () => Promise<void>; onDismiss: () => void }) {
-  const { busy, error, run } = useAllowing(onAllow);
-  const [open, setOpen] = useState(false);
+export function TrustStrip({ waiting, project, onAllow, onDismiss }: { waiting: ReadonlyArray<TrustState>; project: string; onAllow: Allow; onDismiss: () => void }) {
   // Kept while the strip folds away.
   const [shown, setShown] = useState(waiting);
   if (waiting.length && waiting !== shown) setShown(waiting);
+  const { busy, error, run } = useAllowing(onAllow, shown);
   return (
-    <Unfold open={waiting.length > 0}>
-      <section className="strip trust" aria-label="Waiting for you to allow" data-open={open ? "" : undefined}>
-        <button type="button" className="strip-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <Strip
+      shown={waiting.length > 0}
+      about="Waiting for you to allow"
+      className="trust"
+      line={(isOpen) => (
+        <>
           <Icon name="shield" />
           <span className="strip-label">
             <strong>{project}</strong> wants to {wantsOf(shown)}
           </span>
-          <span className="strip-more">{open ? "Hide" : "Review"}</span>
-          <span className="chevron" aria-hidden />
+          <span className="strip-more">{isOpen ? "Hide" : "Review"}</span>
+        </>
+      )}
+    >
+      <ul className="trust-list">
+        {shown.map((item) => (
+          <TrustItem key={item.key} item={item} />
+        ))}
+      </ul>
+      {error ? (
+        <p className="problem" role="alert">
+          Couldn&apos;t allow {shown.length === 1 ? "it" : "them"}: {error}
+        </p>
+      ) : null}
+      <div className="strip-actions">
+        <p className="strip-note">None of this runs until you allow it, and it asks again if it changes.</p>
+        <button type="button" className="button small quiet" disabled={busy} onClick={onDismiss}>
+          Not now
         </button>
-        <Unfold open={open}>
-          <ul className="trust-list">
-            {shown.map((item) => (
-              <TrustItem key={item.key} item={item} />
-            ))}
-          </ul>
-          {error ? (
-            <p className="problem" role="alert">
-              Couldn&apos;t allow {shown.length === 1 ? "it" : "them"}: {error}
-            </p>
-          ) : null}
-          <div className="strip-actions">
-            <p className="strip-note">None of this runs until you allow it, and it asks again if it changes.</p>
-            <button type="button" className="button small quiet" disabled={busy} onClick={onDismiss}>
-              Not now
-            </button>
-            <button type="button" className="button small primary" disabled={busy} onClick={() => void run()}>
-              {busy ? "Allowing…" : "Allow in this project"}
-            </button>
-          </div>
-        </Unfold>
-      </section>
-    </Unfold>
+        <button type="button" className="button small primary" disabled={busy} onClick={() => void run()}>
+          {busy ? "Allowing…" : "Allow in this project"}
+        </button>
+      </div>
+    </Strip>
   );
 }
 
 /** Everything in the project that runs programs or widens permissions, allowed or not. */
-export function TrustTray({ tray, items, onAllow }: { tray: TrayState; items: ReadonlyArray<TrustState>; onAllow: () => Promise<void> }) {
-  const { busy, error, run } = useAllowing(onAllow);
+export function TrustTray({ tray, items, onAllow }: { tray: TrayState; items: ReadonlyArray<TrustState>; onAllow: Allow }) {
   const waiting = items.filter((item) => !item.allowed);
+  const { busy, error, run } = useAllowing(onAllow, waiting);
   return (
     <Tray tray={tray} title="What this project may run" width={480}>
       {items.length === 0 ? (

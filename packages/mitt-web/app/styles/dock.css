@@ -14,11 +14,32 @@
   box-shadow: var(--shadow-card);
 }
 
+/* The line, and what can be done about it at its end. */
+.strip-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.strip-head > .button {
+  flex-shrink: 0;
+}
+
+.strip-head > .button:last-child {
+  margin-right: 8px;
+}
+
+.strip > .unfold > div > .problem {
+  margin: 2px 8px 8px;
+}
+
 .strip-line {
   display: flex;
   align-items: center;
   gap: 11px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 42px;
   padding: 6px 14px;
   font-size: 13.5px;
@@ -27,7 +48,7 @@
   transition: background 0.15s ease;
 }
 
-.strip-line:hover {
+button.strip-line:hover {
   background: var(--bg-hover);
 }
 

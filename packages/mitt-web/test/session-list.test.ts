@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { groupSessions, isArchived, isAway } from "../lib/session-list";
-import type { ListedSession } from "../lib/types";
+import { usualPlace } from "../lib/start";
+import type { ListedSession, Workplace } from "../lib/types";
 
 const NOW = new Date(2026, 11, 25, 12, 0).getTime();
 const HOUR = 3_600_000;
@@ -35,6 +36,15 @@ test("an archived session is out of the lists, unless something goes on in it", 
   assert.equal(isAway(away, new Set(["away"])), false);
   // Only what the page and the terminal write counts.
   assert.equal(isArchived(session("odd", 1, { settings: { archived: "yes" } })), false);
+});
+
+test("a project's next session works where the person's latest one there does", () => {
+  const at = (kind: Workplace, more: Partial<ListedSession> = {}) => session(kind, 1, { workspace: { kind, root: "/somewhere" }, ...more });
+  const elsewhere = { instance: { id: "p2", name: "shop", root: "/work/shop" } };
+  const sent = at("worktree", { settings: { from: { name: "codex" } } });
+  assert.equal(usualPlace([at("worktree", elsewhere), sent, at("sandbox"), at("project")], "/work/paperplane"), "sandbox");
+  assert.equal(usualPlace([at("sandbox")], "/work/shop"), "project");
+  assert.equal(usualPlace([], undefined), "project");
 });
 
 test("a search goes over titles, projects and who started a session, the archived ones too", () => {

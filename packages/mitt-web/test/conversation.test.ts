@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import type { Attachment } from "../lib/attachments";
-import { ConversationController, type Unsent } from "../lib/conversation";
+import { ConversationController, type SessionStart, type Unsent } from "../lib/conversation";
 import type { EventHub } from "../lib/hub";
 import { noticeLine } from "../lib/notices";
 import type { MittEvent, Run, StoredMessage } from "../lib/types";
@@ -17,6 +17,8 @@ class Daemon {
   /** What was sent into the work, by event id. */
   readonly injected: string[] = [];
   readonly runs = new Map<string, Run>();
+  /** The sessions that were made, by title. */
+  readonly made: string[] = [];
   /** Refuses the calls that match, as a daemon that can't be reached does. */
   refuses: RegExp | undefined;
   /** What happens between a stop's request and its answer. */
@@ -72,7 +74,7 @@ class Daemon {
     return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
   };
 
-  private answer(call: string, body: { message?: unknown; event?: { id: string } }): unknown {
+  private answer(call: string, body: { message?: unknown; event?: { id: string }; root?: string; title?: string }): unknown {
     const [, id, events] = /^GET \/(?:api|v1)\/runs\/(\w+)(\/events)?$/.exec(call) ?? [];
     if (id) return events ? this.events.get(id) ?? [] : this.runs.get(id);
     switch (call) {
@@ -82,6 +84,10 @@ class Daemon {
       case "POST /api/events":
         this.injected.push(body.event!.id);
         return { messageId: body.event!.id };
+      case "POST /daemon/instances": return { id: "p1", name: "shop", root: body.root };
+      case "POST /daemon/instances/p1/threads":
+        this.made.push(body.title!);
+        return { id: "s1", instanceId: "p1", title: body.title };
       case "POST /daemon/threads/s1/stop":
         this.stopped.push(call);
         this.stopping();
@@ -407,6 +413,56 @@ describe("stopping a session", () => {
     await talk.stop();
     assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "! Couldn't stop: No."]);
     assert.equal(talk.getState().running, true);
+  });
+});
+
+describe("the first message", () => {
+  let arrive: (root: string) => void;
+  let fail: (error: Error) => void;
+  let start: SessionStart;
+
+  /** A page for a new session, in a project that is still on its way. */
+  beforeEach(() => {
+    talk = new ConversationController(null, daemon.hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent: (message) => unsent.push(message) });
+    const root = new Promise<string>((resolve, reject) => ([arrive, fail] = [resolve, reject]));
+    start = { root, workspace: "sandbox" };
+  });
+
+  test("makes the session once its project is here, and what was written meanwhile goes after it", async () => {
+    const sent = [talk.send("Fix the sum", "build", { start }), talk.send("And the product", "build", { start })];
+    await settle();
+    assert.deepEqual([daemon.made, thread()], [[], ["Fix the sum", "And the product (queued)"]]);
+    arrive("/home/ada/Mitt/acme/shop");
+    await Promise.all(sent);
+    assert.deepEqual(daemon.made, ["Fix the sum"]);
+    assert.deepEqual([...daemon.runs.values()].map(({ input }) => input!.message), ["Fix the sum", "And the product"]);
+    daemon.start("r1");
+    await settle();
+    assert.deepEqual(thread(), ["Fix the sum", "And the product (queued)"]);
+  });
+
+  test("goes on when the person has gone elsewhere meanwhile", async () => {
+    const sent = [talk.send("Fix the sum", "build", { start }), talk.send("And the product", "build", { start })];
+    talk.dispose();
+    arrive("/home/ada/Mitt/acme/shop");
+    await Promise.all(sent);
+    assert.deepEqual([daemon.made, daemon.runs.size], [["Fix the sum"], 2]);
+  });
+
+  test("comes back with what was written after it when its project can't be had, and may be sent again", async () => {
+    const sent = [talk.send("Fix the sum", "build", { start }), talk.send("And the product", "build", { start })];
+    fail(new Error("acme/shop isn't there any more."));
+    await Promise.all(sent);
+    assert.deepEqual([back(), thread()], [["Fix the sum\n\nAnd the product"], ["! Couldn't send: acme/shop isn't there any more."]]);
+    await talk.send("Fix the sum", "build", { start: { root: "/work/sum", workspace: "project" } });
+    assert.deepEqual([daemon.made, thread()], [["Fix the sum"], ["Fix the sum"]]);
+  });
+
+  test("comes back without a word when the person gave its project up", async () => {
+    const sent = talk.send("Fix the sum", "build", { start });
+    fail(new DOMException("acme/shop was given up.", "AbortError"));
+    await sent;
+    assert.deepEqual([back(), thread()], [["Fix the sum"], []]);
   });
 });
 

@@ -1,6 +1,7 @@
 import { homePath } from "@/lib/describe";
+import type { SessionRepository } from "@/lib/repositories";
 import type { GitStatus, Project, Session } from "@/lib/types";
-import { PanelRow } from "./parts";
+import { PanelRow, RepositoryRow } from "./parts";
 
 /** How the branch stands against the one it follows. */
 function upstreamText({ upstream, ahead, behind }: GitStatus): string {
@@ -10,7 +11,7 @@ function upstreamText({ upstream, ahead, behind }: GitStatus): string {
 }
 
 /** The folder, branch and computer the session works in. */
-export function WhereApp({ project, session, status }: { project: Project | undefined; session: Session; status: GitStatus | null | undefined }) {
+export function WhereApp({ project, session, repository, status }: { project: Project | undefined; session: Session; repository: SessionRepository | undefined; status: GitStatus | null | undefined }) {
   const worktree = session.workspace.kind === "worktree" ? session.workspace : undefined;
   return (
     <ul>
@@ -27,6 +28,7 @@ export function WhereApp({ project, session, status }: { project: Project | unde
           {status.branch ?? "No branch (detached)"}
         </PanelRow>
       ) : null}
+      {repository ? <RepositoryRow repository={repository} /> : null}
       <PanelRow icon="machine" sub="Through Mitt's daemon">
         This computer
       </PanelRow>

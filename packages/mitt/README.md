@@ -62,7 +62,7 @@ The mode belongs to the session. The terminal and the web save it as they send, 
 
 You don't need plan mode to get a plan. In every mode Mitt first works out what you want. A clear, small change it just makes. Work with several steps it writes down as a task list you can see, then carries out without waiting. It stops to show you a plan only when your answer would change what it builds: when the request can mean different things, when there are real alternatives, or when the work would delete or reach beyond what you asked. Plan mode is for when you want a plan and no changes.
 
-`mitt web` asks the daemon to serve the web front and prints its address (port 4151 unless you pass `--port`), with a link to a new session in the project you ran it in. The page covers every project: recent sessions down the side, a new session in any folder, and beside a session its workspace, the files it changed, its git state and what is running. It stays up after the command returns, until `mitt web stop` or `mitt daemon stop`.
+`mitt web` asks the daemon to serve the web front and prints its address (port 4151 unless you pass `--port`), with a link to a new session in the project you ran it in. The page covers every project: recent sessions down the side, a new session in any folder or [repository on GitHub](#a-repository-on-github), and beside a session its workspace, the files it changed, its git state and what is running. It stays up after the command returns, until `mitt web stop` or `mitt daemon stop`.
 
 On the web front, a message you send while Mitt works joins that work the same way. If the work ends first, the message starts the next run in the mode you sent it in. ⌥⏎ sends it after the current work instead, as its own run.
 
@@ -253,7 +253,7 @@ A project can name things to run on your computer, and a cloned one names whatev
 | settings | what `mitt.json` allows without asking | commands and MCP tools it would run unasked |
 | language servers | servers Mitt would start in the project | they load the project's own code (tsserver plugins, build scripts) |
 
-The terminal offers them when a session starts and lists them under `/trust`; the web page shows a notice. Allowing records each item's definition, so a change (after a pull, say) waits for you again. What you allowed is kept per project, not per path, so a session in a worktree or a sandbox of the project needs nothing new. Your own servers, hooks and plugins run without asking, unless you switched them off. What is switched off isn't asked about either.
+The terminal offers them when a session starts and lists them under `/trust`; the web page shows a notice. Allowing records each item's definition, so a change (after a pull, say) waits for you again. What you allowed is kept per project, not per path, so a session in a worktree or a sandbox of the project needs nothing new. A sandbox has no hooks, no language servers and no MCP servers that would be started, so a session there doesn't ask about those. Your own servers, hooks and plugins run without asking, unless you switched them off. What is switched off isn't asked about either.
 
 ## Undo
 
@@ -299,8 +299,26 @@ What a sandbox can't do yet:
 
 - Run your hooks, language servers, Mitt's browser, or an MCP server that the project starts itself. MCP servers of your own and those with an address work.
 - Show you a server that runs in it. Mitt can check it from inside and tells you how to run it yourself.
-- Push. Merge the branch, and push it as yourself.
+- Push. That is yours to do: with a button on the page when the project is [on GitHub](#a-repository-on-github), or merge the branch and push it as yourself.
 - Keep to a part of the network. It reaches the internet, and for now also programs that listen on this computer. It keeps Mitt's work apart from your files, and isn't meant to hold code that you believe means harm.
+
+### A repository on GitHub
+
+On the web page, where you choose the project, there is also "A repository on GitHub". Find one of yours or paste an address. Mitt copies it to this computer, and you can write your message meanwhile: it goes as soon as the copy is there. The session gets a sandbox, or a worktree when Docker isn't running, unless you choose otherwise.
+
+- **You are signed in with `gh`.** Mitt asks GitHub through its command line, as whoever is signed in there, and never sees a token. If nobody is, the page says what to run.
+- **It starts from what is new.** Before a session begins, Mitt gets the latest commits from GitHub, and the first line of the session says what it starts from. The copy is a folder like any other, `~/Mitt/<owner>/<name>`, so you can work in it too. What you did there stays as it is, and a session starts from your last commit.
+- **You send the work.** Once the session has commits, the line over the message box has "Open a pull request". Title and text are written from what the commits say, for you to change. What Mitt does after that you add with "Push 2 commits". In a worktree Mitt commits when it is asked to; the same line has a button for that. When someone else has put commits on the branch, Mitt says so and pushes nothing over them.
+
+The buttons are there for every project that comes from GitHub, also for your own folders, when the session has a branch: in a worktree or a sandbox. A repository that you have open as a project is used where it is and not copied again, and Mitt never gets or moves anything in it.
+
+Copies can go elsewhere, with this in `~/.config/mitt/config.json`:
+
+```json
+{ "repositories": { "folder": "~/code" } }
+```
+
+Not there yet: forks (GitHub refuses the push when you may only read a repository), choosing the branch that a pull request goes into, submodules, and all of this from the terminal.
 
 ## Results
 
@@ -617,6 +635,7 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 - **browser**: the Chrome each session's agent drives
 - **files**: finds a project's files by part of their name, for a client that completes `@` as you type
 - **git**: a workspace's branch and uncommitted files, for the web page
+- **repositories**: copies a repository from GitHub, starts sessions from what is new there, pushes a session's branch and opens its pull request
 - **outputs**: what sessions hand over, every version of it, and what each is asked for
 - **uploads**: the files a session is given
 - **web**: the web front's servers, one for this computer and one for each other computer you look at, started on first `mitt web` and stopped with the daemon (Mitt's own, in `src/daemon/web/`)

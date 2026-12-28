@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import type { EventHub } from "./hub";
-import type { Project, TrustState } from "./types";
+import type { Project, TrustState, Workplace } from "./types";
 
 export interface ProjectState {
   /** Undefined until read, and for no project. */
@@ -11,6 +11,9 @@ export interface ProjectState {
   /** Allows the waiting items with these keys, from the next message on. */
   readonly allow: (keys: ReadonlyArray<string>) => Promise<void>;
 }
+
+/** What a session in such a place would have if the person allowed it. */
+export const waitingIn = (place: Workplace, trust: ReadonlyArray<TrustState> = []): TrustState[] => trust.filter(({ allowed, onlyHere }) => !allowed && !(onlyHere && place === "sandbox"));
 
 /**
  * The project of the session on screen, kept current: what its plugins add

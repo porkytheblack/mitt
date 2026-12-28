@@ -26,6 +26,7 @@ import type {
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
+import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
 import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, WrittenKind } from "./setup";
@@ -249,6 +250,23 @@ export const api = {
     plugin<DiffText>("checkpoints.diff", { root: session.workspace.root, runId, ...(path ? { path } : {}) }),
   /** Puts back what a turn changed; refuses if those files changed since, unless `force`. */
   undo: (session: Session, runId: string, force = false) => plugin<UndoResult>("checkpoints.undo", { root: session.workspace.root, runId, force }),
+  // ── Repositories (lib/repositories.ts) ───────────────────────────────────
+  /** The hosts there are, and who is signed in to each on Mitt's computer. */
+  repositoryHosts: () => plugin<RepositoryHost[]>("repositories.hosts", {}),
+  /** The person's repositories at a host, or those among them that fit a text. */
+  repositories: (host: string, search: string) => plugin<Repository[]>("repositories.list", { host, search }),
+  /** The folder of one, once it is here: a new one is copied first, which goes on whether anybody waits for it or not. */
+  openRepository: (host: string, id: string) => plugin<{ root: string }>("repositories.open", { host, id }),
+  /** Stops the copying of one. */
+  giveUpRepository: (host: string, id: string) => plugin<unknown>("repositories.giveUp", { host, id }),
+  /** How a session's branch stands at the host of its project; null when it has none to send there. */
+  sessionRepository: (sessionId: string) => plugin<SessionRepository | null>("repositories.state", { threadId: sessionId }),
+  /** Sends a session's commits to its branch at the host. */
+  push: (sessionId: string) => plugin<SessionRepository>("repositories.push", { threadId: sessionId }),
+  /** What a pull request for a session's branch could say. */
+  draftPull: (sessionId: string) => plugin<PullDraft>("repositories.draft", { threadId: sessionId }),
+  /** Sends what is new, and opens the pull request. `draft`: it isn't ready to be merged. */
+  proposePull: (sessionId: string, pull: { title: string; body: string; draft: boolean }) => plugin<SessionRepository>("repositories.propose", { threadId: sessionId, ...pull }),
   // ── Sandboxes (lib/sandbox.ts). Reading about one doesn't wake it. ───────
   /** Where they can come from, and why one has none to give. */
   sandboxSources: () => plugin<SandboxSource[]>("machines.sources", {}),

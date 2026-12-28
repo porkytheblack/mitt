@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeTasks } from "@/lib/activity";
 import { useAlerts } from "@/lib/alerts";
-import { api } from "@/lib/api";
+import { api, titleFrom } from "@/lib/api";
 import type { Attachment } from "@/lib/attachments";
 import { changedBy, useTurnChanges } from "@/lib/changes";
 import { useConversation, useSession } from "@/lib/chat";
@@ -21,7 +21,8 @@ import { useMoments, useMood } from "@/lib/moments";
 import { usePresence } from "@/lib/motion";
 import { usePanel } from "@/lib/panel";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
-import { useProject } from "@/lib/project";
+import { useProject, waitingIn } from "@/lib/project";
+import { useSessionRepository, type Repository } from "@/lib/repositories";
 import { SessionResults, useResults } from "@/lib/results";
 import type { Place, Section, StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
@@ -39,10 +40,11 @@ import { Thread, type RunFooters } from "./chat/Thread";
 import { Approvals, type Decide } from "./dock/Approvals";
 import { Composer, type ComposerHandle, type Spot } from "./dock/Composer";
 import { SessionPlace, StartPlace } from "./dock/Place";
-import { SandboxStrip } from "./dock/Sandbox";
+import { ArrivalStrip } from "./dock/Arrival";
 import { StatusStrip } from "./dock/Status";
 import { Travels } from "./dock/Travels";
 import { TrustStrip, TrustTray } from "./dock/Trust";
+import { WorkStrip } from "./dock/Work";
 import { HomeBelow, HomeWords } from "./home/Home";
 import { Sky } from "./home/Sky";
 import { MittStage, type MittHandle } from "./mitt/MittStage";
@@ -78,6 +80,12 @@ function lastSaid(items: ReadonlyArray<Item>): string | undefined {
     if (item.kind === "user" && !item.event) return item.text;
   }
   return undefined;
+}
+
+/** Why the last thing didn't work. */
+function lastNote(items: ReadonlyArray<Item>): string | undefined {
+  const last = items[items.length - 1];
+  return last?.kind === "note" ? last.text : undefined;
 }
 
 /** "Not now" on what a project wants to run, by key: anything new that waits shows again. */
@@ -142,14 +150,15 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   // ── The session on screen, or where the next one starts ────────────────
   const inSession = stage.kind === "session";
   const sessionId = inSession ? stage.sessionId : null;
-  const start = useStart(stage, (sessions.listed[0] ?? sessions.sessions?.[0])?.instance);
+  const start = useStart(stage, sessions, hub);
   const session = useSession(stage, sessions.sessions);
   const archived = session !== undefined && isArchived(session);
   const projectId = inSession ? stage.projectId : start.choice?.id ?? null;
   const { project, trust, allow } = useProject(projectId, hub);
-  const { state, controller } = useConversation(stage, hub, {
-    onCreated: (created) => {
+  const { state, controller, renew } = useConversation(stage, hub, {
+    onCreated: (created, isShown) => {
       sessions.put(created);
+      if (!isShown) return;
       start.setKit(undefined);
       start.setExpects([]);
       navigate({ kind: "session", projectId: created.instance.id, sessionId: created.id }, "replace");
@@ -158,15 +167,18 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     onUnsent: (message) => composer.current?.restore(message),
   });
   const { items, running } = state;
-  // The first message is in the thread before its session exists.
-  const atHome = !inSession && items.length === 0;
+  const first = items.find((item) => item.kind === "user");
+  // The first message is in the thread before its session exists. One that couldn't be sent is back in its box.
+  const atHome = !inSession && !first;
   const at = atHome ? "home" : "session";
+  const unsent = atHome ? lastNote(items) : undefined;
   const [mode, setMode] = useMode(stage, session, project, projectId);
   const model = useModelChoice(stage, { session, project, config, running, onChanged: sessions.refresh });
   // A sandbox is another machine: what happened to the code in there comes from the sandbox's branch, not from a folder here.
   const inSandbox = session?.workspace.kind === "sandbox";
   const here = inSandbox ? undefined : session;
   const sandbox = useSandbox(inSandbox ? session.id : undefined, hub);
+  const repository = useSessionRepository(session && hasPart(daemon, "repositories") ? session.id : undefined, hub);
   const changes = useTurnChanges(here, hub);
   const git = useGitStatus(here?.workspace.root, hub);
   const counts = useRunCounts(sessionId, hub);
@@ -201,9 +213,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const agents = useMemo(() => (setup.setup?.agents ?? []).filter((agent) => agent.on && !agent.shadowed && (!agent.kit || agent.kit === kit?.id)), [setup.setup, kit?.id]);
   const commands = useSlashCommands(setup.setup, commandsOf(project), model.info?.commands);
   const known = useKnown(commands, agents);
-  const waitingTrust = useMemo(() => (trust ?? []).filter((item) => !item.allowed), [trust]);
-  const { left: askTrust, dismiss: dismissTrust } = useDismissed(waitingTrust);
-  const allowWaiting = useCallback(() => allow(waitingTrust.map((item) => item.key)), [allow, waitingTrust]);
+  const workplace = session?.workspace.kind ?? start.workspace;
+  const { left: askTrust, dismiss: dismissTrust } = useDismissed(useMemo(() => waitingIn(workplace, trust), [workplace, trust]));
 
   // ── The glove ──────────────────────────────────────────────────────────
   const [writing, setWriting] = useState(false);
@@ -239,16 +250,18 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const alerts = useAlerts({ sessions: sessions.sessions, waiting: sessions.waiting, computer, onOpen: open });
   const goHome = useCallback(() => {
     navigate({ kind: "home" });
+    if (renew()) start.setExpects([]);
     start.setKit(undefined);
     closeOnNarrow();
-  }, [navigate, start, closeOnNarrow]);
+  }, [navigate, renew, start, closeOnNarrow]);
   const newSession = useCallback(() => {
     navigate({ kind: "new", projectId: null });
+    if (renew()) start.setExpects([]);
     start.setKit(undefined);
     start.readProjects();
     closeOnNarrow();
     focus();
-  }, [navigate, start, closeOnNarrow, focus]);
+  }, [navigate, renew, start, closeOnNarrow, focus]);
   const openSettings = useCallback(
     (section: Section, within: string | null = null) => {
       for (const tray of [modelTray, kitTray, placeTray]) tray.close();
@@ -272,6 +285,15 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     },
     [start, projectTray, navigate, focus],
   );
+  const chooseRepository = useCallback(
+    (repository: Repository) => {
+      start.chooseRepository(repository);
+      projectTray.close();
+      navigate({ kind: "new", projectId: null }, "replace");
+      focus();
+    },
+    [start, projectTray, navigate, focus],
+  );
   const pickProject = useCallback(
     (from?: HTMLElement) => {
       start.readProjects();
@@ -287,7 +309,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     (text: string, after: boolean, attachments: ReadonlyArray<Attachment>) => {
       const talking = controller.current;
       if (!talking) return;
-      if (!talking.id && !start.choice) {
+      if (!talking.id && !start.root) {
         // Nowhere to start it yet: the message waits in the box while a project is chosen.
         composer.current?.restore({ text, files: attachments });
         pickProject();
@@ -298,11 +320,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       sentFrom.current = composer.current?.place();
       follow.jump("instant");
       const chosen = { ...model.pending, ...(start.kit ? { [KIT_SETTING]: start.kit } : {}) };
-      const beginning = start.choice && !talking.id ? { start: { root: start.choice.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
+      const beginning = start.root && !talking.id ? { start: { root: start.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
       void talking.send(text, mode, { after, attachments, ...beginning });
       focus();
     },
-    [controller, session, archived, sessions, start.choice, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
+    [controller, session, archived, sessions, start.root, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
   );
   const stop = useCallback(() => void controller.current?.stop(), [controller]);
   const decide = useCallback<Decide>(
@@ -344,7 +366,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const toggleZen = useCallback(() => setZen((value) => (value === "on" ? "off" : "on")), [setZen]);
 
   // ── What the page can do, for `/`, the palette and the keys ─────────────
-  const title = session?.title || "Untitled session";
+  const title = session?.title || (first?.text ? titleFrom(first.text) : "Untitled session");
   const lastTurn = changes.records.find((record) => !record.undoneAt);
   const actions = usePageActions({
     mode,
@@ -464,13 +486,14 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               <Sky open={atHome} dark={resolveTheme(theme) === "dark"} onTurn={turnTheme} />
               {atHome ? (
                 <div className="above" key="home">
-                  <HomeWords choice={start.choice} onPick={pickProject} />
+                  <HomeWords choice={start.choice} coming={start.coming} onPick={pickProject} />
                 </div>
               ) : (
                 <div className="above scroller" key="session" ref={follow.scroller} onScroll={follow.onScroll}>
                   <div className="column" ref={follow.content}>
                     {state.loading ? <p className="opening">Opening the session…</p> : null}
                     {state.error ? <p className="problem">{state.error}</p> : null}
+                    {session?.workspace.detail?.note ? <p className="note begins">{session.workspace.detail.note}</p> : null}
                     <SessionImages.Provider value={images}>
                       <SessionResults.Provider value={handed}>
                         <Thread items={items} running={running} waiting={state.waiting} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
@@ -484,8 +507,17 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                 <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
                   {glove === "on" ? <MittStage ref={mitt} mood={mood} scale={mittScale(atHome ? MITT_ON_HOME : MITT_IN_SESSION)} thread={threadOf(kit)} /> : null}
                   <Approvals asks={asks} onDecide={decide} />
-                  <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allowWaiting} onDismiss={dismissTrust} />
-                  <SandboxStrip key={sessionId} known={sandbox} running={running} onChanges={() => showApp("changes")} onSettings={() => openSettings("sandboxes")} />
+                  <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allow} onDismiss={dismissTrust} />
+                  {inSession ? null : <ArrivalStrip arrival={start.arrival} onAgain={start.tryAgain} onGiveUp={start.giveUp} />}
+                  <WorkStrip
+                    key={sessionId}
+                    sandbox={sandbox}
+                    repository={repository}
+                    running={running}
+                    onCommit={mode === "plan" ? undefined : () => send("Commit your work.", false, [])}
+                    onChanges={() => showApp("changes")}
+                    onSettings={() => openSettings("sandboxes")}
+                  />
                   <StatusStrip tasks={tasks} going={going} running={running} />
                   <Composer
                     ref={composer}
@@ -523,7 +555,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               </Travels>
               {atHome ? (
                 <div className="below">
-                  {state.error ? <p className="problem">{state.error}</p> : null}
+                  {unsent && !start.arrival ? <p className="problem">{unsent}</p> : null}
                   <HomeBelow starters={kit?.starters} recents={stage.kind === "home" ? sessions.listed : []} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
                 </div>
               ) : null}
@@ -565,6 +597,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             changed={changed}
             status={git}
             sandbox={sandbox}
+            repository={repository}
             results={results}
             result={whole?.sessionId === sessionId ? whole?.result : undefined}
             onResult={showResult}
@@ -578,7 +611,14 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
           />
         ) : null}
         <Palette open={palette} commands={paletteCommands} onClose={() => setPalette(false)} />
-        <ProjectTray tray={projectTray} projects={start.projects} chosen={start.choice?.root} onChoose={chooseProject} />
+        <ProjectTray
+          tray={projectTray}
+          projects={start.projects}
+          chosen={start.choice?.root}
+          hasRepositories={hasPart(daemon, "repositories")}
+          onChoose={chooseProject}
+          onRepository={chooseRepository}
+        />
         <PlaceTray
           tray={placeTray}
           root={start.choice?.root}
@@ -590,7 +630,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         <KitTray tray={kitTray} choice={kits} project={start.choice?.name} onManage={() => openSettings("kits", projectId)} />
         <ModelTray tray={modelTray} choice={model} fallback={config?.chosen} own={sessionId !== null} onSettings={() => openSettings("model")} />
         <ExpectTray tray={expectTray} expects={sessionId ? results.expects : start.expects} onExpect={sessionId ? results.expect : start.setExpects} />
-        <TrustTray tray={trustTray} items={trust ?? []} onAllow={allowWaiting} />
+        <TrustTray tray={trustTray} items={trust ?? []} onAllow={allow} />
         <HelpTray tray={helpTray} />
         {session && lastTurn ? <UndoTray tray={undoTray} session={session} record={lastTurn} onChanged={changes.reload} /> : null}
       </div>

@@ -43,6 +43,8 @@ export interface FloatingProps extends Omit<HTMLAttributes<HTMLDivElement>, "onK
   readonly from: HTMLElement | null;
   readonly onClose: () => void;
   readonly width: number;
+  /** Names what it holds now, when that changes while it is open. */
+  readonly step?: string;
   /** On a narrow page it is a sheet from the bottom. */
   readonly sheet?: boolean;
   readonly onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -50,7 +52,7 @@ export interface FloatingProps extends Omit<HTMLAttributes<HTMLDivElement>, "onK
 }
 
 /** Something that opens over the page from a control, and goes back into it. */
-export function Floating({ open, from, onClose, width, sheet = false, className, onKeyDown, children, ...rest }: FloatingProps) {
+export function Floating({ open, from, onClose, width, step, sheet = false, className, onKeyDown, children, ...rest }: FloatingProps) {
   const { ref, present, state } = usePresence<HTMLDivElement>(open);
   const narrow = useNarrow() && sheet;
   const back = useRef<HTMLElement | null>(null);
@@ -77,17 +79,22 @@ export function Floating({ open, from, onClose, width, sheet = false, className,
     return () => window.removeEventListener("resize", place);
   }, [present, place]);
 
-  // Focus goes in as it opens and comes back as it closes, unless it went somewhere else meanwhile.
+  // Focus comes back as it closes, unless it went somewhere else meanwhile.
   useLayoutEffect(() => {
     if (!open) return;
     back.current = from ?? (document.activeElement as HTMLElement | null);
     const box = ref.current;
-    if (!box?.contains(document.activeElement)) (box?.querySelector<HTMLElement>("[data-autofocus]") ?? box)?.focus({ preventScroll: true });
     return () => {
       const at = document.activeElement;
       if (!at || at === document.body || box?.contains(at)) back.current?.focus({ preventScroll: true });
     };
   }, [open, from, ref]);
+
+  // It goes in as it opens, and to the next step when nothing there has it yet.
+  useLayoutEffect(() => {
+    const [box, at] = [ref.current, document.activeElement];
+    if (open && (at === box || !box?.contains(at))) (box?.querySelector<HTMLElement>("[data-autofocus]") ?? box)?.focus({ preventScroll: true });
+  }, [open, from, step, ref]);
 
   if (!present) return null;
   return createPortal(

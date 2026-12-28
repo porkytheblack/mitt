@@ -190,6 +190,17 @@
   background: var(--bg-hover);
 }
 
+/* What the session starts from. */
+.note.begins {
+  justify-self: center;
+  margin-bottom: 4px;
+  padding: 0;
+  background: none;
+  font-size: 12.5px;
+  text-align: center;
+  color: var(--text-3);
+}
+
 .note[data-tone="error"] {
   background: var(--clay-wash);
   color: var(--clay-text);

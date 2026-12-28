@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { pullWord, standingOf, type SessionRepository } from "@/lib/repositories";
 import { Icon, type IconName } from "../ui/Icon";
 
 // What the panel's apps are built from.
@@ -14,6 +15,27 @@ export function PanelRow({ icon, children, sub, title, end }: { icon: IconName; 
       </span>
       {end ? <span className="panel-end">{end}</span> : null}
     </li>
+  );
+}
+
+/** Where the session's branch goes, and how much of it is there. */
+export function RepositoryRow({ repository }: { repository: SessionRepository }) {
+  const { id, where, commits, pushed, pull } = repository;
+  const page = pull?.url ?? pushed?.url;
+  return (
+    <PanelRow
+      icon="globe"
+      sub={commits > 0 ? standingOf(repository) : `Mitt sends nothing to ${where} by itself`}
+      end={
+        page ? (
+          <a className="panel-link" href={page} target="_blank" rel="noreferrer">
+            {pull ? pullWord(pull) : "See it"}
+          </a>
+        ) : null
+      }
+    >
+      {id} on {where}
+    </PanelRow>
   );
 }
 

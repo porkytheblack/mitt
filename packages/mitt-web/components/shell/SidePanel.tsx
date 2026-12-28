@@ -7,6 +7,7 @@ import { useDirection, usePresence } from "@/lib/motion";
 import { PANEL, PANEL_APPS, type PanelApp } from "@/lib/panel";
 import { aboutOf, titleOf, type Results } from "@/lib/results";
 import type { RunCounts } from "@/lib/runs";
+import type { SessionRepository } from "@/lib/repositories";
 import type { SessionSandbox } from "@/lib/sandbox";
 import type { Task } from "@/lib/timeline";
 import type { GitStatus, Project, Session } from "@/lib/types";
@@ -41,6 +42,8 @@ export interface SidePanelProps {
   readonly status: GitStatus | null | undefined;
   /** What it works in, once read, when that is a sandbox: git's status here isn't about it then. */
   readonly sandbox: SessionSandbox | undefined;
+  /** How its branch stands at the host of its project, if that has one. */
+  readonly repository: SessionRepository | undefined;
   readonly results: Results;
   /** The result shown whole, by id. */
   readonly result: string | undefined;
@@ -59,7 +62,7 @@ export interface SidePanelProps {
 
 /** The session's panel: a rail of apps, always there, and the open one's card beside it. */
 export function SidePanel(props: SidePanelProps) {
-  const { app, onApp, session, project, changed, status, sandbox, results, result, onResult, onExpect, tasks, going, running, waiting, counts, onSettings } = props;
+  const { app, onApp, session, project, changed, status, sandbox, repository, results, result, onResult, onExpect, tasks, going, running, waiting, counts, onSettings } = props;
   const inSandbox = session.workspace.kind === "sandbox";
   const [diff, setDiff] = useState<ChangedFile>();
   const { ref, present, state } = usePresence<HTMLDivElement>(app !== undefined);
@@ -96,7 +99,11 @@ export function SidePanel(props: SidePanelProps) {
     results: () => <ResultsApp sessionId={session.id} results={results} onOpen={onResult} onExpect={onExpect} />,
     tasks: () => <TasksApp tasks={tasks} going={going} counts={counts} running={running} waiting={waiting} />,
     where: () =>
-      inSandbox ? <SandboxWhere project={project} workspace={session.workspace} known={sandbox} running={running} /> : <WhereApp project={project} session={session} status={status} />,
+      inSandbox ? (
+        <SandboxWhere project={project} workspace={session.workspace} known={sandbox} repository={repository} running={running} />
+      ) : (
+        <WhereApp project={project} session={session} repository={repository} status={status} />
+      ),
   };
   const page: Page = one ?? { key: shown, title: PANEL[shown].label, about: PANEL[shown].about, body: bodies[shown]() };
   const direction = useDirection(page.key, ORDER);
