@@ -28,7 +28,9 @@ export async function describe(services: Describing, instance: ProjectInstance, 
   ]);
   const doing = run && state === "working" ? doingOf(reported(runtime, run, "tool")) : undefined;
   const notices = run && state !== "working" ? app.aboutTurn?.([...reported(runtime, run, "system"), ...reported(runtime, run, "model")]) : undefined;
-  const untrusted = trust.filter(({ allowed }) => !allowed).map(({ kind, title, detail, source }) => ({ kind, title, detail, source }));
+  const untrusted = trust
+    .filter(({ allowed, onlyHere }) => !allowed && !(onlyHere && thread.workspace.elsewhere))
+    .map(({ kind, title, detail, source }) => ({ kind, title, detail, source }));
   return {
     ...kept,
     instanceId: instance.id,

@@ -37,7 +37,7 @@ export async function runCommand(words: ReadonlyArray<string>, options: RunOptio
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   try {
-    await offerTrust(project, input);
+    await offerTrust(project, input, session.workspace.kind);
     const handlers = printingHandlers(input ? askAtTerminal(input, project) : answerUnattended(options.yes));
     const result = await runTurn(project, session, text, handlers, { mode: options.mode, signal: controller.signal, context: demoContext() });
     printOutcome(result);

@@ -128,7 +128,7 @@ class InteractiveSession {
     if (this.mode === "auto") print(dim(`${MODE_NOTE.auto} (review by ${requireReviewer(project)})\n`));
     if (this.session) print(dim(`resuming ${short(this.session.title ?? this.session.id)}${this.where(this.session)}\n`));
     print(dim("/help for commands\n"));
-    await offerTrust(project, this.input);
+    await offerTrust(project, this.input, this.session?.workspace.kind ?? options.workspace);
 
     try {
       for (;;) {

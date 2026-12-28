@@ -30,11 +30,12 @@ export async function printTrust(project: Project): Promise<void> {
  * A project's own MCP servers, hooks and language servers run programs on
  * this machine, and its mitt.json can widen what runs without asking:
  * none of it applies until the person allows it, here or on the web page.
- * Asked once when a session starts and again with `/trust allow`. Without a
- * terminal to ask at, it only says what waits.
+ * Asked once when a session starts, for what a session in that place has, and
+ * again with `/trust allow`. Without a terminal to ask at, it only says what
+ * waits.
  */
-export async function offerTrust(project: Project, input: LineReader | undefined): Promise<void> {
-  const waiting = (await project.trust()).filter((item) => !item.allowed);
+export async function offerTrust(project: Project, input: LineReader | undefined, workplace: string = "project"): Promise<void> {
+  const waiting = (await project.trust()).filter((item) => !item.allowed && !(item.onlyHere && workplace === "sandbox"));
   if (waiting.length === 0) return;
   if (!input || !process.stdin.isTTY) {
     print(dim(`${waiting.length} thing(s) in this project wait for you to allow them: /trust\n`));

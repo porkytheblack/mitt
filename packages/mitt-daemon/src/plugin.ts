@@ -45,6 +45,8 @@ export interface TrustItem {
   readonly detail: string;
   /** Where it is defined: ".mcp.json", "mitt.json", "installed on this computer". */
   readonly source: string;
+  /** Only threads that work on this computer have it. For one that works elsewhere there is nothing to allow. */
+  readonly onlyHere?: true;
 }
 
 /** One turn: a run of the app's agent in a thread. */

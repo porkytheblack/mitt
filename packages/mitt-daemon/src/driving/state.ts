@@ -39,7 +39,7 @@ export interface ThreadState extends Partial<ResultList> {
   /** The machine it has to itself, if it has one, and what it has made of the code there. */
   readonly machine?: ThreadMachine;
   /** What the project wants to run, or allow itself, that the person hasn't allowed yet: it works without those. */
-  readonly untrusted?: ReadonlyArray<Omit<TrustItem, "key">>;
+  readonly untrusted?: ReadonlyArray<Omit<TrustItem, "key" | "onlyHere">>;
 }
 
 export interface WaitingApproval extends ApprovalNote {

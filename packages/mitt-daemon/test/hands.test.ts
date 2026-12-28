@@ -40,6 +40,10 @@ const elsewhere: DaemonPlugin = {
     return { root };
   },
   release: async ({ root }) => void machines.delete(root),
+  trustItems: async () => [
+    { key: "program:1", kind: "program", title: "A program", detail: "node serve.mjs", source: "app.json", onlyHere: true },
+    { key: "site:1", kind: "site", title: "A site", detail: "https://example.test", source: "app.json" },
+  ],
   hands: async (root, { signal }) => {
     const state = machines.get(root);
     if (!state) return undefined;
@@ -81,6 +85,14 @@ async function shell(computer: Computer, line: string, cwd: string): Promise<str
   const [said] = await Promise.all([text(program.stdout), program.exited]);
   return said.trim();
 }
+
+test("nobody is asked about a program for a thread that works where it won't run", async () => {
+  const waits = async (workspace?: string) => {
+    const { id } = await client.createThread(project.instanceId, workspace ? { workspace } : {});
+    return (await client.state(id)).untrusted?.map(({ title }) => title);
+  };
+  assert.deepEqual([await waits(), await waits("machine")], [["A program", "A site"], ["A site"]]);
+});
 
 test("a run gets a line of its own to a workspace that is elsewhere", async (t) => {
   const { root, elsewhere, plugin } = await provision();

@@ -19,7 +19,13 @@ const app: DaemonApp = {
   name: "Fixture",
   foundry: { rootDir: fileURLToPath(new URL("./fixtures/app/", import.meta.url)) },
   route: "talker",
-  trustItems: async (instance) => (instance.root.endsWith("wary") ? [{ key: "tool:1", kind: "tool", title: "A tool", detail: "runs something", source: "app.json" }] : []),
+  trustItems: async (instance) =>
+    instance.root.endsWith("wary")
+      ? [
+          { key: "tool:1", kind: "tool", title: "A tool", detail: "runs something", source: "app.json" },
+          { key: "tool:2", kind: "tool", title: "A program", detail: "runs here", source: "app.json", onlyHere: true },
+        ]
+      : [],
   joining: ({ settings }) => ({ source: "test", metadata: { mood: settings.mood } }),
   aboutApproval: async ({ toolInput }) => {
     const { what } = toolInput as { what: string };
@@ -371,8 +377,11 @@ describe("what the state says besides", () => {
   test("what the project wants and the person hasn't allowed", async () => {
     const root = join(base, "wary");
     const { instance, thread } = await client.start({ root, create: true });
-    assert.deepEqual((await client.state(thread.id)).untrusted, [{ kind: "tool", title: "A tool", detail: "runs something", source: "app.json" }]);
-    await client.allow(instance.id, ["tool:1"]);
+    assert.deepEqual((await client.state(thread.id)).untrusted, [
+      { kind: "tool", title: "A tool", detail: "runs something", source: "app.json" },
+      { kind: "tool", title: "A program", detail: "runs here", source: "app.json" },
+    ]);
+    await client.allow(instance.id, ["tool:1", "tool:2"]);
     assert.equal((await client.state(thread.id)).untrusted, undefined);
   });
 

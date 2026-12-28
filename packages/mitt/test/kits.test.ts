@@ -270,8 +270,8 @@ describe("a kit kept where the agent works", () => {
     const settings = { kit: "film" };
     const { catalogue, config, kit } = await loadProject(root, { settings });
     assert.equal(kit.kit.role, `You cut film with ${folder}/cut.mjs.`, "it can still be tried out");
-    assert.deepEqual(mcpTrustItems(catalogue).map(({ title }) => title), ["reels"]);
-    assert.ok(hooksTrustItem(await loadHooks(root, hookSources(catalogue))), "its hooks wait too");
+    assert.deepEqual(mcpTrustItems(catalogue).map(({ title, onlyHere }) => [title, onlyHere]), [["reels", true]]);
+    assert.ok(hooksTrustItem(await loadHooks(root, hookSources(catalogue)))?.onlyHere, "its hooks wait too, and run on this computer as well");
     assert.equal(bashDecision(config, `node ${folder}/cut.mjs a.mov`, root), "ask");
     assert.deepEqual([config.web?.allow, config.checks, config.skillFolders], [undefined, {}, []]);
     assert.equal(config.kitCommands!["ffmpeg *"], "ask", "what it wants asked is still asked");

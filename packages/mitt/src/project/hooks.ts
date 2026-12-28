@@ -297,6 +297,7 @@ export function hooksTrustItem(set: HookSet, trusted: ReadonlySet<string> = new 
     title: `This project's hooks (${hooks.length} command${hooks.length === 1 ? "" : "s"})`,
     detail: hooks.map(describeHook).join("\n"),
     source: [...new Set(hooks.map((hook) => hook.source))].join(", "),
+    onlyHere: true,
   };
 }
 

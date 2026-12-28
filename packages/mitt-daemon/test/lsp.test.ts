@@ -271,6 +271,7 @@ test("trust items name the servers a workspace would run, keyed by what runs for
     title: "fake",
     detail: `${process.execPath} ${FIXTURE} --log ${logFile}`,
     source: "your config",
+    onlyHere: true,
   });
   assert.match(item!.key, /^lsp:[0-9a-f]{16}$/);
   assert.equal((await fakeItems(workspaceAt(byFile))).length, 1);

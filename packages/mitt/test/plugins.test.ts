@@ -115,8 +115,8 @@ test("the person's servers start; a project's only once its key is allowed", asy
   assert.equal(mcpAllowed(kitdb, trustedKeys({})), true);
   assert.equal(mcpAllowed(docs, trustedKeys({})), false);
   assert.equal(mcpAllowed(docs, trustedKeys({ trusted: [docs.key] })), true);
-  // Only the project's servers wait for the person.
-  assert.deepEqual(mcpTrustItems(catalogue).map((item) => item.key), [docs.key]);
+  // Only the project's servers wait for the person. One that is reached rather than started serves a sandbox too.
+  assert.deepEqual(mcpTrustItems(catalogue).map(({ key, onlyHere }) => [key, onlyHere]), [[docs.key, undefined]]);
 });
 
 test("a project's server keeps its trust key wherever the project sits", async () => {

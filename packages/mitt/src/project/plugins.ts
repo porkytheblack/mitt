@@ -87,11 +87,11 @@ export async function loadCatalogue(root: string | undefined, config: MittConfig
   return catalogueOf(await takeInventory(root, config, options));
 }
 
-/** The project's MCP servers, as the trust list shows them. The ones the person added for it are theirs, and wait for nobody. */
+/** The project's MCP servers, as the trust list shows them. The ones the person added for it are theirs, and wait for nobody. A program is started on this computer or not at all. */
 export function mcpTrustItems(catalogue: Catalogue): TrustItem[] {
   return catalogue.mcp
     .filter((server) => server.origin === "project" && !server.personal)
-    .map((server) => ({ key: server.key, kind: "mcp", title: server.name, detail: describeServer(server), source: server.source }));
+    .map((server) => ({ key: server.key, kind: "mcp", title: server.name, detail: describeServer(server), source: server.source, ...(server.stdio ? { onlyHere: true as const } : {}) }));
 }
 
 /** What clients show: commands to complete, and the MCP servers that wait on the person. Kept on the instance's context. */
