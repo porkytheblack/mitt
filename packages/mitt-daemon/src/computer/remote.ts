@@ -1,16 +1,9 @@
 import { Readable, Writable } from "node:stream";
 import { finished, pipeline } from "node:stream/promises";
+import { LineLostError, openLine, programCommand, type Channel, type Line, type LineEnds, type OpenLine, type OpenLineOptions } from "../line/index.js";
+import { openLineOver } from "./carrier.js";
 import type { Computer, ComputerFiles, Exit, FileEntry, FileStats, Process, StartOptions } from "./computer.js";
-import { HELLO, STDERR, STDIN, STDOUT } from "./hands.mjs";
-import { Line, LineLostError, type Channel } from "./line.mjs";
-
-/** What the hands at the other end say and hear. */
-export interface HandsLine {
-  readonly from: Readable;
-  readonly to: Writable;
-  /** What there is to know when it ends before the hands have said a word, such as a container that isn't there. */
-  readonly whyNot?: () => string | undefined;
-}
+import { STDERR, STDIN, STDOUT } from "./hands.mjs";
 
 export interface RemoteComputer extends Computer {
   /** Resolves with why, once the line is gone. What ran over it has been stopped by then, or is about to be. */
@@ -19,40 +12,39 @@ export interface RemoteComputer extends Computer {
   close(): void;
 }
 
-/** How long the hands may take to say hello. A machine that has just been woken is slow. */
-const HELLO_MS = 30_000;
-/** Most that may come before the hello, and how much of it is told when there is none. */
-const PREAMBLE_BYTES = 64 * 1024;
-const TOLD_CHARS = 1_000;
 /** The largest file read whole: one is held in memory, and the other side may lie about how large it is. */
 const LARGEST_FILE_BYTES = 256 * 1024 * 1024;
+
+/** The command that serves a computer's files and programs over its stdin and stdout, for `connectComputer` at the other end. */
+export const handsCommand = (): ReadonlyArray<string> => programCommand(new URL("./hands.mjs", import.meta.url), { title: "hands" });
 
 /**
  * The computer at the other end of a line that `handsCommand` serves. What
  * comes from there is taken as anyone's word: it is checked, and it can break
  * the line but nothing else.
  */
-export async function connectComputer(line: HandsLine, { helloMs = HELLO_MS } = {}): Promise<RemoteComputer> {
-  const { hands, about } = await hello(line, helloMs);
-  return {
-    ...about,
-    files: filesOver(hands),
-    start: (command, args, options) => startOver(hands, command, args, options),
-    lost: hands.line.lost,
-    close: () => hands.line.lose(new LineLostError("The line was closed.")),
-  };
-}
+export const connectComputer = async (ends: LineEnds, options?: HelloOptions): Promise<RemoteComputer> => computerAt(await openLine(ends, options));
 
 /** The computer whose hands were started as this program, by whatever leads there. What that complains about says why, when it comes to nothing. */
-export function computerOf(hands: Process, options?: { readonly helloMs?: number }): Promise<RemoteComputer> {
-  return connectComputer({ from: hands.stdout, to: hands.stdin, whyNot: complaintOf(hands) }, options);
-}
+export const computerOf = async (hands: Process, options?: HelloOptions): Promise<RemoteComputer> => computerAt(await openLineOver(hands, options));
 
-/** Keeps the end of what a program complains about, and reads the rest of it away. */
-export function complaintOf({ stderr }: Pick<Process, "stderr">): () => string {
-  let complaint = "";
-  stderr.on("data", (chunk: Buffer) => (complaint = (complaint + chunk.toString("utf8")).slice(-TOLD_CHARS)));
-  return () => complaint.trim();
+type HelloOptions = Pick<OpenLineOptions, "helloMs">;
+
+function computerAt({ line, about }: OpenLine): RemoteComputer {
+  const { tmp, home, platform, release } = about;
+  if (![tmp, home, platform, release].every((fact) => typeof fact === "string")) {
+    const error = new LineLostError("The machine doesn't say what it is.");
+    line.lose(error);
+    throw error;
+  }
+  const hands = new Hands(line);
+  return {
+    ...({ tmp, home, platform, release } as About),
+    files: filesOver(hands),
+    start: (command, args, options) => startOver(hands, command, args, options),
+    lost: line.lost,
+    close: () => line.lose(new LineLostError("The line was closed.")),
+  };
 }
 
 type About = Pick<Computer, "tmp" | "home" | "platform" | "release">;
@@ -67,54 +59,6 @@ class Hands {
   ask(what: string, asked: object): Promise<unknown> {
     return this.open(what, asked).closed;
   }
-}
-
-/** Waits for the hands to say hello, and gives them the line. */
-function hello({ from, to, whyNot }: HandsLine, helloMs: number): Promise<{ readonly hands: Hands; readonly about: About }> {
-  return new Promise((resolve, reject) => {
-    // The other side has nothing to ask of this one.
-    const line = new Line(to, { side: "home", opened: (channel) => channel.close({ error: { message: "Nothing here is yours to ask." } }) });
-    let before: Buffer | undefined = Buffer.alloc(0);
-    const over = (why: string) => {
-      clearTimeout(timer);
-      const error = new LineLostError(why);
-      line.lose(error);
-      reject(error);
-    };
-    /** It ended. Before the hello, what it said instead tells more. */
-    const ended = () => over((before && (whyNot?.() || before.toString("utf8")).trim().slice(-TOLD_CHARS)) || "The line to the machine ended.");
-    const timer = setTimeout(() => over("The machine didn't answer in time."), helloMs);
-    from.on("data", (bytes: Buffer) => {
-      if (!before) return line.take(bytes);
-      before = Buffer.concat([before, bytes]);
-      const at = before.indexOf(HELLO);
-      const end = at < 0 ? -1 : before.indexOf("\n", at);
-      if (end < 0) {
-        if (before.length > PREAMBLE_BYTES) over("The machine says something else than was expected.");
-        return;
-      }
-      const about = aboutOf(before.toString("utf8", at + HELLO.length, end));
-      if (!about) return over("The machine doesn't say what it is.");
-      const rest = before.subarray(end + 1);
-      before = undefined;
-      clearTimeout(timer);
-      resolve({ hands: new Hands(line), about });
-      if (rest.length > 0) line.take(rest);
-    });
-    from.on("error", (error) => over(`The line to the machine broke: ${error.message}`));
-    from.on("end", ended);
-    from.on("close", ended);
-  });
-}
-
-function aboutOf(text: string): About | undefined {
-  try {
-    const { tmp, home, platform, release } = Object(JSON.parse(text)) as Record<string, unknown>;
-    if ([tmp, home, platform, release].every((fact) => typeof fact === "string")) return { tmp, home, platform, release } as About;
-  } catch {
-    // Said below: it doesn't say what it is.
-  }
-  return undefined;
 }
 
 /** How a file, or a name in a folder, is described. */

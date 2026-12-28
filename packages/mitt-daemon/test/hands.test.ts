@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { DaemonClient, DaemonError } from "../src/client/index.js";
 import { handsCommand, thisComputer, type Computer, type Process } from "../src/computer/index.js";
 import { daemonPaths, startDaemon, type Daemon, type DaemonApp, type DaemonPlugin, type PluginContext, type Workspace } from "../src/index.js";
+import { hello } from "../src/line/line.mjs";
 
 /*
  * Workspaces that are "elsewhere": folders of this computer that a plugin
@@ -25,9 +26,12 @@ let project: Workspace;
 /** Every line there was, by the root it was for. */
 const lines: Array<{ readonly root: string; readonly hands: Process }> = [];
 /** Roots of the plugin's, and what is wrong with their machines, if anything. */
-const machines = new Map<string, "well" | "broken" | "asleep">();
+const machines = new Map<string, "well" | "broken" | "asleep" | "deaf">();
 /** Aborted once nobody waits for a sleeping machine any more. */
 let gaveUp: Promise<void> | undefined;
+
+/** Hands that say hello, and never hear that their line is over. */
+const DEAF = `process.stdout.write(${JSON.stringify(hello({ tmp: "/tmp", home: "/root", platform: "linux", release: "6" }))}); setInterval(() => undefined, 1000);`;
 
 const elsewhere: DaemonPlugin = {
   name: "elsewhere",
@@ -52,7 +56,7 @@ const elsewhere: DaemonPlugin = {
       await gaveUp;
       throw new Error("nobody waits any more");
     }
-    const [command, ...args] = state === "broken" ? ["bash", "-c", "echo 'No such container: box' >&2; exit 1"] : handsCommand();
+    const [command, ...args] = state === "broken" ? ["bash", "-c", "echo 'No such container: box' >&2; exit 1"] : state === "deaf" ? ["node", "-e", DEAF] : handsCommand();
     const hands = await thisComputer.start(command!, args, { cwd: root, input: true });
     lines.push({ root, hands });
     return hands;
@@ -123,6 +127,13 @@ test("what a run started ends with its line", async () => {
   computer.close();
   await lines.find((line) => line.root === root)!.hands.exited;
   assert.throws(() => process.kill(Number(pid), 0), { code: "ESRCH" });
+});
+
+test("hands that stay when a run has ended its line are made to go", async () => {
+  const { root } = await provision();
+  machines.set(root, "deaf");
+  (await client.computer(root)).close();
+  assert.equal((await lines.find((line) => line.root === root)!.hands.exited).signal, "SIGTERM");
 });
 
 test("plugins reach every workspace the same way, and share one line to each", async () => {

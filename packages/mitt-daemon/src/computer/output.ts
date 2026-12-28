@@ -11,6 +11,15 @@ export interface Output {
 
 /** Most of what a program complains about that is kept: enough for a message, never a flood. */
 const STDERR_LIMIT = 16_384;
+/** How much of the end of it, where only that is wanted. */
+const COMPLAINT_CHARS = 1_000;
+
+/** Keeps the end of what a program complains about, and reads the rest of it away. */
+export function complaintOf({ stderr }: Pick<Process, "stderr">): () => string {
+  let complaint = "";
+  stderr.on("data", (chunk: Buffer) => (complaint = (complaint + chunk.toString("utf8")).slice(-COMPLAINT_CHARS)));
+  return () => complaint.trim();
+}
 
 /** All that a program says and how it ended, for one that is done soon and says little. `input` is what it reads. */
 export async function outputOf(

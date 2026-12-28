@@ -7,8 +7,8 @@ import { Readable, Writable } from "node:stream";
  * carries messages and streams of bytes, and closes with the answer.
  *
  * A frame is its size (4 bytes), its kind (1), its channel (4) and what it
- * carries. No stream runs further ahead of its reader than WINDOW, so a slow
- * reader holds up its own stream and no other.
+ * carries. No stream runs further ahead of its reader than the line's window,
+ * so a slow reader holds up its own stream and no other.
  *
  * Neither side trusts the other: a frame that breaks the rules ends the line.
  */
@@ -30,12 +30,18 @@ const CLOSE = 6;
 const HEAD_BYTES = 5;
 /** Most bytes of data in one frame: a small answer never waits long behind a large file. */
 const PIECE_BYTES = 64 * 1024;
-/** What may be on its way at once. Between here and a container there is so much in the way that less makes writing slow. */
+/** What a stream may have on its way, unless both sides of a line settled on something else. Between here and a container there is so much in the way that less makes writing slow. */
 const WINDOW_BYTES = 4 * 1024 * 1024;
-/** The largest frame there is: the names in a very large folder. */
+/** The largest frame there is, unless less is settled on: the names in a very large folder. */
 const LARGEST_FRAME_BYTES = 32 * 1024 * 1024;
-/** Streams in one channel. */
-const MOST_STREAMS = 8;
+/** Streams that one side may send in a channel: what a program says, and what it complains about. */
+const MOST_STREAMS = 2;
+
+/** Begins the first thing that the far end of a line says. What comes before it is a shell's or a container's talk, and what comes after it are frames. */
+export const HELLO = "\0on the line, 1: ";
+
+/** The hello of a program at the far end, with what there is to know of it. @param {object} about */
+export const hello = (about) => `${HELLO}${JSON.stringify(about)}\n`;
 
 export class LineLostError extends Error {
   /** @param {string} message */
@@ -59,6 +65,8 @@ export class Line {
   #to;
   #opened;
   #next;
+  #frameBytes;
+  windowBytes;
   /** @type {(why: Error) => void} */
   #saysLost = () => undefined;
   /** Resolves with why, once the line is gone. @type {Promise<Error>} */
@@ -66,11 +74,13 @@ export class Line {
 
   /**
    * @param {import("node:stream").Writable} to What is written here arrives at the other side.
-   * @param {{ readonly side: "home" | "away", readonly opened: (channel: Channel) => void }} options
+   * @param {{ readonly side: "home" | "away", readonly opened: (channel: Channel) => void, readonly windowBytes?: number | undefined, readonly frameBytes?: number | undefined }} options
    */
-  constructor(to, { side, opened }) {
+  constructor(to, { side, opened, windowBytes = WINDOW_BYTES, frameBytes = LARGEST_FRAME_BYTES }) {
     this.#to = to;
     this.#opened = opened;
+    this.#frameBytes = frameBytes;
+    this.windowBytes = windowBytes;
     // Each side numbers its own channels, so both can open one at the same moment.
     this.#next = side === "home" ? 1 : 2;
     to.on("error", (error) => this.lose(new LineLostError(`The line broke: ${error.message}`)));
@@ -98,7 +108,7 @@ export class Line {
         if (this.#frame === undefined) {
           if (this.#comeBytes < 4) return;
           this.#frame = this.#cut(4).readUInt32BE(0);
-          if (this.#frame < HEAD_BYTES || this.#frame > LARGEST_FRAME_BYTES) throw new Error(`a frame of ${this.#frame} bytes`);
+          if (this.#frame < HEAD_BYTES || this.#frame > this.#frameBytes) throw new Error(`a frame of ${this.#frame} bytes`);
         }
         if (this.#comeBytes < this.#frame) return;
         const frame = this.#cut(this.#frame);
@@ -179,6 +189,8 @@ export class Channel {
   /** @type {Map<number, { more(bytes: number): void, readonly stream: Writable }>} */
   #out = new Map();
   #over = false;
+  /** What went wrong, when it is over because of that. @type {Error | undefined} */
+  #why;
   #line;
   /** @type {(answer: any) => void} */
   #answered = () => undefined;
@@ -235,12 +247,14 @@ export class Channel {
 
   /** What the other side sends on a stream. @param {number} stream @returns {Readable} */
   readable(stream) {
-    return this.#incoming(stream).stream;
+    const incoming = this.#incoming(stream);
+    if (this.#over) this.#cutOff(incoming);
+    return incoming.stream;
   }
 
   /** Where to write what the other side is to read from a stream. @param {number} stream @returns {Writable} */
   writable(stream) {
-    let credit = WINDOW_BYTES;
+    let credit = this.#line.windowBytes;
     /** @type {(() => void) | undefined} */
     let waiting;
     const sink = new Writable({
@@ -296,6 +310,7 @@ export class Channel {
     const known = this.#in.get(stream);
     if (known) return known;
     if (this.#in.size >= MOST_STREAMS) throw new Error("too many streams in one channel");
+    const { windowBytes } = this.#line;
     /** Bytes that came since the other side was last told it may send more. */
     let unpaid = 0;
     const pay = () => {
@@ -307,10 +322,10 @@ export class Channel {
       this.#line.send(MORE, this.id, paid);
     };
     const readable = new Readable({
-      highWaterMark: WINDOW_BYTES / 2,
+      highWaterMark: windowBytes / 2,
       // Asked for whenever there is room for more, which is when what came before has been read.
       read: () => {
-        if (unpaid >= WINDOW_BYTES / 4) pay();
+        if (unpaid >= windowBytes / 4) pay();
       },
       destroy: (error, done) => {
         pay();
@@ -322,7 +337,7 @@ export class Channel {
       stream: readable,
       push: (/** @type {Buffer} */ bytes) => {
         unpaid += bytes.length;
-        if (unpaid > WINDOW_BYTES) throw new Error("more bytes than there is room for");
+        if (unpaid > windowBytes) throw new Error("more bytes than there is room for");
         // Nobody reads it any more: let the other side get to its end.
         if (readable.destroyed) pay();
         else readable.push(bytes);
@@ -336,10 +351,14 @@ export class Channel {
   /** @param {Error} [why] */
   #finish(why) {
     this.#over = true;
+    this.#why = why;
     for (const { stream } of this.#out.values()) stream.destroy();
-    for (const { stream, end } of this.#in.values()) {
-      if (why) stream.destroy(why);
-      else if (!stream.destroyed && !stream.readableEnded) end();
-    }
+    for (const incoming of this.#in.values()) this.#cutOff(incoming);
+  }
+
+  /** Nothing more comes on a stream: it ends, or breaks when the channel did. @param {{ end(): void, readonly stream: Readable }} incoming */
+  #cutOff({ stream, end }) {
+    if (this.#why) stream.destroy(this.#why);
+    else if (!stream.destroyed && !stream.readableEnded) end();
   }
 }

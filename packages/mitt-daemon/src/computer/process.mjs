@@ -8,7 +8,7 @@ import { Writable } from "node:stream";
  * asked for it has moved on.
  *
  * Plain JavaScript that needs only Node, like the other `.mjs` files here:
- * it also runs in machines that have nothing of ours (see program.ts).
+ * it also runs in machines that have nothing of ours (see ../line/program.ts).
  */
 
 /** How long a group has to end once it is asked to. */

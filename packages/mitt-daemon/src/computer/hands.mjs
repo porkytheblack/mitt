@@ -3,16 +3,13 @@ import { createReadStream, createWriteStream } from "node:fs";
 import * as files from "node:fs/promises";
 import { homedir, platform, release, tmpdir } from "node:os";
 import { pipeline } from "node:stream/promises";
-import { Line } from "./line.mjs";
+import { hello, Line } from "../line/line.mjs";
 import { changedEnv, startProcess, stopEverything } from "./process.mjs";
 
 /**
- * @typedef {import("./line.mjs").Channel} Channel
+ * @typedef {import("../line/line.mjs").Channel} Channel
  * @typedef {import("node:fs").Stats | import("node:fs").Dirent} Entry
  */
-
-/** Begins the first thing the hands say, with what computer this is on the rest of that line. What comes before it is a shell's or a container's talk. */
-export const HELLO = "\0hands on the line, 1: ";
 
 /** Streams of a channel, numbered as a program's own are. */
 export const STDIN = 0;
@@ -74,7 +71,7 @@ export async function serve(from, to) {
   });
   from.on("data", (bytes) => line.take(bytes));
   for (const event of ["end", "close", "error"]) from.on(event, () => line.lose(new Error("The line ended.")));
-  to.write(`${HELLO}${JSON.stringify({ tmp: tmpdir(), home: homedir(), platform: platform(), release: release() })}\n`);
+  to.write(hello({ tmp: tmpdir(), home: homedir(), platform: platform(), release: release() }));
   await line.lost;
   await stopEverything();
 }

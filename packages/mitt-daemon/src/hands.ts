@@ -1,13 +1,10 @@
 import { STATUS_CODES, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
-import { complaintOf, type Process } from "./computer/index.js";
+import { complaintOf, seeOff, type Process } from "./computer/index.js";
 import { statusOf } from "./errors.js";
 import { HANDS_PATH, HANDS_PROTOCOL } from "./hands-line.js";
 import type { PluginHost } from "./plugin-host.js";
 import { authorized, targetOf } from "./routing.js";
-
-/** How long hands have to put things away once their line has ended. */
-const AWAY_MS = 5_000;
 
 type HandsOf = Pick<PluginHost, "handsOf">;
 
@@ -49,12 +46,13 @@ async function serve(request: IncomingMessage, socket: Duplex, plugins: HandsOf,
   if (request.method !== "GET" || path !== HANDS_PATH || request.headers.upgrade !== HANDS_PROTOCOL || !root) {
     return refuse(socket, 404, `There is no line to be had with ${request.method} ${path}.`);
   }
-  const hands = await plugins.handsOf(root, goneSignal(socket));
+  const gone = goneSignal(socket);
+  const hands = await plugins.handsOf(root, gone);
   if (!socket.destroyed) socket.write(`HTTP/1.1 101 ${STATUS_CODES[101]}\r\nconnection: upgrade\r\nupgrade: ${HANDS_PROTOCOL}\r\n\r\n`);
-  await passOn(socket, hands);
+  await passOn(socket, hands, gone);
 }
 
-/** Aborts once whoever asked has gone. A socket only says so while it is read, and nothing is to be read yet: the hands speak first. */
+/** Aborts once whoever asked has gone, or has nothing more to say. A socket only says so while it is read, and nothing is to be read yet: the hands speak first. */
 function goneSignal(socket: Duplex): AbortSignal {
   const gone = new AbortController();
   socket.once("end", () => gone.abort());
@@ -64,22 +62,20 @@ function goneSignal(socket: Duplex): AbortSignal {
 }
 
 /** Passes bytes on until either side has gone, then sees the other off. */
-async function passOn(socket: Duplex, hands: Process): Promise<void> {
+async function passOn(socket: Duplex, hands: Process, gone: AbortSignal): Promise<void> {
   const complaint = complaintOf(hands);
   let silent = true;
   hands.stdout.once("data", () => (silent = false));
   socket.pipe(hands.stdin);
   hands.stdout.pipe(socket, { end: false });
-  const gone = new Promise<void>((resolve) => (socket.closed ? resolve() : socket.once("close", resolve)));
-  await Promise.race([gone, hands.exited]);
+  await Promise.race([aborted(gone), hands.exited]);
+  hands.stdout.unpipe(socket);
   // Hands that never got to work say why on the line instead.
   if (!socket.destroyed) socket.end(silent ? complaint() : undefined);
-  hands.stdin.end();
-  hands.stdout.resume();
-  const overdue = setTimeout(() => hands.stop(), AWAY_MS);
-  await hands.exited;
-  clearTimeout(overdue);
+  await seeOff(hands);
 }
+
+const aborted = (signal: AbortSignal): Promise<void> => new Promise((resolve) => (signal.aborted ? resolve() : signal.addEventListener("abort", () => resolve(), { once: true })));
 
 function refuse(socket: Duplex, status: number, error: string): void {
   if (socket.destroyed) return;

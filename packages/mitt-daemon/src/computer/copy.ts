@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Computer, ComputerFiles } from "./computer.js";
-import { complaintOf } from "./remote.js";
+import { complaintOf } from "./output.js";
 
 export interface CopyOptions {
   /** Most a file may hold. Past it the copy is given up. */

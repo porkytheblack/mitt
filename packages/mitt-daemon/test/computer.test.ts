@@ -9,7 +9,7 @@ import { finished } from "node:stream/promises";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { computerOf, computerOnDemand, connectComputer, handsCommand, LineLostError, localComputer, thisComputer, type Computer, type Process, type RemoteComputer } from "../src/computer/index.js";
-import { Line } from "../src/computer/line.mjs";
+import { hello, Line } from "../src/line/line.mjs";
 
 function startHands(): Promise<Process> {
   const [command, ...args] = handsCommand();
@@ -310,6 +310,18 @@ test("hands that are killed are heard of", async (t) => {
   assert.match((await computer.lost).message, /ended/);
 });
 
+test("what carries a line goes when that is over, also when it has to be made to", async () => {
+  const start = (script: string) => thisComputer.start("node", ["-e", script], { input: true });
+  const [endless, deaf] = await Promise.all([
+    start("const more = () => process.stdout.write('x'.repeat(65536), more); more();"),
+    start(`process.stdout.write(${JSON.stringify(HELLO)}); setInterval(() => undefined, 1000);`),
+  ]);
+  await assert.rejects(computerOf(endless), /something else than was expected/);
+  (await computerOf(deaf)).close();
+  const ends = await Promise.all([endless.exited, deaf.exited]);
+  assert.deepEqual(ends.map(({ signal }) => signal), ["SIGTERM", "SIGTERM"]);
+});
+
 test("shows a list of programs a name instead of the whole program", { skip: platform() === "darwin" && "macOS shows what a program was started with" }, async (t) => {
   const computer = await overALine(t);
   const { stdout } = await shell(computer, "ps -eo args | grep -c '[d]ata:text/javascript' || true", tmpdir());
@@ -323,12 +335,12 @@ function played() {
   return { from, to };
 }
 
-const HELLO = '\0hands on the line, 1: {"tmp":"/tmp","home":"/root","platform":"linux","release":"6"}\n';
+const HELLO = hello({ tmp: "/tmp", home: "/root", platform: "linux", release: "6" });
 
 test("what is said before the hands say hello is passed over", async () => {
   const { from, to } = played();
   const connecting = connectComputer({ from, to });
-  from.write("Welcome to this machine.\n\0hands on");
+  from.write(`Welcome to this machine.\n${HELLO.slice(0, 9)}`);
   from.write(HELLO.slice(9));
   assert.deepEqual([(await connecting).home, (await connecting).tmp], ["/root", "/tmp"]);
 });
@@ -352,10 +364,12 @@ test("a machine that can't be reached says why", async () => {
   chattering.from.write("x".repeat(100_000));
   await assert.rejects(drowned, /something else than was expected/);
 
-  const vague = played();
-  const unknown = connectComputer(vague);
-  vague.from.write('\0hands on the line, 1: {"tmp":5}\n');
-  await assert.rejects(unknown, /doesn't say what it is/);
+  for (const about of [{ tmp: 5 }, "a machine", undefined]) {
+    const vague = played();
+    const unknown = connectComputer(vague);
+    vague.from.write(hello(about as object));
+    await assert.rejects(unknown, /doesn't say what it is/);
+  }
 });
 
 /** A computer whose hands are played by `answer`, which may say anything. */
