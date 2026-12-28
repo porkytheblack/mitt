@@ -4,7 +4,6 @@ import type { Readable } from "node:stream";
 import { computerOf, computerOnDemand, thisComputer, type Computer, type OnDemandComputer, type Process } from "./computer/index.js";
 import { InvalidRequestError, NotFoundError } from "./errors.js";
 import type {
-  DaemonEvent,
   DaemonPlugin,
   FileMethod,
   FileQuery,
@@ -14,6 +13,7 @@ import type {
   ProvisionedWorkspace,
   ProvisionRequest,
   ServedFile,
+  ThreadBranch,
   TrustItem,
   Turn,
   TurnEnd,
@@ -37,8 +37,10 @@ type Offering = { readonly [K in keyof Offers]?: Readonly<Record<string, Offers[
 export interface PluginHostOptions {
   readonly home: string;
   readonly log: (message: string) => void;
-  readonly isTrusted: (instanceId: string, key: string) => Promise<boolean>;
-  readonly emit: (event: DaemonEvent) => void;
+  readonly isTrusted: PluginContext["isTrusted"];
+  readonly projects: PluginContext["projects"];
+  readonly thread: PluginContext["thread"];
+  readonly emit: PluginContext["emit"];
 }
 
 /** No plugin has the method a call names. */
@@ -132,6 +134,11 @@ export class PluginHost {
     return lists.flatMap((items) => [...(items ?? [])]);
   }
 
+  /** Lets the plugins see to what a new thread starts from, and returns what the person should know of that. */
+  async beforeThread(request: ProvisionRequest): Promise<string | undefined> {
+    return (await this.each("beforeThread", (plugin) => plugin.beforeThread?.(request))).find(Boolean) || undefined;
+  }
+
   /** The first plugin that makes workspaces of the requested kind makes this one. One with hands makes them on other computers. */
   async provision(request: ProvisionRequest): Promise<ProvisionedWorkspace & { readonly plugin: string; readonly elsewhere?: true }> {
     for (const plugin of this.plugins) {
@@ -146,6 +153,15 @@ export class PluginHost {
     this.computers.delete(workspace.root);
     computer?.then((open) => open.close(), () => undefined);
     await this.each("release", (plugin) => plugin.release?.(workspace));
+  }
+
+  /** The commits of a workspace's thread, from the plugin that made it for that. */
+  async branchOf(workspace: Workspace): Promise<ThreadBranch | undefined> {
+    for (const plugin of this.plugins) {
+      const branch = await plugin.branchOf?.(workspace);
+      if (branch) return branch;
+    }
+    return undefined;
   }
 
   /** Hands on the other computer a root is on, on a line of their own. */
@@ -232,6 +248,9 @@ export class PluginHost {
       log: (message) => this.options.log(`${plugin.name}: ${message}`),
       isTrusted: this.options.isTrusted,
       computerOf: (root) => this.computerOf(root),
+      projects: this.options.projects,
+      thread: this.options.thread,
+      branchOf: (workspace) => this.branchOf(workspace),
       emit: this.options.emit,
     };
   }

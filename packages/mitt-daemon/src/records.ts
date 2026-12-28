@@ -1,13 +1,17 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-/** What a plugin remembers of threads, one record for each: `<threadId>.json` files in a folder of its own. */
-export class Records<T extends { readonly threadId: string }> {
-  constructor(readonly dir: string) {}
+/** What names the record of a thread. */
+export const byThread = ({ threadId }: { readonly threadId: string }): string => threadId;
 
-  async read(threadId: string): Promise<T | undefined> {
+/** What a plugin remembers of each of several things: `<key>.json` files in a folder of its own. */
+export class Records<T> {
+  /** A key names a file, so it holds nothing that means something in a path. */
+  constructor(readonly dir: string, private readonly keyOf: (record: T) => string) {}
+
+  async read(key: string): Promise<T | undefined> {
     try {
-      return JSON.parse(await readFile(this.file(threadId), "utf8")) as T;
+      return JSON.parse(await readFile(this.file(key), "utf8")) as T;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       throw error;
@@ -15,29 +19,29 @@ export class Records<T extends { readonly threadId: string }> {
   }
 
   /** Every record. One that can't be read is an error, unless someone wants to hear of it. */
-  async all(unreadable?: (threadId: string, error: Error) => void): Promise<T[]> {
+  async all(unreadable?: (key: string, error: Error) => void): Promise<T[]> {
     const names = await readdir(this.dir).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return [];
       throw error;
     });
-    const threads = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
-    const records = await Promise.all(threads.map((threadId) => (unreadable ? this.read(threadId).catch((error: Error) => void unreadable(threadId, error)) : this.read(threadId))));
-    return records.filter((record) => record !== undefined);
+    const keys = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+    const records = await Promise.all(keys.map((key) => (unreadable ? this.read(key).catch((error: Error) => void unreadable(key, error)) : this.read(key))));
+    return records.filter((record): record is Awaited<T> => record !== undefined);
   }
 
   async write(record: T): Promise<void> {
-    const file = this.file(record.threadId);
+    const file = this.file(this.keyOf(record));
     const temporary = `${file}.tmp`;
     await mkdir(this.dir, { recursive: true });
     await writeFile(temporary, `${JSON.stringify(record, null, 2)}\n`);
     await rename(temporary, file);
   }
 
-  async remove(threadId: string): Promise<void> {
-    await rm(this.file(threadId), { force: true });
+  async remove(key: string): Promise<void> {
+    await rm(this.file(key), { force: true });
   }
 
-  private file(threadId: string): string {
-    return join(this.dir, `${threadId}.json`);
+  private file(key: string): string {
+    return join(this.dir, `${key}.json`);
   }
 }

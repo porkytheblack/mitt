@@ -40,6 +40,7 @@ export function machinesPlugin(options: MachinesOptions): DaemonPlugin {
     stop: () => machines?.stop(),
     provision: async (request) => started().provision(request),
     release: async ({ root }) => started().release(root),
+    branchOf: async ({ root }) => started().branchOf(root),
     hands: async (root, { signal }) => started().hands(root, signal),
     async onTurnStart({ threadId, runId }) {
       started().turnStarted(threadId, runId);

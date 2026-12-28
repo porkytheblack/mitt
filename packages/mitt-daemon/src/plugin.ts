@@ -68,7 +68,7 @@ export interface FilesChanged extends Turn {
   readonly signal: AbortSignal;
 }
 
-/** A request for a thread's own workspace, such as `{ kind: "worktree" }`. */
+/** A request for a thread's workspace: one of its own, such as `{ kind: "worktree" }`, or the project's. */
 export interface ProvisionRequest {
   /** The project's own workspace the new one comes from. */
   readonly project: Workspace;
@@ -82,6 +82,18 @@ export interface ProvisionedWorkspace {
   readonly root: string;
   /** What clients show about it, e.g. `{ branch: "mitt/fix-login" }`. */
   readonly detail?: Readonly<Record<string, unknown>>;
+}
+
+/** The commits of a thread that has the code to itself. The project's repository has them. */
+export interface ThreadBranch {
+  /** `mitt/fix-login-3f9a`. The project may not have a branch of that name yet, or not with every commit. */
+  readonly branch: string;
+  /** The thread's last commit. */
+  readonly commit: string;
+  /** The commit it started from. */
+  readonly base: string;
+  /** The branch that was on, as a full ref, unless it was on none. */
+  readonly baseBranch?: string;
 }
 
 /** What a plugin method is called with besides its params. */
@@ -108,6 +120,12 @@ export interface PluginContext {
   isTrusted(instanceId: string, key: string): Promise<boolean>;
   /** The computer a workspace's root is on: this one, but for what a plugin with `hands` provisioned. */
   computerOf(root: string): Promise<Computer>;
+  /** The folders of the projects there are. */
+  projects(): Promise<ReadonlyArray<string>>;
+  /** Where a thread works, and what it is called. */
+  thread(threadId: string): Promise<{ readonly workspace: Workspace; readonly title?: string }>;
+  /** The commits of the thread a workspace is of; undefined when it works in the project's own folder. */
+  branchOf(workspace: Workspace): Promise<ThreadBranch | undefined>;
   /** Puts an event on the daemon's event stream, where clients see it. */
   emit(event: DaemonEvent): void;
 }
@@ -159,10 +177,19 @@ export interface DaemonPlugin {
   trustItems?(workspace: Workspace): Promise<ReadonlyArray<TrustItem>>;
   /** Changes to the plugin's files as their formats change, run once each before the plugin starts. Their directory is the plugin's own folder. */
   readonly migrations?: ReadonlyArray<Migration>;
+  /**
+   * A thread is about to be made, wherever it is to work. Awaited, so it
+   * starts from what this leaves in the project. What it returns is what the
+   * person is told of that start, as `detail.note` of the thread's workspace,
+   * in place of what the workspace's maker would say.
+   */
+  beforeThread?(request: ProvisionRequest): Promise<string | void>;
   /** Makes a thread's workspace of `request.kind`, or returns undefined when this plugin doesn't make that kind. */
   provision?(request: ProvisionRequest): Promise<ProvisionedWorkspace | undefined>;
   /** The thread that owned this provisioned workspace is gone. */
   release?(workspace: Workspace): Promise<void>;
+  /** The commits of the thread that this plugin made the workspace for, when that has the code to itself. */
+  branchOf?(workspace: Workspace): Promise<ThreadBranch | undefined>;
   /**
    * For a plugin whose workspaces are on other computers: starts the hands
    * there (`handsCommand` of `mitt-daemon/computer`) for the workspace with

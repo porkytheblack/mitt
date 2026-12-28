@@ -21,6 +21,18 @@ export async function findExecutable(command: string, searchPath = process.env.P
   return undefined;
 }
 
+/**
+ * Finds a program on the PATH, or where it usually is: an app that was
+ * started from the Dock has a short PATH.
+ */
+export async function findProgram(name: string, places: ReadonlyArray<string>): Promise<string | undefined> {
+  for (const place of [name, ...places]) {
+    const found = await findExecutable(place);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 async function isExecutableFile(path: string): Promise<boolean> {
   try {
     await access(path, constants.X_OK);

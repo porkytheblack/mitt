@@ -4,8 +4,8 @@ import { computerOf, handsCommand, type Computer, type Process } from "../../com
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
 import { folderName, freeBranch, namesFor, ProjectRepo, slugify, type Diff, type FileChange } from "../../git/index.js";
 import { InTurn } from "../../in-turn.js";
-import type { PluginContext, ProvisionedWorkspace, ProvisionRequest } from "../../plugin.js";
-import { Records } from "../../records.js";
+import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, ThreadBranch } from "../../plugin.js";
+import { byThread, Records } from "../../records.js";
 import { ThreadCode, type Progress } from "./code.js";
 import { Pool, type PoolLimits } from "./pool.js";
 import { MachineGoneError, type MachineProvider } from "./provider.js";
@@ -150,7 +150,7 @@ export class Machines {
     const home = await realpath(context.home);
     const hooks = join(home, "no-hooks");
     await mkdir(hooks, { recursive: true });
-    const machines = new Machines(context, options, new Records(join(home, "threads")), hooks);
+    const machines = new Machines(context, options, new Records<MachineRecord>(join(home, "threads"), byThread), hooks);
     await machines.recall();
     return machines;
   }
@@ -191,7 +191,7 @@ export class Machines {
 
   /** Starts hands in the machine of the thread whose root this is, after waking it or making it one. */
   async hands(root: string, signal: AbortSignal): Promise<Process | undefined> {
-    const threadId = [...this.threads.values()].find((record) => record.root === root)?.threadId;
+    const threadId = this.recordAt(root)?.threadId;
     if (!threadId) return undefined;
     const source = this.sourceOf(threadId);
     const until = AbortSignal.any([signal, this.stopping.signal]);
@@ -237,6 +237,14 @@ export class Machines {
     const record = this.recordOf(threadId);
     const progress = await this.codeOf(record).progress();
     return { ...progress, ...(record.unsaved ? { unsaved: record.unsaved } : {}) };
+  }
+
+  /** The commits of the thread whose root this is, as they last came home. */
+  async branchOf(root: string): Promise<ThreadBranch | undefined> {
+    const record = this.recordAt(root);
+    if (!record) return undefined;
+    const { branch, base, baseBranch } = record;
+    return { branch, commit: await this.codeOf(record).head(), base, ...(baseBranch ? { baseBranch } : {}) };
   }
 
   /** The files a thread has changed since it started, committed or not. */
@@ -297,7 +305,7 @@ export class Machines {
 
   /** The thread is gone: its machine goes too, and so does its branch unless that holds work. */
   async release(root: string): Promise<void> {
-    const record = [...this.threads.values()].find((candidate) => candidate.root === root);
+    const record = this.recordAt(root);
     if (!record) return;
     const { threadId, projectRoot, branch } = record;
     this.working.delete(threadId);
@@ -499,6 +507,10 @@ export class Machines {
       await this.records.write(changed);
       this.threads.set(threadId, changed);
     });
+  }
+
+  private recordAt(root: string): MachineRecord | undefined {
+    return [...this.threads.values()].find((record) => record.root === root);
   }
 
   private recordOf(threadId: string): MachineRecord {

@@ -160,6 +160,30 @@ test("what a thread changed in all can be looked at, committed or not, while its
   assert.deepEqual(provider.log, before, "none of it woke the machine");
 });
 
+test("a thread's commits can be asked for while its machine sleeps, as they last came home", async (t) => {
+  const { project, provider, start } = await setUp(t);
+  const { plugin, provision, turn, work, call } = await start();
+  const { root } = await provision(A, "Fix it");
+  const branchOf = (at: string) => plugin.branchOf!({ instanceId: "instance_1", projectRoot: project, root: at, elsewhere: true, threadId: A });
+  const base = run(project, "rev-parse", "HEAD");
+  const known = { branch: "mitt/fix-it-aaaa", base, baseBranch: "refs/heads/main" };
+  assert.deepEqual(await branchOf(root), { ...known, commit: base });
+  const add = async (name: string) => {
+    await writeFile(join(root, name), "new\n");
+    commit(root, name);
+  };
+  await turn(A, () => add("one.ts"));
+  const one = run(root, "rev-parse", "HEAD");
+  await work(A, () => add("two.ts"));
+  assert.deepEqual(await branchOf(root), { ...known, commit: one });
+  await call("sleep", { threadId: A });
+  const before = [...provider.log];
+  const { commit: last } = (await branchOf(root))!;
+  assert.equal(run(project, "show", `${last}:two.ts`), "new", "the project has all of them");
+  assert.equal(await branchOf(project), undefined, "the project's own folder is no thread's");
+  assert.deepEqual(provider.log, before);
+});
+
 test("only a project with commits can go into a machine, and only when there are any", async (t) => {
   const empty = await folder(t, "empty");
   const { provider, start } = await setUp(t, {}, empty);

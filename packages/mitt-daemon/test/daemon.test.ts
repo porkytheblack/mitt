@@ -35,8 +35,13 @@ const recorder: DaemonPlugin = {
     },
   }],
   trustItems: async (workspace) => [{ key: "tool:1", kind: "tool", title: "A tool", detail: `runs in ${workspace.root}`, source: "recorder" }],
+  beforeThread: async ({ project, kind, title }) => {
+    seen.push(`before a thread in ${project.root}: ${kind}`);
+    return title?.startsWith("Fresh") ? "from what is new" : undefined;
+  },
   provision: async (request) => {
     if (request.kind !== "scratch") return undefined;
+    seen.push(`provision ${request.threadId}`);
     const root = join(base, "scratch", request.threadId);
     await mkdir(root, { recursive: true });
     return { root, detail: { note: "a scratch folder" } };
@@ -270,6 +275,17 @@ describe("threads", () => {
     assert.equal(scratch.workspace.root, join(base, "scratch", scratch.id));
     const listed = await client.threads(id);
     assert.deepEqual(listed.map((thread) => thread.title).sort(), ["Apart", "Plain"]);
+  });
+
+  test("plugins see to what a thread starts from before it has its workspace, and what they say of that goes with it", async () => {
+    const id = instanceIdFor(project);
+    seen.length = 0;
+    const scratch = await client.createThread(id, { title: "Fresh", workspace: "scratch" });
+    assert.deepEqual(seen, [`before a thread in ${project}: scratch`, `provision ${scratch.id}`]);
+    assert.deepEqual(scratch.workspace.detail, { note: "from what is new" });
+    const plain = await client.createThread(id, { title: "Fresh too" });
+    assert.deepEqual(plain.workspace, { kind: "project", root: project, detail: { note: "from what is new" } });
+    assert.deepEqual((await client.createThread(id, { workspace: "scratch" })).workspace.detail, { note: "a scratch folder" });
   });
 
   test("a thread and its project keep settings clients set: merged, null removing a key, within a limit", async () => {

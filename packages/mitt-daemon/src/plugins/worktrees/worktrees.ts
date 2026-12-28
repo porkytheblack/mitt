@@ -3,8 +3,8 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { InvalidRequestError } from "../../errors.js";
 import { folderName, freeBranch, ProjectRepo } from "../../git/index.js";
 import { pathKey } from "../../names.js";
-import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, Workspace } from "../../plugin.js";
-import { Records } from "../../records.js";
+import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, ThreadBranch, Workspace } from "../../plugin.js";
+import { byThread, Records } from "../../records.js";
 
 /** What the plugin remembers about a worktree it made: enough to give it back and to clean it up. */
 export interface WorktreeRecord {
@@ -106,6 +106,15 @@ export class Worktrees {
     if (record) await this.discard(record);
   }
 
+  /** The commits of the thread whose worktree has this root. A branch that is gone has none. */
+  async branchOf(root: string): Promise<ThreadBranch | undefined> {
+    const record = await this.recordAt(root);
+    const commit = record && (await this.repo(record.projectRoot).commitOf(`refs/heads/${record.branch}`));
+    if (!commit) return undefined;
+    const { branch, base, baseBranch } = record;
+    return { branch, commit, base, ...(baseBranch ? { baseBranch } : {}) };
+  }
+
   /** The worktrees this plugin made for a project that git still has. */
   async list(projectRoot: string): Promise<WorktreeSummary[]> {
     const records = await this.records(projectRoot).all();
@@ -150,13 +159,13 @@ export class Worktrees {
     if (!isInside(this.home, target)) return undefined;
     const [key, threadId] = relative(this.home, target).split(sep);
     if (!key || !threadId) return undefined;
-    const record = await new Records<WorktreeRecord>(join(this.home, key)).read(threadId);
+    const record = await new Records<WorktreeRecord>(join(this.home, key), byThread).read(threadId);
     return record && (record.root === target || record.path === target) ? record : undefined;
   }
 
   /** One project's, beside the worktrees' folders. */
   private records(projectRoot: string): Records<WorktreeRecord> {
-    return new Records(join(this.home, pathKey(projectRoot)));
+    return new Records<WorktreeRecord>(join(this.home, pathKey(projectRoot)), byThread);
   }
 
   private repo(projectRoot: string): ProjectRepo {

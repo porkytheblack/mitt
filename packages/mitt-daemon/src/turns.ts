@@ -106,7 +106,7 @@ export class Turns {
     const instance = await this.instances.get(run.agentId).catch(() => {
       throw new UnknownRunError(`Run ${runId} isn't a project's.`);
     });
-    const thread = await this.threads.get(instance, run.conversationId);
+    const thread = await this.threads.thread(instance, run.conversationId);
     return { runId, threadId: thread.id, workspace: this.instances.threadWorkspace(instance, thread) };
   }
 }

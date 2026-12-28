@@ -8,6 +8,7 @@ import type { PluginHost } from "./plugin-host.js";
 import type { TrustItem, Workspace } from "./plugin.js";
 import { rootOf, type Opening } from "./roots.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
+import type { Thread } from "./threads.js";
 
 /** A trust item and whether the person has allowed it in this instance. */
 export interface TrustState extends TrustItem {
@@ -100,16 +101,9 @@ export class Instances {
     return { instanceId: instance.id, projectRoot: instance.root, root: instance.root };
   }
 
-  /** Where a thread works: the workspace it was given, else the project. */
-  threadWorkspace(instance: ProjectInstance, thread: Conversation): Workspace {
-    const given = threadWorkspaceOf(thread);
-    return {
-      instanceId: instance.id,
-      projectRoot: instance.root,
-      root: given?.root ?? instance.root,
-      ...(given?.elsewhere ? { elsewhere: true } : {}),
-      threadId: thread.id,
-    };
+  /** Where a thread of the project works, as plugins know it. */
+  threadWorkspace(instance: ProjectInstance, { id, workspace }: Pick<Thread, "id" | "workspace">): Workspace {
+    return { ...this.projectWorkspace(instance), root: workspace.root, ...(workspace.elsewhere ? { elsewhere: true } : {}), threadId: id };
   }
 
   /** Everything in the project that waits on the person, from the app and the plugins. */

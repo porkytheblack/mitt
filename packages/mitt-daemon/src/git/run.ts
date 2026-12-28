@@ -92,7 +92,7 @@ const REPOSITORY_VARIABLES = [
   "GIT_COMMON_DIR",
 ];
 
-/** No repository variables, and every prompt, editor and pager switched off. */
+/** No repository variables, every prompt, editor and pager switched off, and one language: what git says is read here. */
 const ALONE: Readonly<Record<string, string | undefined>> = {
   ...Object.fromEntries([...REPOSITORY_VARIABLES, "SSH_ASKPASS"].map((name) => [name, undefined])),
   GIT_TERMINAL_PROMPT: "0",
@@ -101,6 +101,7 @@ const ALONE: Readonly<Record<string, string | undefined>> = {
   GIT_SEQUENCE_EDITOR: ":",
   GIT_PAGER: "cat",
   PAGER: "cat",
+  LANGUAGE: "en",
 };
 
 /** Starts git, for whoever streams what it reads or writes; `input`, `maxBytes` and `signal` are theirs to see to. */

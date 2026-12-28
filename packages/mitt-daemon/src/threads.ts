@@ -5,6 +5,7 @@ import { NotFoundError } from "./errors.js";
 import { InTurn } from "./in-turn.js";
 import { threadWorkspaceOf, type Instances, type ThreadWorkspace } from "./instances.js";
 import type { PluginHost } from "./plugin-host.js";
+import type { ProvisionRequest } from "./plugin.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
 
 /** A thread as clients see it: a conversation in a project, and where it works. */
@@ -106,12 +107,10 @@ export class Threads {
     const kind = request.workspace ?? PROJECT_WORKSPACE;
     const id = randomUUID();
     const project = this.instances.projectWorkspace(instance);
-    const workspace: ThreadWorkspace =
-      kind === PROJECT_WORKSPACE
-        ? { kind, root: instance.root }
-        : await this.plugins
-            .provision({ project, threadId: id, kind, ...(request.title ? { title: request.title } : {}) })
-            .then(({ plugin, root, elsewhere, detail }) => ({ kind, root, plugin, ...(elsewhere ? { elsewhere } : {}), ...(detail ? { detail } : {}) }));
+    const asked: ProvisionRequest = { project, threadId: id, kind, ...(request.title ? { title: request.title } : {}) };
+    const note = await this.plugins.beforeThread(asked);
+    const given: Omit<ThreadWorkspace, "kind"> = kind === PROJECT_WORKSPACE ? { root: instance.root } : await this.plugins.provision(asked);
+    const workspace: ThreadWorkspace = { kind, ...given, ...(note ? { detail: { ...given.detail, note } } : {}) };
     try {
       const conversation = await this.runtime.createConversation(instance.id, {
         id,

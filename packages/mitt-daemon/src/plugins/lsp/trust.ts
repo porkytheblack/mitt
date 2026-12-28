@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { TrustItem } from "../../plugin.js";
+import { shellQuote } from "../../text.js";
 import type { ResolvedServer } from "./config.js";
 
 /**
@@ -24,9 +25,4 @@ export function trustItem(server: ResolvedServer, projectRoot: string): TrustIte
     detail: [server.path, ...server.args].map(shellQuote).join(" "),
     source: server.builtin ? "installed on this computer" : "your config",
   };
-}
-
-/** Quotes a word only when a shell would split or expand it, so the command line reads as typed. */
-function shellQuote(word: string): string {
-  return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
 }

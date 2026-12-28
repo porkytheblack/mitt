@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { outputOf, thisComputer, type Process } from "../../computer/index.js";
 import { pathKey } from "../../names.js";
-import { findExecutable } from "../../which.js";
+import { findProgram } from "../../which.js";
 import { MachineGoneError, type Machine, type MachineProvider } from "./provider.js";
 
 export interface DockerSettings {
@@ -48,7 +48,7 @@ const GB = 1024 ** 3;
 const CAPABILITIES = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID"];
 const MOST_PROCESSES = 4096;
 
-/** Where Docker's program is when it isn't on the PATH: an app that was started from the Dock has a short one. */
+/** Where Docker's program is when it isn't on the PATH. */
 const PLACES = ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", join(homedir(), ".docker/bin/docker"), "/Applications/Docker.app/Contents/Resources/bin/docker"];
 
 /** How long Docker may take to say that it is there. */
@@ -156,13 +156,7 @@ async function start(args: ReadonlyArray<string>): Promise<Process> {
   return thisComputer.start(path, args, { input: true, env: { PATH: [process.env.PATH, helpers].filter(Boolean).join(delimiter) } });
 }
 
-async function program(): Promise<string | undefined> {
-  for (const place of ["docker", ...PLACES]) {
-    const found = await findExecutable(place);
-    if (found) return found;
-  }
-  return undefined;
-}
+const program = (): Promise<string | undefined> => findProgram("docker", PLACES);
 
 const FROM_DAEMON = /^(?:Error|ERROR)(?: response from daemon)?: /;
 

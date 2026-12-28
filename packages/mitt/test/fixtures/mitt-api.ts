@@ -3,9 +3,9 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
+import { pluginContext } from "../../../mitt-daemon/test/fixtures/context.js";
 import type { AppCall, ProjectInstance, DaemonPlugin, Settings } from "mitt-daemon";
 import { InvalidRequestError, NotFoundError, mergeSettings } from "mitt-daemon";
-import { thisComputer } from "mitt-daemon/computer";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
 import { mittMethods } from "../../src/daemon/methods/index.js";
 
@@ -33,7 +33,7 @@ interface Kept {
 export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions) {
   const kept = new Map(Object.entries(projects).map(([id, root]): [string, Kept] => [id, { root, settings: {}, trusted: [] }]));
   const mcp: DaemonPlugin = mcpPlugin();
-  await mcp.start!({ home, log: () => undefined, isTrusted: async () => false, computerOf: async () => thisComputer, emit: () => undefined });
+  await mcp.start!(pluginContext(home));
   const signal = new AbortController().signal;
   /** The projects whose summary a method asked for again; `*` for all of them. */
   const refreshed: string[] = [];

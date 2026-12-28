@@ -29,6 +29,7 @@ export function worktreesPlugin(): DaemonPlugin {
     async release(workspace) {
       await started().release(workspace);
     },
+    branchOf: async ({ root }) => started().branchOf(root),
     methods: {
       async list(params) {
         return started().list(absolutePath("list", params, "projectRoot"));

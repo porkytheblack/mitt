@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
+import { pluginContext } from "../../mitt-daemon/test/fixtures/context.js";
 import type { DaemonPlugin } from "mitt-daemon";
-import { thisComputer } from "mitt-daemon/computer";
 import type { Address } from "../src/client/link.js";
 import { webPlugin } from "../src/daemon/web/index.js";
 
@@ -31,7 +31,7 @@ after(async () => {
 async function started(port = 47_151): Promise<DaemonPlugin & { call(method: string, params?: unknown): Promise<unknown> }> {
   const plugin = webPlugin({ daemonHome: "/the/daemon/home", port, remote, demo: "fix-sum", entry });
   plugins.push(plugin);
-  await plugin.start!({ home, log: () => undefined, isTrusted: async () => false, computerOf: async () => thisComputer, emit: () => undefined });
+  await plugin.start!(pluginContext(home));
   return Object.assign(plugin, { call: (method: string, params: unknown = {}) => plugin.methods![method]!(params, { signal: new AbortController().signal }) });
 }
 

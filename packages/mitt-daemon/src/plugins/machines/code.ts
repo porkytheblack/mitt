@@ -144,6 +144,11 @@ export class ThreadCode {
     await this.move([`update ${branch} ${kept.head} ${at ?? "0".repeat(kept.head.length)}`, `update ${this.here.refs}branch ${kept.head}`]);
   }
 
+  /** The thread's last commit. */
+  async head(): Promise<string> {
+    return (await this.kept()).head;
+  }
+
   async progress(): Promise<Progress> {
     const kept = await this.kept();
     const { base, head, work } = kept;

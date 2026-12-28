@@ -106,6 +106,22 @@ test("gives a thread back the worktree it already has", async () => {
   assert.deepEqual(again, first);
 });
 
+test("a thread's commits can be asked for, for as long as its branch is there", async () => {
+  const projectRoot = await repository();
+  const { plugin, provision } = await harness();
+  const { root } = (await provision(projectRoot, { title: "Fix it" }))!;
+  const branchOf = (at: string) => plugin.branchOf!({ instanceId: "instance_1", projectRoot, root: at, threadId: THREAD });
+  const base = run(projectRoot, "rev-parse", "HEAD");
+  const known = { branch: "mitt/fix-it-3f9a", base, baseBranch: "refs/heads/main" };
+  assert.deepEqual(await branchOf(root), { ...known, commit: base });
+  run(root, "commit", "--quiet", "--allow-empty", "-m", "more");
+  assert.deepEqual(await branchOf(root), { ...known, commit: run(root, "rev-parse", "HEAD") });
+  assert.equal(await branchOf(projectRoot), undefined, "the project's own folder is no thread's");
+  run(root, "checkout", "--quiet", "--detach");
+  run(projectRoot, "branch", "-D", known.branch);
+  assert.equal(await branchOf(root), undefined);
+});
+
 test("names the branch after the thread when it has no title, and avoids taken names", async () => {
   const projectRoot = await repository();
   run(projectRoot, "branch", "mitt/thread-3f9a");

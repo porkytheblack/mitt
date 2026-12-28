@@ -139,8 +139,10 @@ interface DaemonPlugin {
   threadState?(threadId): Promise<Record<string, unknown>>;               // its part of a thread's state
   expecting?(expects): (threadId) => Promise<void>;                       // takes what a thread is to hand over
   trustItems?(workspace): Promise<TrustItem[]>;
+  beforeThread?(request): Promise<string | void>;                         // a thread is about to start from the project
   provision?(request): Promise<ProvisionedWorkspace | undefined>;
   release?(workspace): Promise<void>;
+  branchOf?(workspace): Promise<ThreadBranch | undefined>;                // the commits of a thread it made the workspace for
   hands?(root, call): Promise<Process | undefined>;                       // for workspaces on other computers
   onTurnStart?(turn): Promise<void>;
   onFilesChanged?(change): Promise<string[]>;      // notes for the model
@@ -149,12 +151,13 @@ interface DaemonPlugin {
 }
 ```
 
-- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)`, `computerOf(root)`, which is where a workspace's files and commands are, and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
+- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)`, `computerOf(root)`, which is where a workspace's files and commands are, `projects()`, `thread(threadId)` and `branchOf(workspace)`, which say what projects there are, where a thread works and which commits are its own, and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
 - **`methods`** are called as `<plugin>.<method>` with JSON params, over HTTP or from a run. Validate the params: they come from outside. Throw `InvalidRequestError` (400) for params the caller can fix and `NotFoundError` (404) for what doesn't exist; anything else is a 500.
 - **`files` and `uploads`** are for what is too big or too binary for JSON. `GET /daemon/files/<plugin>.<name>?<query>` streams the file a method names, as `{ path, name, mediaType, lasting? }`; `PUT` to one of the `uploads` streams the request's body in and answers `{ result }`. See [Files](#files).
 - **`threadState`** adds fields to the state a driver gets of a thread, and **`expecting`** reads the `expects` a message comes with. Both are how `outputs` takes part without the daemon knowing what a result is.
 - **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. Check `isTrusted` before running anything a project names.
-- **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can. A plugin with **`hands`** makes them on other computers, see [below](#workspaces-on-other-computers).
+- **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can. A plugin with **`hands`** makes them on other computers, see [below](#workspaces-on-other-computers). When threads have the code to themselves in it, **`branchOf`** says which commits are theirs, for whoever does something with those.
+- **`beforeThread`** is awaited before a thread is made, wherever it is to work, so a plugin can see to what it starts from. What it returns is told to the person as `detail.note` of the thread's workspace.
 - **Turn hooks.** `onTurnStart` is awaited before the agent starts work; a run that resumes after an approval starts the same turn again, so make it idempotent per run id. `onFilesChanged` returns notes for the model, such as type errors in the files. `onTurnEnd` returns what clients should know, and is also called when a run dies without saying so.
 
 A plugin that throws in a turn hook is logged and skipped; the turn goes on.
@@ -171,6 +174,7 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 | `browser` | a Chrome per thread for the app's agents, opened when one first asks and kept between its turns, with an empty profile of its own; closed when idle | `open {instanceId, threadId}`, `get {id}`, `release {id}`, `list {instanceId?, threadId?}` |
 | `files` | finds files and folders by part of their name, as someone types it; only reads names | `search {root, query, limit?}` |
 | `git` | a workspace's branch and uncommitted files; only reads (no index lock, no fsmonitor or diff programs) | `status {root}` |
+| `repositories` | repositories of a host such as GitHub: choosing one to work in, which is copied here when it isn't yet, and handing a thread's branch back, with a pull request. See [Repositories](#repositories) | `hosts`, `list {host?, search?}`, `open {host?, id}`, `giveUp {host?, id}`, `state {threadId}`, `push {threadId}`, `draft {threadId}`, `propose {threadId, title, body?, draft?}` |
 | `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips and JSON values, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the file `file?threadId&id[&version]` |
 | `uploads` | files people give a thread, up to 1 GB each, in a folder of its own outside the project | `list {threadId}`; the upload `put?threadId&name` |
 
@@ -235,6 +239,26 @@ machinesPlugin({
 - **Clients** see `none`, `waiting`, `starting` (with a `step`), `awake` or `asleep` in `list`, `state` and the event `machines.changed`, and a thread's own state has it as `machine`, with its `branch`, `revision`, `commits`, `files`, `added` and `removed`. During a turn the event carries the turn's `runId`, so it is among the run's own. `changes` and `diff` give what the thread changed since it started, committed or not. None of that wakes a machine.
 
 A provider is where machines come from. It makes, wakes, puts to sleep, removes and lists them, and starts a command in one (`MachineProvider`); the plugin does the rest. `dockerMachines` makes containers with the `docker` program on this computer. They get a share of its processors and memory, few of root's rights, none of its folders and not Docker's own socket. They are marked as this daemon's, and it touches no others. Unless `image` names another, they are made from an image that is built here once: Node, git, ripgrep, Python and curl on Debian.
+
+## Repositories
+
+`repositoriesPlugin` connects projects to a host that keeps git repositories:
+
+```ts
+import { githubRepositories, repositoriesPlugin } from "mitt-daemon/plugins/repositories";
+
+repositoriesPlugin({
+  hosts: [githubRepositories()],
+  folder: async () => join(homedir(), "Mitt"),   // where copies go, each as owner/name; read each time
+});
+```
+
+- **Choosing one.** `list` gives the repositories the person works on, those last sent to first, or the ones a `search` fits: part of a name, a whole one such as `acme/shop`, or an address. One that is on this computer already has its `root`, whether the daemon copied it or the person opened it as a project. `open` gives the folder of one, and copies it here first when it has to, with all of its history. `repositories.copying` tells how far that is. The copying goes on when whoever asked for it has gone, and the next one who asks gets the same; `giveUp` stops it and leaves nothing.
+- **Starting from what is new.** Before a thread is made in a copy, the daemon gets what is new at the host and moves the copy's branch forward, unless work in that folder is in the way. The thread's `detail.note` says what it starts from, also when the host couldn't be reached. The person's own folders are never fetched into or moved.
+- **Handing a branch back.** Nothing is sent by itself, and runs are offered no way to. `push` sends the commits of a thread with a branch of its own, in a worktree or on a machine, to a branch of that name. When the thread has rewritten its commits the branch follows, but commits that someone else put there are never lost: then it is refused. `draft` is what a pull request could say, from what the commits say, and `propose` sends what is new and opens it. `state` has the branch, how many of its commits aren't at the host yet, and the pull request; `repositories.changed` tells of changes, such as that it was merged.
+- **Signing in** is left to the host's own program, so no token passes through the daemon. `githubRepositories` asks GitHub through `gh`, as whoever is signed in there, and has git sign in through it too, for GitHub alone.
+
+A host says what it lists, how git signs in there, and opens its pull requests (`RepositoryHost`); the plugin does the rest with git, the same for each.
 
 ## Driving a thread
 
@@ -366,4 +390,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
