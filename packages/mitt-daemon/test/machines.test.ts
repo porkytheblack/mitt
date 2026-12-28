@@ -167,7 +167,7 @@ test("a thread's commits can be asked for while its machine sleeps, as they last
   const branchOf = (at: string) => plugin.branchOf!({ instanceId: "instance_1", projectRoot: project, root: at, elsewhere: true, threadId: A });
   const base = run(project, "rev-parse", "HEAD");
   const known = { branch: "mitt/fix-it-aaaa", base, baseBranch: "refs/heads/main" };
-  assert.deepEqual(await branchOf(root), { ...known, commit: base });
+  assert.deepEqual(await branchOf(root), { ...known, commit: base, uncommitted: false });
   const add = async (name: string) => {
     await writeFile(join(root, name), "new\n");
     commit(root, name);
@@ -175,10 +175,12 @@ test("a thread's commits can be asked for while its machine sleeps, as they last
   await turn(A, () => add("one.ts"));
   const one = run(root, "rev-parse", "HEAD");
   await work(A, () => add("two.ts"));
-  assert.deepEqual(await branchOf(root), { ...known, commit: one });
+  assert.deepEqual(await branchOf(root), { ...known, commit: one, uncommitted: false });
+  await work(A, () => writeFile(join(root, "three.ts"), "new\n"));
   await call("sleep", { threadId: A });
   const before = [...provider.log];
-  const { commit: last } = (await branchOf(root))!;
+  const { commit: last, uncommitted } = (await branchOf(root))!;
+  assert.equal(uncommitted, true);
   assert.equal(run(project, "show", `${last}:two.ts`), "new", "the project has all of them");
   assert.equal(await branchOf(project), undefined, "the project's own folder is no thread's");
   assert.deepEqual(provider.log, before);

@@ -113,9 +113,12 @@ test("a thread's commits can be asked for, for as long as its branch is there", 
   const branchOf = (at: string) => plugin.branchOf!({ instanceId: "instance_1", projectRoot, root: at, threadId: THREAD });
   const base = run(projectRoot, "rev-parse", "HEAD");
   const known = { branch: "mitt/fix-it-3f9a", base, baseBranch: "refs/heads/main" };
-  assert.deepEqual(await branchOf(root), { ...known, commit: base });
-  run(root, "commit", "--quiet", "--allow-empty", "-m", "more");
-  assert.deepEqual(await branchOf(root), { ...known, commit: run(root, "rev-parse", "HEAD") });
+  assert.deepEqual(await branchOf(root), { ...known, commit: base, uncommitted: false });
+  await writeFile(join(root, "new.txt"), "new\n");
+  assert.deepEqual(await branchOf(root), { ...known, commit: base, uncommitted: true });
+  run(root, "add", "-A");
+  run(root, "commit", "--quiet", "-m", "more");
+  assert.deepEqual(await branchOf(root), { ...known, commit: run(root, "rev-parse", "HEAD"), uncommitted: false });
   assert.equal(await branchOf(projectRoot), undefined, "the project's own folder is no thread's");
   run(root, "checkout", "--quiet", "--detach");
   run(projectRoot, "branch", "-D", known.branch);

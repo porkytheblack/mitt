@@ -96,6 +96,8 @@ export interface ThreadBranch {
   readonly base: string;
   /** The branch that was on, as a full ref, unless it was on none. */
   readonly baseBranch?: string;
+  /** Whether it has work that it hasn't committed, which none of its commits have. */
+  readonly uncommitted: boolean;
 }
 
 /** What a plugin method is called with besides its params. */

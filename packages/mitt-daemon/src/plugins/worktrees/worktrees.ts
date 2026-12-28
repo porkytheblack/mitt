@@ -1,7 +1,7 @@
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { InvalidRequestError } from "../../errors.js";
-import { folderName, freeBranch, ProjectRepo } from "../../git/index.js";
+import { folderName, freeBranch, ProjectRepo, READ_ONLY, runGit } from "../../git/index.js";
 import { pathKey } from "../../names.js";
 import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, ThreadBranch, Workspace } from "../../plugin.js";
 import { byThread, Records } from "../../records.js";
@@ -111,8 +111,8 @@ export class Worktrees {
     const record = await this.recordAt(root);
     const commit = record && (await this.repo(record.projectRoot).commitOf(`refs/heads/${record.branch}`));
     if (!commit) return undefined;
-    const { branch, base, baseBranch } = record;
-    return { branch, commit, base, ...(baseBranch ? { baseBranch } : {}) };
+    const { branch, base, baseBranch, path } = record;
+    return { branch, commit, base, ...(baseBranch ? { baseBranch } : {}), uncommitted: await hasChanges(path) };
   }
 
   /** The worktrees this plugin made for a project that git still has. */
@@ -181,4 +181,10 @@ function provisioned(record: WorktreeRecord): ProvisionedWorkspace {
 function isInside(folder: string, path: string): boolean {
   const rel = relative(folder, path);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** Whether a worktree has changes that aren't committed, new files among them. One whose folder is gone has none. */
+async function hasChanges(path: string): Promise<boolean> {
+  const { stdout } = await runGit([...READ_ONLY, "-C", path, "status", "--porcelain", "--untracked-files=normal"], { maxBytes: 1 });
+  return stdout !== "";
 }

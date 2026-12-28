@@ -44,12 +44,14 @@ async function setUp(t: TestContext) {
     const go = async (message: string, ...more: string[]) => {
       await writeFile(join(own, "work.txt"), `${message}\n`, { flag: "a" });
       const last = commit(own, message, ...more);
-      thread = { workspace: { instanceId: "instance-1", projectRoot: root, root: own, threadId: THREAD }, title: "Fix the login", branch: { branch: BRANCH, commit: last, base, baseBranch } };
+      thread = { workspace: { instanceId: "instance-1", projectRoot: root, root: own, threadId: THREAD }, title: "Fix the login", branch: { branch: BRANCH, commit: last, base, baseBranch, uncommitted: false } };
       return last;
     };
-    thread = { workspace: { instanceId: "instance-1", projectRoot: root, root: own, threadId: THREAD }, title: "Fix the login", branch: { branch: BRANCH, commit: base, base, baseBranch } };
+    thread = { workspace: { instanceId: "instance-1", projectRoot: root, root: own, threadId: THREAD }, title: "Fix the login", branch: { branch: BRANCH, commit: base, base, baseBranch, uncommitted: false } };
     for (const message of messages) await go(message);
-    return { own, go };
+    /** It has work in it that isn't committed. */
+    const leave = () => (thread = { ...thread!, branch: { ...thread!.branch!, uncommitted: true } });
+    return { own, go, leave };
   };
   return { host, home, copies, projects, start, work, setThread: (next: typeof thread) => (thread = next) };
 }
@@ -210,9 +212,9 @@ test("a thread in a copy starts from what the host has now, and is told when it 
   };
   const head = () => run(root, "rev-parse", "HEAD");
 
-  assert.equal(await begin(root), "Starts from main as it is on Folders now.");
+  assert.equal(await begin(root), "Starts from the latest main on Folders.");
   const second = await publish("second\n");
-  assert.equal(await begin(root), "Starts from main as it is on Folders now.");
+  assert.equal(await begin(root), "Starts from the latest main on Folders.");
   assert.deepEqual([head(), await readFile(join(root, "README.md"), "utf8")], [second, "second\n"]);
 
   // Another session works in the folder itself.
@@ -222,7 +224,7 @@ test("a thread in a copy starts from what the host has now, and is told when it 
   assert.match((await begin(root)) as string, /^Starts from the last commit in .*There are newer ones on Folders, but that folder has work of its own\.$/);
   assert.equal(head(), second);
   await plugin.onTurnEnd!({ ...turn, status: "completed" });
-  assert.equal(await begin(root), "Starts from main as it is on Folders now.");
+  assert.equal(await begin(root), "Starts from the latest main on Folders.");
   assert.equal(head(), third);
 
   await writeFile(join(root, "README.md"), "mine\n");
@@ -252,7 +254,7 @@ test("a thread's branch goes to the host when it is told to, and follows what th
   const { there } = await host.repository("acme/shop");
   const { call, events } = await start();
   const { root } = await call<OpenedRepository>("open", { id: "acme/shop" });
-  const { go } = await work(root);
+  const { go, leave } = await work(root);
   const state = () => call<ThreadRepository>("state", { threadId: THREAD });
   const push = () => call<ThreadRepository>("push", { threadId: THREAD });
   const at = () => run(there, "rev-parse", BRANCH);
@@ -260,7 +262,7 @@ test("a thread's branch goes to the host when it is told to, and follows what th
   await assert.rejects(push(), /no commits yet/);
   const first = await go("One");
   await go("Two");
-  const standing = { threadId: THREAD, host: "folders", where: "Folders", id: "acme/shop", branch: BRANCH };
+  const standing = { threadId: THREAD, host: "folders", where: "Folders", id: "acme/shop", branch: BRANCH, uncommitted: false };
   assert.deepEqual(await state(), { ...standing, commits: 2, unpushed: 2 });
   assert.throws(at, "nothing goes there by itself");
 
@@ -271,6 +273,8 @@ test("a thread's branch goes to the host when it is told to, and follows what th
 
   const third = await go("Three");
   assert.deepEqual([(await state()).commits, (await state()).unpushed], [3, 1]);
+  leave();
+  assert.equal((await state()).uncommitted, true);
   await push();
   assert.equal(at(), third);
   const rewritten = await go("Three, better", "--amend");

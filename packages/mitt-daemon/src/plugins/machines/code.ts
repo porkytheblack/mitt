@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { Computer } from "../../computer/index.js";
 import { carryCommits, Comparison, gitIn, runGit, treeOfFiles, type ProjectRepo, type RefsAt } from "../../git/index.js";
+import type { ThreadBranch } from "../../plugin.js";
 
 /** The thread whose code it is. */
 export interface CodeOf {
@@ -144,9 +145,10 @@ export class ThreadCode {
     await this.move([`update ${branch} ${kept.head} ${at ?? "0".repeat(kept.head.length)}`, `update ${this.here.refs}branch ${kept.head}`]);
   }
 
-  /** The thread's last commit. */
-  async head(): Promise<string> {
-    return (await this.kept()).head;
+  /** The thread's last commit, and whether it has work that it hasn't committed. */
+  async last(): Promise<Pick<ThreadBranch, "commit" | "uncommitted">> {
+    const { head, work } = await this.kept();
+    return { commit: head, uncommitted: work !== undefined };
   }
 
   async progress(): Promise<Progress> {

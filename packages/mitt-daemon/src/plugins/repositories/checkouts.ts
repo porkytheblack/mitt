@@ -167,7 +167,7 @@ export class Checkouts {
         const isTaken = !this.isAtWork(root) && (await repo.git(["merge", "--quiet", "--ff-only", there]).then(() => true, () => false));
         if (!isTaken) return `Starts from the last commit in ${root}. There are newer ones on ${host.title}, but that folder has work of its own.`;
       }
-      return `Starts from ${branch} as it is on ${host.title} now.`;
+      return `Starts from the latest ${branch} on ${host.title}.`;
     });
   }
 

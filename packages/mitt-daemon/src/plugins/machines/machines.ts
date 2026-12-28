@@ -244,7 +244,7 @@ export class Machines {
     const record = this.recordAt(root);
     if (!record) return undefined;
     const { branch, base, baseBranch } = record;
-    return { branch, commit: await this.codeOf(record).head(), base, ...(baseBranch ? { baseBranch } : {}) };
+    return { branch, base, ...(baseBranch ? { baseBranch } : {}), ...(await this.codeOf(record).last()) };
   }
 
   /** The files a thread has changed since it started, committed or not. */

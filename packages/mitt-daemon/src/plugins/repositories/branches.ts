@@ -22,6 +22,8 @@ export interface ThreadRepository {
   readonly commits: number;
   /** How many of them aren't there yet. */
   readonly unpushed: number;
+  /** Whether it has work that it hasn't committed, which can't be sent. */
+  readonly uncommitted: boolean;
   /** When the branch was last sent there, and its page. */
   readonly pushed?: { readonly at: string; readonly url: string };
   /** The last pull request for it. */
@@ -174,7 +176,7 @@ export class Branches {
     return state;
   }
 
-  private async described({ host, id, branch, base, commit, projectRoot }: Sendable, { threadId, pushed, pull }: BranchRecord): Promise<ThreadRepository> {
+  private async described({ host, id, branch, base, commit, uncommitted, projectRoot }: Sendable, { threadId, pushed, pull }: BranchRecord): Promise<ThreadRepository> {
     const repo = this.checkouts.repo(projectRoot);
     const since = async (from: string) => Number((await repo.git(["rev-list", "--count", `${from}..${commit}`])).trim());
     const commits = await since(base);
@@ -186,6 +188,7 @@ export class Branches {
       branch,
       commits,
       unpushed: pushed && (await repo.resolves(pushed.commit)) ? await since(pushed.commit) : commits,
+      uncommitted,
       ...(pushed ? { pushed: { at: pushed.at, url: host.branchUrl(id, branch) } } : {}),
       ...(pull ? { pull } : {}),
     };
