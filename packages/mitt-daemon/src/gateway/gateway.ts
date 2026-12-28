@@ -57,8 +57,8 @@ export function gatewayEnv(port: number, own: ReadonlyArray<string> = []): Reado
   const proxy = `http://127.0.0.1:${port}`;
   // Servers say of themselves that they are at 0.0.0.0, and are then looked for there.
   const direct = ["localhost", ".localhost", "127.0.0.1", "0.0.0.0", "::1", ...own].join(",");
-  // Some programs only know one of the spellings.
-  return { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: direct, http_proxy: proxy, https_proxy: proxy, no_proxy: direct };
+  // Some programs only know one of the spellings, and Yarn from version 2 on only its own.
+  return { HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: direct, http_proxy: proxy, https_proxy: proxy, no_proxy: direct, YARN_HTTP_PROXY: proxy, YARN_HTTPS_PROXY: proxy };
 }
 
 /**

@@ -154,6 +154,26 @@ test("an image that can't be had says why", { skip }, async () => {
   assert.deepEqual(await plain.list(), []);
 });
 
+test("package managers reach the web from the image that is built here, each in its own way", { skip }, async () => {
+  const own = dockerMachines({ home: HOME, settings: async () => ({ cpus: 2, memoryGb: 1 }) });
+  const id = await own.make("p-1234", { signal, step });
+  const computer = await connect(id);
+  // Projects often turn Corepack on themselves, which must not undo what the image did.
+  await say(computer, "corepack enable");
+  const project = async (name: string, manifest: object, line: string) => {
+    await computer.files.mkdir(`/work/${name}`, { recursive: true });
+    await computer.files.writeFile(`/work/${name}/package.json`, JSON.stringify(manifest));
+    return say(computer, `${line} >&2 && node -p 'require("is-number")(5)'`, `/work/${name}`);
+  };
+  assert.equal(await project("npm", {}, "npm install is-number"), "true");
+  assert.equal(await project("pnpm", {}, "pnpm add is-number"), "true");
+  assert.equal(await project("yarn", {}, "yarn add is-number"), "true");
+  assert.equal(await project("yarn-4", { packageManager: "yarn@4.9.1" }, "touch yarn.lock && echo 'nodeLinker: node-modules' > .yarnrc.yml && yarn add is-number"), "true");
+  assert.equal(await say(computer, "node -e 1 2>&1"), "");
+  computer.close();
+  await own.remove(id);
+});
+
 test("a thread works in a container, and its branch comes home", { skip }, async (t: TestContext) => {
   const project = await repository(t);
   await writeFile(join(project, "sum.mjs"), "export const sum = (a, b) => a - b;\n");

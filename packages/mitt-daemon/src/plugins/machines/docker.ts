@@ -33,13 +33,15 @@ export interface DockerMachinesOptions {
 
 /**
  * What the image has besides Node. Every machine gets a line to it and
- * nothing else of the daemon's, so nothing here is.
+ * nothing else of the daemon's, so nothing here is. Corepack fetches pnpm and
+ * Yarn with Node's own fetch, which only looks for a proxy when it is told to.
  */
 const DOCKERFILE = `FROM node:22-bookworm-slim
 RUN apt-get update \\
   && apt-get install --yes --no-install-recommends ca-certificates curl git less procps python3 ripgrep \\
   && rm -rf /var/lib/apt/lists/* \\
   && corepack enable
+RUN sed -i '1s|.*|#!/usr/bin/env -S node --use-env-proxy --disable-warning=UNDICI-EHPA|' /usr/local/lib/node_modules/corepack/dist/*.js
 ENV LANG=C.UTF-8 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 WORKDIR /work
 `;
