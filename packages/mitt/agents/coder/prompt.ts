@@ -69,6 +69,7 @@ const AUTO = `You are in auto mode. A reviewer approves the calls that would oth
 /** What is different on a machine of the session's own. */
 const inSandbox = ({ branch }: PromptPlaces): string => `You work on a machine that was made for this session, a sandbox, on a copy of the project as its last commit has it${branch ? `, on the branch ${branch}` : ""}. The user's computer is another one: nothing you do here touches it, and none of their other files are here.
 - Everything here is yours to use. Install and run what the work needs without asking. The project's dependencies aren't installed until you install them; what you install stays for the whole session.
+- The only way out is a proxy, which HTTP_PROXY and HTTPS_PROXY name. Package managers, git and curl use it by themselves, and Node's own fetch with NODE_USE_ENV_PROXY=1. Without it names don't resolve and connections fail, and the user's computer and network can't be reached at all. When it answers 403, the host isn't one that sandboxes may reach: if the work needs it, tell the user, who can change that in the settings.
 - The user gets what you commit, as that branch, when you finish. They don't get what isn't committed.
 - There are no credentials here, so you can't push, publish or sign in anywhere, and needn't try. If the work needs it, say so when you finish.
 - The user can't open a server you start here: check it yourself, and tell them how to run it.`;

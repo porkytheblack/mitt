@@ -1,11 +1,20 @@
+import { isHostPattern } from "mitt-daemon/hosts";
 import type { MachineLimits } from "mitt-daemon/plugins/machines";
 import { z } from "zod";
 
 /*
  * Sandboxes: machines of their own that sessions work in, which the Docker on
- * this computer makes. How many are awake, how long they stay and what each
- * may use is the person's to set, since it is their computer that pays for it.
+ * this computer makes. How many are awake, how long they stay, what each may
+ * use and what they reach is the person's to set, since it is their computer
+ * and their network that they are on.
  */
+
+/** Every host that is public. */
+const WEB = "*";
+
+const Reached = z.string().trim().refine((entry) => entry === WEB || isHostPattern(entry), {
+  error: (issue) => `${JSON.stringify(issue.input)} is not a host: write "registry.npmjs.org", "*.debian.org", or "*" for the whole web, without scheme, port or path`,
+});
 
 const fields = {
   /** How many may be awake at once. When all of them work, the next session waits its turn. Default 2. */
@@ -20,6 +29,13 @@ const fields = {
   cpus: z.number().min(0.5).max(1_024),
   /** Memory each may use, in GB. Default: 4, or half of what Docker has when that is less. */
   memoryGb: z.number().min(0.5).max(4_096),
+  /**
+   * The hosts that programs in them reach, for all of them at once: by name,
+   * `"*.debian.org"` for every host under one, `"*"` for the whole web, which
+   * is the default. Only a host listed by name may be on this computer or its
+   * networks.
+   */
+  network: z.array(Reached).max(500),
 };
 
 /** The person's settings, by where the machines come from. */
@@ -36,13 +52,14 @@ export const SandboxChanges = z.object({
       image: fields.image.nullable(),
       cpus: fields.cpus.nullable(),
       memoryGb: fields.memoryGb.nullable(),
+      network: fields.network.nullable(),
     })
     .partial()
     .strict()
     .optional(),
 }).strict();
 
-const DEFAULTS = { atOnce: 2, idleMinutes: 10, keepDays: 7 };
+const DEFAULTS = { atOnce: 2, idleMinutes: 10, keepDays: 7, network: [WEB] };
 
 /** The settings as they hold. What Docker's defaults for `cpus` and `memoryGb` come to depends on what it has. */
 export interface SandboxesView {

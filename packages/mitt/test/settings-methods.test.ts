@@ -90,7 +90,7 @@ describe("config.get and config.set", () => {
 
   test("sandboxes: what is set holds over the defaults, until it is put back", async (t) => {
     const { api, config } = await scene(t);
-    const defaults = { atOnce: 2, idleMinutes: 10, keepDays: 7 };
+    const defaults = { atOnce: 2, idleMinutes: 10, keepDays: 7, network: ["*"] };
     assert.deepEqual((await api.call<ConfigView>("config.get")).sandboxes, { docker: defaults });
     await set(api, { sandboxes: { docker: { atOnce: 4, memoryGb: 6, image: " node:24 " } } });
     const { sandboxes } = await set(api, { sandboxes: { docker: { idleMinutes: 5, memoryGb: null } } });
@@ -105,6 +105,12 @@ describe("config.get and config.set", () => {
       await assert.rejects(set(api, { sandboxes: { docker } }), refusal(new RegExp(Object.keys(docker)[0]!)));
     }
     await assert.rejects(set(api, { sandboxes: { docker: { mounts: ["/"] } } }), refusal(/mounts/));
+
+    const network = ["registry.npmjs.org", "*.debian.org", "nas.local"];
+    assert.deepEqual((await set(api, { sandboxes: { docker: { network } } })).sandboxes.docker.network, network);
+    assert.deepEqual((await set(api, { sandboxes: { docker: { network: [] } } })).sandboxes.docker.network, []);
+    assert.deepEqual((await set(api, { sandboxes: { docker: { network: null } } })).sandboxes.docker.network, ["*"]);
+    for (const host of ["https://example.com", "example.com:443", "*.", "**", ""]) await assert.rejects(set(api, { sandboxes: { docker: { network: [host] } } }), refusal(new RegExp(`^${JSON.stringify(host).replace(/[*.]/g, "\\$&")} is not a host: write [^→]*$`)), host);
   });
 
   test("web search: a key is kept until another is given, and never sent back", async (t) => {

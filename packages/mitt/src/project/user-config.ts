@@ -238,7 +238,7 @@ const isEmpty = (value: object): boolean => Object.keys(value).length === 0;
  */
 export async function updateUserConfig(input: unknown): Promise<ConfigView> {
   const parsed = ConfigChange.safeParse(input);
-  if (!parsed.success) throw new Error(`Not a config change Mitt takes:\n${z.prettifyError(parsed.error)}`);
+  if (!parsed.success) throw new Error(refusal(parsed.error));
   const change = parsed.data;
   if (change.browser?.executable) await requireProgram(change.browser.executable);
   await editUserConfig((config) => {
@@ -256,6 +256,12 @@ export async function updateUserConfig(input: unknown): Promise<ConfigView> {
     if (change.remotes) changeRemotes(config, change.remotes);
   });
   return configView();
+}
+
+/** What is wrong with a change. Checks of our own say it in a sentence for whoever made the change, and need nothing around it. */
+function refusal(error: z.ZodError): string {
+  const own = error.issues.every(({ code }) => code === "custom");
+  return own ? error.issues.map(({ message }) => message).join("\n") : `Not a config change Mitt takes:\n${z.prettifyError(error)}`;
 }
 
 function changeModel(config: MittConfig, model: string | null): void {

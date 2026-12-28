@@ -1,12 +1,11 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import type { ConfigView, SearchProvider } from "@/lib/types";
 import { Unfold } from "../motion";
-import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { Tray, useTray } from "../ui/Tray";
-import { Group, KeyNote, Line, minutes, Pick, Problem, useConfigChange } from "./parts";
+import { Group, Hosts, KeyNote, Line, minutes, Pick, Problem, useConfigChange } from "./parts";
 
 const SEARCH: Readonly<Record<SearchProvider, { readonly name: string; readonly about: string }>> = {
   brave: { name: "Brave Search", about: "With an API key" },
@@ -84,33 +83,16 @@ function BrowserGroup({ value: browser, onConfig }: GroupProps<NonNullable<Confi
 
 function ReadingGroup({ value: { hosts }, onConfig }: GroupProps<NonNullable<ConfigView["web"]>>) {
   const { problem, save } = useConfigChange(onConfig);
-  const [host, setHost] = useState("");
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
-    const next = host.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-    if (next && (await save({ web: { hosts: [...new Set([...hosts, next])] } }))) setHost("");
-  };
   return (
     <Group title="Reading the web" about="Sites Mitt may read without asking. It asks before any other.">
       <div className="set-pad">
-        {hosts.length ? (
-          <div className="kinds">
-            {hosts.map((name) => (
-              <span key={name} className="kind kind-own">
-                {name}
-                <button type="button" aria-label={`Ask before reading ${name}`} onClick={() => void save({ web: { hosts: hosts.filter((item) => item !== name) } })}>
-                  <Icon name="close" />
-                </button>
-              </span>
-            ))}
-          </div>
-        ) : null}
-        <form className="add-line" onSubmit={(event) => void add(event)}>
-          <input className="mono" value={host} onChange={(event) => setHost(event.target.value)} placeholder="docs.python.org or *.mozilla.org" aria-label="A site Mitt may read without asking" spellCheck={false} />
-          <button type="submit" className="button small" disabled={!host.trim()}>
-            Add
-          </button>
-        </form>
+        <Hosts
+          hosts={hosts}
+          label="A site Mitt may read without asking"
+          placeholder="docs.python.org or *.mozilla.org"
+          takingOff={(name) => `Ask before reading ${name}`}
+          onChange={(next) => save({ web: { hosts: next } })}
+        />
       </div>
       <Problem>{problem}</Problem>
     </Group>

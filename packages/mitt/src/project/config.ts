@@ -352,7 +352,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     projects: `What you set up for one project is kept in ${mine}.`,
     lsp: `Language servers run programs on your computer: they are yours to set, in ${mine}.`,
     browser: `Which browser runs on your computer is yours to set, in ${mine}.`,
-    sandboxes: `What sandboxes are made of, and may use of your computer, is yours to set, in ${mine}.`,
+    sandboxes: `What sandboxes are made of, may use of your computer and reach from it is yours to set, in ${mine}.`,
     repositories: `Where repositories from GitHub are copied to is yours to set, in ${mine}.`,
     remotes: `The other computers Mitt works on are yours to set, in ${mine}.`,
   };

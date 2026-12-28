@@ -7,14 +7,17 @@ import { agoInWords } from "@/lib/time";
 import type { ConfigView, ListedSession, SandboxesView } from "@/lib/types";
 import { RemoveSandboxTray } from "../trays/SandboxTray";
 import { Menu, type MenuItem } from "../ui/Menu";
+import { Switch } from "../ui/Switch";
 import { useTray } from "../ui/Tray";
-import { Group, Line, minutes, Pick, Problem, useConfigChange, useSaving } from "./parts";
+import { Group, Hosts, Line, minutes, Pick, Problem, useConfigChange, useSaving } from "./parts";
 
 const AT_ONCE = [1, 2, 3, 4, 6, 8];
 const IDLE = [5, 10, 30, 60, 180];
 const KEPT = [1, 3, 7, 14, 30];
 const MEMORY = [1, 2, 4, 8, 16];
 const PROCESSORS = [1, 2, 4, 8];
+/** Among the hosts that they reach: every public one. */
+const WEB = "*";
 
 const days = (count: number) => (count === 1 ? "1 day" : `${count} days`);
 const gigabytes = (count: number) => `${count} GB`;
@@ -72,6 +75,30 @@ function WhatEachHas({ docker, onConfig }: DockerProps) {
   );
 }
 
+function WhatTheyReach({ network, onConfig }: { network: ReadonlyArray<string>; onConfig: DockerProps["onConfig"] }) {
+  const { problem, save } = useConfigChange(onConfig);
+  const all = network.includes(WEB);
+  const named = network.filter((host) => host !== WEB);
+  const set = (web: boolean, hosts: ReadonlyArray<string>) => save({ sandboxes: { docker: { network: web && !hosts.length ? null : [...(web ? [WEB] : []), ...hosts] } } });
+  return (
+    <Group title="What they reach" about="For all sandboxes at once. This computer and your network are out of their reach, except for hosts you name.">
+      <Line label="The whole web" about={all ? "Programs in them reach every public address." : named.length ? "Programs in them reach only the hosts below." : "Programs in them reach nothing, so they can't install anything either."}>
+        <Switch on={all} label="Let sandboxes reach the whole web" onChange={(web) => void set(web, named)} />
+      </Line>
+      <Line label="Hosts by name" about="Reached in any case. One written in full may even be on this computer or your network." stacked>
+        <Hosts
+          hosts={named}
+          label="A host that sandboxes may reach"
+          placeholder="registry.npmjs.org or *.debian.org"
+          takingOff={(name) => `Take ${name} off the hosts that sandboxes may reach`}
+          onChange={(hosts) => set(all, hosts)}
+        />
+      </Line>
+      <Problem>{problem}</Problem>
+    </Group>
+  );
+}
+
 /** One that there is: whose, what it is at, and putting it to sleep or away. */
 function SandboxLine({ sandbox, session, onOpen }: { sandbox: Sandbox; session: ListedSession | undefined; onOpen: (session: ListedSession) => void }) {
   const removing = useTray("remove-sandbox");
@@ -121,6 +148,7 @@ export function SandboxesSection({ config: { sandboxes }, onConfig, events, sess
     <>
       <HowMany docker={docker} onConfig={onConfig} />
       <WhatEachHas docker={docker} onConfig={onConfig} />
+      {docker.network ? <WhatTheyReach network={docker.network} onConfig={onConfig} /> : null}
       <Group title="There now">
         {there?.length ? (
           <ul>
@@ -132,9 +160,7 @@ export function SandboxesSection({ config: { sandboxes }, onConfig, events, sess
           <p className="set-empty">{there ? "None. A session gets one when you choose a sandbox as you start it." : "Looking…"}</p>
         )}
       </Group>
-      <p className="set-foot">
-        Not in a sandbox yet: hooks, language servers, Mitt&apos;s browser, and MCP servers that a project starts itself. A sandbox reaches the internet, and for now also programs that listen on this computer.
-      </p>
+      <p className="set-foot">Not in a sandbox yet: hooks, language servers, Mitt&apos;s browser, and MCP servers that a project starts itself.</p>
     </>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/describe";
 import type { Decision, PluginView } from "@/lib/setup";
@@ -8,6 +8,7 @@ import type { ConfigChange, ConfigView } from "@/lib/types";
 import type { Mood } from "@/lib/mitt/moods";
 import { Mitt } from "../mitt/Mitt";
 import { Segmented, type Segment } from "../motion";
+import { Icon } from "../ui/Icon";
 
 // The pieces every settings section is made of.
 
@@ -102,6 +103,54 @@ export function useSaving() {
 export function useConfigChange(onConfig: (config: ConfigView) => void) {
   const { run, ...saving } = useSaving();
   return { ...saving, save: (change: ConfigChange) => run(async () => onConfig(await api.setConfig(change))) };
+}
+
+/** Hosts that a setting names: each can be taken off, and another added. */
+export function Hosts({
+  hosts,
+  label,
+  placeholder,
+  takingOff,
+  onChange,
+}: {
+  hosts: ReadonlyArray<string>;
+  /** What one in the field is, for those who can't see what is around it. */
+  label: string;
+  placeholder: string;
+  /** What taking one off means. */
+  takingOff: (host: string) => string;
+  /** Answers whether it was saved. */
+  onChange: (hosts: ReadonlyArray<string>) => Promise<boolean>;
+}) {
+  const [host, setHost] = useState("");
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    // A whole address stands for its host.
+    const next = host.trim().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+    if (next && (await onChange([...new Set([...hosts, next])]))) setHost("");
+  };
+  return (
+    <>
+      {hosts.length ? (
+        <div className="kinds">
+          {hosts.map((name) => (
+            <span key={name} className="kind kind-own">
+              {name}
+              <button type="button" aria-label={takingOff(name)} onClick={() => void onChange(hosts.filter((item) => item !== name))}>
+                <Icon name="close" />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <form className="add-line" onSubmit={(event) => void add(event)}>
+        <input className="mono" value={host} onChange={(event) => setHost(event.target.value)} placeholder={placeholder} aria-label={label} spellCheck={false} />
+        <button type="submit" className="button small" disabled={!host.trim()}>
+          Add
+        </button>
+      </form>
+    </>
+  );
 }
 
 /** "5 minutes", "1 hour". */

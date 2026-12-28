@@ -282,6 +282,7 @@ It lives in the daemon's home (`daemon/plugins/worktrees/`), so your project fol
 A sandbox is a container for one session, made by the Docker on this computer, which has to be running.
 
 - **Only Mitt's hands are in it.** Mitt itself stays outside, with its model, its keys and the session. The files it reads and changes and the commands it runs are in the container. None of your folders are mounted there and no key or sign-in goes in. Neither does a file that git ignores, such as `.env`.
+- **It reaches the web, and nothing of yours.** A container has no network. What its programs want from the web goes through Mitt, which looks each host up itself and connects to public addresses only. So whatever listens on this computer or in your network, a database or your router, is out of reach. You can also list the hosts it may reach, and then it reaches no others.
 - **It doesn't ask.** Nothing in there is yours, so Mitt installs, writes and runs what the work needs, the project's dependencies first of all. What you wrote a rule for still holds: `"deny"` refuses, and `"git push*": "ask"` asks. A rule for everything (`"*": "ask"`) is about your own computer and doesn't count here. Tools that work from your computer, those of MCP servers and `web_fetch`, ask as ever.
 - **You get a branch.** Mitt commits its work, and is sent back once when it leaves something uncommitted. After every turn the commits are on a branch of your project, and the terminal and the page show the `git merge` that takes them into yours. When you have that branch checked out, or commits of your own on it, Mitt leaves it alone and the command names the newest commit instead. What git ignores and uncommitted new files over 5 MB stay in the container. [Results](#results) reach you as always.
 - **Containers come and go, the work stays.** One goes to sleep after 10 minutes without work, and your next message wakes it with everything that was installed. After 7 days without use it is removed. What the session did to the code is kept in your project's repository, under `refs/mitt/`, so it goes on in a new container from where it was.
@@ -290,17 +291,24 @@ A sandbox is a container for one session, made by the Docker on this computer, w
 The first sandbox takes a few minutes, because Mitt builds the image they are made from: Debian with Node, git, ripgrep, Python and curl. How many there may be and what each may use of your computer is under Sandboxes in the page's Settings, or in `~/.config/mitt/config.json`:
 
 ```json
-{ "sandboxes": { "docker": { "atOnce": 2, "idleMinutes": 10, "keepDays": 7, "memoryGb": 4, "cpus": 4 } } }
+{ "sandboxes": { "docker": { "atOnce": 2, "idleMinutes": 10, "keepDays": 7, "memoryGb": 4, "cpus": 4, "network": ["*"] } } }
 ```
 
 All of it is optional. Without them, `memoryGb` is 4, or half of Docker's when that is less, and `cpus` is half of Docker's. `"image"` names an image to use in place of Mitt's, which needs Node 22, git and a shell in it.
+
+`"network"` lists the hosts that programs in sandboxes reach, and a change holds at once, for those that are awake too:
+
+- `"*"` is every public host, and what holds without this setting. `[]` is none at all.
+- `"registry.npmjs.org"` is that host, and `"*.debian.org"` every host under `debian.org`. A list with only such names lets them reach nothing else.
+- A host you write in full may also be on this computer or in your network: `["*", "nas.local"]`. One that only fits a `*` may not.
 
 What a sandbox can't do yet:
 
 - Run your hooks, language servers, Mitt's browser, or an MCP server that the project starts itself. MCP servers of your own and those with an address work.
 - Show you a server that runs in it. Mitt can check it from inside and tells you how to run it yourself.
 - Push. That is yours to do: with a button on the page when the project is [on GitHub](#a-repository-on-github), or merge the branch and push it as yourself.
-- Keep to a part of the network. It reaches the internet, and for now also programs that listen on this computer. It keeps Mitt's work apart from your files, and isn't meant to hold code that you believe means harm.
+- Reach the web with a program that knows no proxy. The way out is one, and package managers, git, curl and most tools find it in `HTTPS_PROXY`. A direct connection doesn't leave the container, such as one to a database elsewhere, and neither do the ports below 1024 other than 80 and 443, such as those for mail and SSH.
+- Hold code that you believe means harm. A sandbox keeps Mitt's work apart from your files and your network. But it has a copy of your project, and unless you list the hosts it may reach, a program in it can send that anywhere.
 
 ### A repository on GitHub
 

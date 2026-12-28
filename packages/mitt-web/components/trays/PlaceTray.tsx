@@ -113,7 +113,7 @@ export function PlaceTray({
       {hasSandboxes ? (
         <button type="button" className="choice choice-more" onClick={onSettings}>
           <Icon name="sliders" />
-          <span className="choice-text">How many sandboxes, and what each may use</span>
+          <span className="choice-text">How many sandboxes, and what each may use and reach</span>
           <Icon name="forward" />
         </button>
       ) : null}

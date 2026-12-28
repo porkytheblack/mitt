@@ -200,7 +200,8 @@ li + li > .set-line {
 }
 
 .set-line[data-stacked] .set-control {
-  display: block;
+  display: grid;
+  gap: 12px;
 }
 
 .set select {

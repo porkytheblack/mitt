@@ -154,6 +154,8 @@ export interface SandboxesView {
     /** What each may use, where the person set it. */
     readonly cpus?: number;
     readonly memoryGb?: number;
+    /** The hosts that programs in them reach; `*` is the whole web. Absent from an older daemon. */
+    readonly network?: ReadonlyArray<string>;
   };
 }
 
