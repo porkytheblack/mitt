@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
-import { loadConfig, readProjectConfig, serverToken } from "../src/project/config.js";
+import { loadConfig, MittConfig, readProjectConfig, serverToken } from "../src/project/config.js";
 import { isLoopbackHost } from "../src/project/net.js";
 import { settingsTrustItem } from "../src/project/trust.js";
 import { DEFAULT_COMPACT_AT, chooseModel, contextBudget, mittModel } from "../src/models/index.js";
@@ -86,6 +86,14 @@ describe("loadConfig", async () => {
     await mkdir(root);
     await writeFile(join(root, "mitt.json"), JSON.stringify({ auto: { confidence: 0.5 } }));
     await assert.rejects(loadConfig(root), /sets "auto"/);
+  });
+  test("a project may not say where repositories are copied to", async () => {
+    const root = join(base, "repositories");
+    await mkdir(root);
+    await writeFile(join(root, "mitt.json"), JSON.stringify({ repositories: { folder: "~/.ssh" } }));
+    await assert.rejects(loadConfig(root), /sets "repositories"/);
+    const valid = (folder: string) => MittConfig.safeParse({ repositories: { folder } }).success;
+    assert.deepEqual(["~/code", "/srv/code", "code", "../code", ""].map(valid), [true, true, false, false, false]);
   });
   test("the project's settings lay over the user's, keys and endpoints staying the user's", async () => {
     const root = join(base, "merged");

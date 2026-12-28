@@ -1,8 +1,12 @@
 import { lstatSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 
 /** Whether a path is a folder or something in it, by their names alone: resolve links first where they matter. */
 export const inside = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+
+/** A path with the `~` it may start with written out, as a shell would have done. */
+export const expandHome = (path: string, home = homedir()): string => (path === "~" || path.startsWith("~/") ? join(home, path.slice(1)) : path);
 
 export function exists(path: string): boolean {
   try {

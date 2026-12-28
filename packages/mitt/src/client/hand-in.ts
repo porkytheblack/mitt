@@ -5,8 +5,8 @@ import type { Readable } from "node:stream";
 import type { ContentPart } from "glove-core";
 import type { DaemonClient } from "mitt-daemon/client";
 import type { Upload } from "mitt-daemon/plugins/uploads";
+import { expandHome } from "../project/paths.js";
 import { ATTACHMENT_TAG } from "../protocol.js";
-import { fromHome } from "./roots.js";
 
 /** A file for a session: where it is on this computer, and what to call it if not by its own name; or its name and what is in it. */
 export type FileToHandIn = string | { readonly name: string; readonly path: string } | { readonly name: string; readonly data: Uint8Array | string };
@@ -21,7 +21,7 @@ export interface ReadyFile {
 export function readyFiles(files: ReadonlyArray<FileToHandIn> = []): Promise<ReadyFile[]> {
   return Promise.all(files.map(async (file) => {
     if (typeof file !== "string" && "data" in file) return { name: file.name, open: () => file.data };
-    const path = fromHome(typeof file === "string" ? file : file.path);
+    const path = expandHome(typeof file === "string" ? file : file.path);
     await assertFile(path);
     return { name: typeof file === "string" ? basename(path) : file.name, open: () => createReadStream(path) };
   }));

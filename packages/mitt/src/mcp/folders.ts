@@ -2,8 +2,7 @@ import { mkdtemp, realpath } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileToHandIn } from "../client/hand-in.js";
-import { fromHome } from "../client/roots.js";
-import { inside, realOfNearest } from "../project/paths.js";
+import { expandHome, inside, realOfNearest } from "../project/paths.js";
 import { SYSTEM_SCRATCH, isProtectedPath, isSecretPath } from "../project/permissions.js";
 import { repositoryRoot } from "../project/root.js";
 import { mittHome } from "../state/paths.js";
@@ -30,7 +29,7 @@ export class Folders {
   ) {}
 
   static async from(folder: string, scratch: ReadonlyArray<string> = SYSTEM_SCRATCH): Promise<Folders> {
-    const start = await realpath(fromHome(folder)).catch(() => {
+    const start = await realpath(expandHome(folder)).catch(() => {
       throw new Error(`There is no folder at ${folder}.`);
     });
     if (holdsHome(start)) return new Folders(undefined, [], scratch);
@@ -45,7 +44,7 @@ export class Folders {
 
   /** A path as this server's folder has it. */
   absolute(path: string): string {
-    const whole = fromHome(path);
+    const whole = expandHome(path);
     if (isAbsolute(whole)) return resolve(whole);
     if (this.start === undefined) throw new Error(`Give the whole path of ${path}: this server wasn't started in a folder of its own.`);
     return join(this.start, whole);

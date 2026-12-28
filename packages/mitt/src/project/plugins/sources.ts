@@ -1,9 +1,8 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
-import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { globalConfigPath, type MittConfig } from "../config.js";
 import { parseJson } from "../json.js";
-import { realOfNearest } from "../paths.js";
+import { expandHome, realOfNearest } from "../paths.js";
 import type { Origin, PlacedKit, PluginFolder } from "./types.js";
 
 /*
@@ -45,9 +44,6 @@ interface Manifest {
 export function userConfigDir(): string {
   return dirname(globalConfigPath());
 }
-
-/** A path with the `~` it may start with written out. */
-export const expandHome = (path: string, home = homedir()): string => (path === "~" || path.startsWith("~/") ? join(home, path.slice(1)) : path);
 
 /** A path as the person writes one in their config: `~` is their home, and anything relative starts at the config. */
 export const configuredPath = (path: string): string => resolve(userConfigDir(), expandHome(path));

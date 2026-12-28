@@ -5,8 +5,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
 import { nthName, relativeName, type DaemonClient } from "mitt-daemon/client";
 import type { Output } from "mitt-daemon/plugins/outputs";
-import { inside, realOfNearest } from "../project/paths.js";
-import { fromHome } from "./roots.js";
+import { expandHome, inside, realOfNearest } from "../project/paths.js";
 
 /** Which version of a result, and when to give up. */
 export interface OutputOptions {
@@ -63,7 +62,7 @@ function nameFor({ name, kind }: Output): string {
 
 /** Makes the folder within `folder` a result goes into. A link on the way may lead out of it: then it isn't made. */
 async function folderFor(name: string, folder: string): Promise<string> {
-  const given = fromHome(folder);
+  const given = expandHome(folder);
   await mkdir(given, { recursive: true });
   const root = await realpath(given);
   const target = dirname(join(root, name));

@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { Versioned } from "mitt-daemon/migrations";
 import { z } from "zod";
 import { parseJson } from "./json.js";
 import type { Kit } from "./kits/types.js";
 import { webConfigSchema } from "./net.js";
 import { OffLists } from "./off.js";
+import { expandHome } from "./paths.js";
 import { Remotes } from "./remotes.js";
 import { Sandboxes } from "./sandboxes.js";
 import { settingsTrustItem, withoutWidening } from "./trust.js";
@@ -219,6 +220,14 @@ export const MittConfig = z.object({
    */
   sandboxes: Sandboxes.optional(),
   /**
+   * Repositories you choose from GitHub that aren't on this computer yet.
+   * They are copied to `folder`, each as `owner/name`. Default `~/Mitt`. Only
+   * in `~/.config/mitt/config.json`.
+   */
+  repositories: z.object({
+    folder: z.string().trim().refine((path) => isAbsolute(expandHome(path)), "must be a full path, or start with ~/"),
+  }).strict().optional(),
+  /**
    * After a turn changes files, Mitt runs the checks itself and sends the
    * agent back to fix failures, up to `rounds` times (default 2). `false`
    * turns this off; `checks` picks which checks run (default: all).
@@ -344,6 +353,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     lsp: `Language servers run programs on your computer: they are yours to set, in ${mine}.`,
     browser: `Which browser runs on your computer is yours to set, in ${mine}.`,
     sandboxes: `What sandboxes are made of, and may use of your computer, is yours to set, in ${mine}.`,
+    repositories: `Where repositories from GitHub are copied to is yours to set, in ${mine}.`,
     remotes: `The other computers Mitt works on are yours to set, in ${mine}.`,
   };
 }
@@ -428,6 +438,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     lsp: user.lsp,
     browser: user.browser,
     sandboxes: user.sandboxes,
+    repositories: user.repositories,
     remotes: user.remotes,
     checks: { ...user.checks, ...project.checks },
     models: mergeModels(user.models, project.models),

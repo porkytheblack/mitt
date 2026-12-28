@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { frameworkBlock, frameworkTag, type Message } from "glove-core";
 import { sniffImage } from "mitt-daemon";
 import type { Places } from "../../src/project/places.js";
-import { expandHome } from "../../src/project/plugins/sources.js";
+import { expandHome } from "../../src/project/paths.js";
 import type { Redactor } from "../../src/project/redact.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import { ATTACHED_FILES_TAG } from "../../src/protocol.js";

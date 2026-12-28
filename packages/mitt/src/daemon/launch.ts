@@ -7,11 +7,13 @@ import { lspPlugin } from "mitt-daemon/plugins/lsp";
 import { dockerMachines, machinesPlugin, type MachineProvider } from "mitt-daemon/plugins/machines";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
 import { outputsPlugin } from "mitt-daemon/plugins/outputs";
+import { githubRepositories, repositoriesPlugin, type RepositoryHost } from "mitt-daemon/plugins/repositories";
 import { uploadsPlugin } from "mitt-daemon/plugins/uploads";
 import { worktreesPlugin } from "mitt-daemon/plugins/worktrees";
 import { remoteComputer } from "../client/link.js";
 import { demoContext } from "../models/demo.js";
 import { readUserConfig, type MittConfig } from "../project/config.js";
+import { expandHome } from "../project/paths.js";
 import { machineLimits } from "../project/sandboxes.js";
 import { daemonHome } from "../state/paths.js";
 import { mittApp } from "./app.js";
@@ -32,12 +34,24 @@ const machineProviders = (): MachineProvider[] => [
   dockerMachines({ home: daemonHome(), settings: async () => (await readUserConfig()).sandboxes?.docker ?? {} }),
 ];
 
+/** Where a repository goes that was chosen from its host and isn't on this computer yet: in plain sight, for it is a folder to work in. */
+const COPIES_FOLDER = "~/Mitt";
+
+/** What else than this computer the daemon has to do with, which tests put stand-ins in the place of. */
+export interface Outside {
+  /** Where sessions' own machines come from, in place of Docker. */
+  readonly machines?: ReadonlyArray<MachineProvider>;
+  /** Where repositories are chosen from and branches go back to, in place of GitHub. */
+  readonly hosts?: ReadonlyArray<RepositoryHost>;
+}
+
 /** What the daemon does for Mitt besides running it. */
-export function mittPlugins(config: MittConfig, providers: ReadonlyArray<MachineProvider> = machineProviders()): DaemonPlugin[] {
+export function mittPlugins(config: MittConfig, { machines = machineProviders(), hosts = [githubRepositories()] }: Outside = {}): DaemonPlugin[] {
   return [
     checkpointsPlugin(),
     worktreesPlugin(),
-    machinesPlugin({ providers, limits: async (provider) => machineLimits((await readUserConfig()).sandboxes, provider) }),
+    machinesPlugin({ providers: machines, limits: async (provider) => machineLimits((await readUserConfig()).sandboxes, provider) }),
+    repositoriesPlugin({ hosts, folder: async () => expandHome((await readUserConfig()).repositories?.folder ?? COPIES_FOLDER) }),
     lspPlugin({ diagnosticsWaitMs: DIAGNOSTICS_WAIT_MS, ...(config.lsp ? { servers: config.lsp.servers } : {}) }),
     mcpPlugin(),
     gitPlugin(),
@@ -65,22 +79,17 @@ export interface DaemonListen {
   readonly port?: number;
 }
 
-export interface DaemonOptions extends DaemonListen {
-  /** Where sessions' own machines come from, in place of Docker. */
-  readonly machines?: ReadonlyArray<MachineProvider>;
-}
-
 /**
  * Runs Mitt's daemon in this process until it is stopped. Beyond loopback
  * it needs `server.token` in the person's config; on loopback it keeps a
  * token of its own, which local clients read from its home.
  */
-export async function runDaemon({ machines, ...listen }: DaemonOptions = {}): Promise<Daemon> {
+export async function runDaemon({ machines, hosts, ...listen }: DaemonListen & Outside = {}): Promise<Daemon> {
   const config = await readUserConfig();
   return startDaemon({
     home: daemonHome(),
     app: mittApp,
-    plugins: mittPlugins(config, machines),
+    plugins: mittPlugins(config, { machines, hosts }),
     ...listen,
     ...(config.server?.token ? { token: config.server.token } : {}),
   });
