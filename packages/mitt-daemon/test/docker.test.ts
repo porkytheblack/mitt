@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
 import { computerOf, handsCommand, outputOf, type Computer, type RemoteComputer } from "../src/computer/index.js";
@@ -22,7 +25,9 @@ const PLAIN = "node:22-bookworm-slim";
 
 const { signal } = new AbortController();
 const step = () => undefined;
-const plain = dockerMachines({ home: HOME, settings: async () => ({ image: PLAIN, cpus: 1, memoryGb: 0.5 }) });
+/** What containers may reach, for a test to change. */
+let network: ReadonlyArray<string> = ["*"];
+const plain = dockerMachines({ home: HOME, settings: async () => ({ image: PLAIN, cpus: 1, memoryGb: 0.5, network }) });
 
 after(async () => {
   if (!skip) for (const { id } of await plain.list()) await plain.remove(id);
@@ -78,6 +83,51 @@ test("a container has its limits, and nothing of this computer's", { skip }, asy
   await say(computer, "touch f && chown node f && chmod 4755 f && setpriv --reuid=node --regid=node --clear-groups id -un");
   assert.match(await say(computer, "env"), /^PATH=/m);
   assert.doesNotMatch(await say(computer, "env"), new RegExp(`${process.env.USER}|${process.env.HOME}`));
+  computer.close();
+  await plain.remove(id);
+});
+
+test("a container reaches what its gateway lets through, and nothing of this computer's", { skip }, async (t) => {
+  let asked = 0;
+  const server = createServer((_asked, response) => {
+    asked++;
+    response.end("of this computer");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    network = ["*"];
+    server.close();
+    server.closeAllConnections();
+  });
+  const { port } = server.address() as AddressInfo;
+  // Written so that programs don't take it for the computer they are on.
+  const home = "[::ffff:127.0.0.1]";
+
+  const id = await plain.make("n-1234", { signal, step });
+  let computer = await connect(id);
+  const node = (program: string) => say(computer, `NODE_USE_ENV_PROXY=1 node -e '${program}'`);
+  const fetched = () => node(`const why = (e) => (e.cause ? why(e.cause) : String(e)); fetch("http://${home}:${port}/").then((r) => r.text(), why).then(console.log)`);
+  const dialled = (host: string) => node(`require("net").connect(${port}, "${host}").on("connect", () => console.log("connected")).on("error", (e) => console.log(e.code))`);
+
+  assert.equal(await say(computer, "getent hosts n-1234 | cut -d' ' -f1"), "127.0.0.1");
+  for (const [host, why] of [["host.docker.internal", "EAI_AGAIN"], ["192.168.65.254", "ENETUNREACH"], ["1.1.1.1", "ENETUNREACH"]] as const) assert.equal(await dialled(host), why, host);
+  assert.match(await fetched(), /403/);
+  assert.equal(asked, 0);
+  network = ["::ffff:127.0.0.1"];
+  assert.equal(await fetched(), "of this computer");
+
+  // It has one again after it slept, and when someone in there ended it.
+  await plain.sleep(id);
+  await computer.lost;
+  await plain.wake(id);
+  computer = await connect(id);
+  assert.equal(await fetched(), "of this computer");
+  assert.equal(await say(computer, 'for it in /proc/[0-9]*; do [ "$(cat $it/comm 2>/dev/null)" = gateway ] && kill ${it#/proc/} && echo ended; done; true'), "ended");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await plain.wake(id);
+  assert.equal(await fetched(), "of this computer");
+  assert.equal(asked, 3);
   computer.close();
   await plain.remove(id);
 });

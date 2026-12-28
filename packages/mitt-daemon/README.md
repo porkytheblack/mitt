@@ -217,6 +217,20 @@ What works with a workspace takes a `Computer` and needn't know which one it is.
 - What comes over a line is taken as anyone's word. It is checked, and all it can break is the line. The hands ask for nothing and are told no secret.
 - When a line ends, what was started over it is stopped, down to the last child. **`computerOnDemand(connect)`** opens the next one when something is asked, and never asks twice for what was under way.
 
+A computer that should have no network can still have a way to the web, over another line:
+
+```ts
+import { gatewayCommand, gatewayEnv, openGateway } from "mitt-daemon/gateway";
+
+const inside = await start(["docker", "exec", "--interactive", id, ...gatewayCommand(3128)]);
+const gateway = await openGateway(inside, { hosts: async () => ["registry.npmjs.org", "*.debian.org"] });   // read for every connection
+```
+
+- **`gatewayCommand(port)`** opens a proxy on that computer's own loopback, and **`gatewayEnv(port)`** is the environment that programs find it by.
+- Nothing is decided there. For every connection the daemon looks at the list, looks the host up, and connects to exactly the addresses it checked. They have to be public, unless the list has the host in full. `"*"` stands for every host. The ports are 80, 443 and those from 1024 up.
+- A program that can't have a connection hears why from the proxy: 403 and the reason for a host it may not reach, 502 for one that isn't there.
+- The rules for hosts and addresses are in `mitt-daemon/hosts`, for whatever else goes to places that somebody else may have chosen.
+
 A plugin that provisions such workspaces starts the hands with **`hands(root)`**, and wakes the computer first if it sleeps. Its threads have `workspace.elsewhere: true`. The rest follows from that: other plugins see it on the workspace (`elsewhere`), and leave the thread alone when they only know this computer's files, as `checkpoints` and `lsp` do, or get its computer with `context.computerOf(root)`, which shares one line and closes it after a few seconds without work; and a run gets a line of its own with `client.computer(root)`. That one goes through the daemon, `GET /daemon/hands?root=…` with an HTTP upgrade to `hands`, so a run never learns how the computer is reached or with whose key.
 
 ### Machines
@@ -238,7 +252,7 @@ machinesPlugin({
 - **What comes home isn't trusted.** Git checks it, no hook of either side runs, and the only refs it can reach are the thread's own. No sign-in goes into a machine: `origin` is set without the password an address may hold.
 - **Clients** see `none`, `waiting`, `starting` (with a `step`), `awake` or `asleep` in `list`, `state` and the event `machines.changed`, and a thread's own state has it as `machine`, with its `branch`, `revision`, `commits`, `files`, `added` and `removed`. During a turn the event carries the turn's `runId`, so it is among the run's own. `changes` and `diff` give what the thread changed since it started, committed or not. None of that wakes a machine.
 
-A provider is where machines come from. It makes, wakes, puts to sleep, removes and lists them, and starts a command in one (`MachineProvider`); the plugin does the rest. `dockerMachines` makes containers with the `docker` program on this computer. They get a share of its processors and memory, few of root's rights, none of its folders and not Docker's own socket. They are marked as this daemon's, and it touches no others. Unless `image` names another, they are made from an image that is built here once: Node, git, ripgrep, Python and curl on Debian.
+A provider is where machines come from. It makes, wakes, puts to sleep, removes and lists them, and starts a command in one (`MachineProvider`); the plugin does the rest. `dockerMachines` makes containers with the `docker` program on this computer. They get a share of its processors and memory, few of root's rights, none of its folders and not Docker's own socket. They have no network, because Docker's leads to everything that listens on this computer. What they have is a gateway as above, to the hosts in the setting `network`: `"*"` when it isn't given. They are marked as this daemon's, and it touches no others. Unless `image` names another, they are made from an image that is built here once: Node, git, ripgrep, Python and curl on Debian.
 
 ## Repositories
 
@@ -390,4 +404,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. `gateway.test.ts` sends large and broken connections through both ends of a gateway, and asks it for what it must refuse. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.

@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { outputOf, thisComputer, type Process } from "../../computer/index.js";
+import { gatewayCommand, gatewayEnv, Gateways } from "../../gateway/index.js";
 import { pathKey } from "../../names.js";
 import { findProgram } from "../../which.js";
 import { MachineGoneError, type Machine, type MachineProvider } from "./provider.js";
@@ -14,13 +15,20 @@ export interface DockerSettings {
   readonly cpus?: number;
   /** Memory a container may use. Default: 4 GB, or half of what Docker has. */
   readonly memoryGb?: number;
+  /**
+   * The hosts that programs in containers may reach: `registry.npmjs.org`,
+   * `*.example.com`, or `*` for every public one, which is the default. Only a
+   * host that is named in full may be on this computer or its networks.
+   */
+  readonly network?: ReadonlyArray<string>;
 }
 
 export interface DockerMachinesOptions {
   /** The daemon's home. Containers are marked with it, so a daemon only ever touches its own. */
   readonly home: string;
-  /** What holds for new containers. Read for each. */
+  /** What holds for new containers, read for each, and which hosts all of them may reach, read for each connection. */
   settings?(): Promise<DockerSettings>;
+  readonly log?: (line: string) => void;
 }
 
 /**
@@ -42,6 +50,8 @@ const IMAGE = `${REPOSITORY}:${createHash("sha256").update(DOCKERFILE).digest("h
 
 const LABEL = "mitt.home";
 const FOLDER = "/work";
+/** Where the way to the web is in a container: the port that proxies are looked for at first. */
+const GATEWAY_PORT = 3128;
 const GB = 1024 ** 3;
 
 /** What a program that is root in there needs to install packages, and to end others. */
@@ -54,9 +64,18 @@ const PLACES = ["/usr/local/bin/docker", "/opt/homebrew/bin/docker", join(homedi
 /** How long Docker may take to say that it is there. */
 const ANSWER_MS = 10_000;
 
-/** Machines that are containers of the Docker on this computer. */
-export function dockerMachines({ home, settings = async () => ({}) }: DockerMachinesOptions): MachineProvider {
+/**
+ * Machines that are containers of the Docker on this computer. They have no
+ * network, since that of Docker leads to everything that listens on this
+ * computer, however private. What they have is a gateway each.
+ */
+export function dockerMachines({ home, settings = async () => ({}), log = console.error }: DockerMachinesOptions): MachineProvider {
   const mark = `${LABEL}=${pathKey(home)}`;
+  const run: MachineProvider["run"] = (id, command) => start(["exec", "--interactive", id, ...command]);
+  const gateways = new Gateways({
+    start: (id) => run(id, gatewayCommand(GATEWAY_PORT)),
+    hosts: async () => (await settings()).network ?? ["*"],
+  });
 
   const make: MachineProvider["make"] = async (name, { signal, step }) => {
     const { image, cpus, memoryGb } = await settings();
@@ -73,9 +92,11 @@ export function dockerMachines({ home, settings = async () => ({}) }: DockerMach
       ...CAPABILITIES.map((capability) => `--cap-add=${capability}`),
       "--security-opt=no-new-privileges",
     ];
-    const id = (await docker(["create", `--name=${called}`, `--hostname=${name}`, `--label=${mark}`, "--init", `--workdir=${FOLDER}`, ...limits, from, "sleep", "infinity"], { signal })).trim();
+    // Its own name is known only through its network otherwise.
+    const network = ["--network=none", `--add-host=${name}:127.0.0.1`, ...Object.entries(gatewayEnv(GATEWAY_PORT, [name])).map(([key, value]) => `--env=${key}=${value}`)];
+    const id = (await docker(["create", `--name=${called}`, `--hostname=${name}`, `--label=${mark}`, "--init", `--workdir=${FOLDER}`, ...limits, ...network, from, "sleep", "infinity"], { signal })).trim();
     try {
-      await docker(["start", id], { signal });
+      await wake(id, signal);
     } catch (error) {
       await remove(id).catch(() => undefined);
       throw error;
@@ -83,8 +104,15 @@ export function dockerMachines({ home, settings = async () => ({}) }: DockerMach
     return id;
   };
 
+  const wake = async (id: string, signal?: AbortSignal): Promise<void> => {
+    await docker(["start", id], { signal });
+    // A container that can't have one is of use too, and there is work in it.
+    await gateways.ensure(id).catch((error: Error) => log(`A container has no way to the web: ${error.message}`));
+  };
+
   const remove = async (id: string): Promise<void> => {
     await docker(["rm", "--force", "--volumes", id]).catch(unlessGone);
+    await gateways.close(id);
   };
 
   const containers = async (...filters: ReadonlyArray<string>): Promise<Machine[]> => {
@@ -101,11 +129,14 @@ export function dockerMachines({ home, settings = async () => ({}) }: DockerMach
     folder: FOLDER,
     whyNot,
     make,
-    wake: async (id) => void (await docker(["start", id])),
-    sleep: async (id) => void (await docker(["stop", "-t", "2", id]).catch(unlessGone)),
+    wake: (id) => wake(id),
+    sleep: async (id) => {
+      await docker(["stop", "-t", "2", id]).catch(unlessGone);
+      await gateways.close(id);
+    },
     remove,
     list: () => containers(),
-    run: (id, command) => start(["exec", "--interactive", id, ...command]),
+    run,
   };
 }
 
