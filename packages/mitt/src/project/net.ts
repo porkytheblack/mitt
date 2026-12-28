@@ -1,9 +1,9 @@
-import { lookup as dnsLookup } from "node:dns/promises";
 import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
-import { isIP, type LookupFunction } from "node:net";
+import { isIP } from "node:net";
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
+import { assertReachable, bareHost, checkedAddresses, isHostPattern, NotPublicError, pinnedLookup, type ResolvedAddress, type Resolver } from "mitt-daemon/hosts";
 import { z } from "zod";
 
 /**
@@ -48,189 +48,13 @@ export const webConfigSchema = z.object({
    * listed by name may also resolve to a private or loopback address;
    * a `*.` pattern never lets one through.
    */
-  allow: z.array(z.string().refine((entry) => parsePattern(entry) !== undefined, {
+  allow: z.array(z.string().refine(isHostPattern, {
     error: (issue) => `${JSON.stringify(issue.input)} is not a host: write "docs.python.org" or "*.mozilla.org", without scheme, port or path`,
   })).optional(),
 }).strict().optional();
 export type WebConfig = z.infer<typeof webConfigSchema>;
 
-// ── Addresses ──────────────────────────────────────────────────────────────
-
-/** Whether a host is reachable only from this machine. */
-export function isLoopbackHost(host: string): boolean {
-  return host === "localhost" || host === "::1" || /^127\.\d+\.\d+\.\d+$/.test(host);
-}
-
-/** Where an IP address leads. Only `public` is fetched for a host that is not listed by name. */
-export type AddressRange =
-  | "public"
-  | "loopback"
-  | "private"
-  | "link-local"
-  | "cgnat"
-  | "multicast"
-  | "broadcast"
-  | "unspecified"
-  | "reserved";
-
-const DESCRIBED: Record<Exclude<AddressRange, "public">, string> = {
-  loopback: "a loopback address (this machine)",
-  private: "a private network address",
-  "link-local": "a link-local address",
-  cgnat: "a carrier-grade NAT address",
-  multicast: "a multicast address",
-  broadcast: "the broadcast address",
-  unspecified: "an unspecified address",
-  reserved: "a reserved address",
-};
-
-interface Cidr {
-  readonly base: bigint;
-  readonly prefix: number;
-  readonly range: AddressRange;
-}
-
-function parseIPv4(text: string): bigint {
-  return text.split(".").reduce((value, octet) => (value << 8n) | BigInt(Number(octet)), 0n);
-}
-
-/** An IPv6 address as a 128-bit number. Takes the `::` shorthand and a trailing dotted IPv4 part. */
-function parseIPv6(text: string): bigint {
-  const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
-  const hex = dotted ? text.slice(0, dotted.index) + hexPairOf(parseIPv4(dotted[1]!)) : text;
-  const [head, tail] = hex.split("::") as [string, string?];
-  const groups = (part: string | undefined) => (part ? part.split(":") : []);
-  const front = groups(head);
-  const back = groups(tail);
-  const all = tail === undefined ? front : [...front, ...Array<string>(8 - front.length - back.length).fill("0"), ...back];
-  return all.reduce((value, group) => (value << 16n) | BigInt(parseInt(group, 16)), 0n);
-}
-
-const hexPairOf = (v4: bigint) => `${(v4 >> 16n).toString(16)}:${(v4 & 0xffffn).toString(16)}`;
-
-function cidr(notation: string, range: AddressRange): Cidr {
-  const [address, prefix] = notation.split("/") as [string, string];
-  return { base: isIP(address) === 4 ? parseIPv4(address) : parseIPv6(address), prefix: Number(prefix), range };
-}
-
-const within = (value: bigint, width: number, { base, prefix }: Pick<Cidr, "base" | "prefix">) =>
-  value >> BigInt(width - prefix) === base >> BigInt(width - prefix);
-
-/** IANA's special-purpose IPv4 blocks; the first match wins. */
-const V4_RANGES: readonly Cidr[] = [
-  cidr("255.255.255.255/32", "broadcast"),
-  cidr("0.0.0.0/8", "unspecified"),
-  cidr("10.0.0.0/8", "private"),
-  cidr("100.64.0.0/10", "cgnat"),
-  cidr("127.0.0.0/8", "loopback"),
-  cidr("169.254.0.0/16", "link-local"),
-  cidr("172.16.0.0/12", "private"),
-  cidr("192.0.0.0/24", "reserved"),
-  cidr("192.0.2.0/24", "reserved"),
-  cidr("192.88.99.0/24", "reserved"),
-  cidr("192.168.0.0/16", "private"),
-  cidr("198.18.0.0/15", "reserved"),
-  cidr("198.51.100.0/24", "reserved"),
-  cidr("203.0.113.0/24", "reserved"),
-  cidr("224.0.0.0/4", "multicast"),
-  cidr("240.0.0.0/4", "reserved"),
-];
-
-/** Special IPv6 blocks; anything else outside global unicast (2000::/3) is reserved too. */
-const V6_RANGES: readonly Cidr[] = [
-  cidr("::/128", "unspecified"),
-  cidr("::1/128", "loopback"),
-  cidr("fe80::/10", "link-local"),
-  cidr("fc00::/7", "private"),
-  cidr("ff00::/8", "multicast"),
-  cidr("2001::/32", "reserved"),
-  cidr("2001:2::/48", "reserved"),
-  cidr("2001:db8::/32", "reserved"),
-  cidr("3fff::/20", "reserved"),
-];
-const GLOBAL_UNICAST = cidr("2000::/3", "public");
-
-/**
- * IPv6 forms that carry an IPv4 address, which is what they lead to:
- * IPv4-mapped (::ffff:127.0.0.1), NAT64 (64:ff9b::/96) and 6to4 (2002::/16).
- * NAT64 to a public address stays public: on an IPv6-only network DNS64
- * gives every IPv4-only site such an address.
- */
-const EMBEDDED_V4: ReadonlyArray<{ readonly block: Cidr; readonly shift: bigint }> = [
-  { block: cidr("::ffff:0:0/96", "reserved"), shift: 0n },
-  { block: cidr("64:ff9b::/96", "reserved"), shift: 0n },
-  { block: cidr("2002::/16", "reserved"), shift: 80n },
-];
-
-function rangeOfV4(value: bigint): AddressRange {
-  return V4_RANGES.find((block) => within(value, 32, block))?.range ?? "public";
-}
-
-function rangeOfV6(value: bigint): AddressRange {
-  const carrier = EMBEDDED_V4.find(({ block }) => within(value, 128, block));
-  if (carrier) return rangeOfV4((value >> carrier.shift) & 0xffffffffn);
-  const special = V6_RANGES.find((block) => within(value, 128, block));
-  if (special) return special.range;
-  return within(value, 128, GLOBAL_UNICAST) ? "public" : "reserved";
-}
-
-/** Which range an IP address is in. Throws for anything that is not an IP address, so a mistake fails closed. */
-export function classifyAddress(address: string): AddressRange {
-  const bare = address.replace(/%.*$/, "");
-  const version = isIP(bare);
-  if (version === 4) return rangeOfV4(parseIPv4(bare));
-  if (version === 6) return rangeOfV6(parseIPv6(bare));
-  throw new TypeError(`${address} is not an IP address.`);
-}
-
-// ── Hosts ──────────────────────────────────────────────────────────────────
-
-/** A URL's hostname as Mitt compares hosts: IPv6 without brackets, no trailing dot. */
-export function bareHost(hostname: string): string {
-  return hostname.replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "");
-}
-
-/** A host written by a person, put the way URLs carry it (lower case, punycode, dotted IPv4), or undefined if it is not a bare host. */
-function canonicalHost(host: string): string | undefined {
-  if (/[/?#@\s]/.test(host)) return undefined;
-  try {
-    const url = new URL(`http://${isIP(host) === 6 ? `[${host}]` : host}/`);
-    return url.port === "" ? bareHost(url.hostname) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-interface HostPattern {
-  readonly host: string;
-  readonly subdomains: boolean;
-}
-
-function parsePattern(entry: string): HostPattern | undefined {
-  const subdomains = entry.startsWith("*.");
-  const host = canonicalHost(subdomains ? entry.slice(2) : entry);
-  if (host === undefined || host === "" || host.includes("*") || (subdomains && isIP(host) !== 0)) return undefined;
-  return { host, subdomains };
-}
-
-const patterns = (allow: readonly string[]) => allow.map(parsePattern).filter((pattern) => pattern !== undefined);
-
-/** Whether `host` is fetched without asking: listed by name, or under a `*.domain` pattern. */
-export function hostAllowed(host: string, allow: readonly string[] = []): boolean {
-  const name = canonicalHost(host);
-  if (name === undefined) return false;
-  return patterns(allow).some((pattern) => (pattern.subdomains ? name.endsWith(`.${pattern.host}`) : name === pattern.host));
-}
-
-/**
- * Whether `host` is listed by name, the only way it may resolve to a
- * non-public address. A `*.domain` pattern never counts: services such as
- * nip.io hand out subdomains that resolve to 127.0.0.1.
- */
-export function hostListed(host: string, allow: readonly string[] = []): boolean {
-  const name = canonicalHost(host);
-  return name !== undefined && patterns(allow).some((pattern) => !pattern.subdomains && pattern.host === name);
-}
+// ── Fetching ───────────────────────────────────────────────────────────────
 
 /**
  * Parses a URL Mitt may fetch: http or https, with no user name or
@@ -245,75 +69,17 @@ export function parseFetchUrl(text: string, allow: readonly string[] = []): URL 
   }
   if (url.username || url.password) throw new Error("URLs with a user name or password in them are not fetched.");
   const host = bareHost(url.hostname);
-  if (isIP(host) !== 0) assertReachable(host, host, allow);
+  try {
+    if (isIP(host) !== 0) assertReachable(host, host, allow);
+  } catch (error) {
+    throw refusal(error);
+  }
   return url;
 }
 
-/** Throws unless `host`, at `address`, may be connected to: a public address, or any address for a host listed by name. */
-function assertReachable(host: string, address: string, allow: readonly string[]): void {
-  if (hostListed(host, allow)) return;
-  const range = classifyAddress(address);
-  if (range === "public") return;
-  const via = address === host ? host : `${host} resolves to ${address}`;
-  throw new Error(`Refused: ${via}, ${DESCRIBED[range]}. Mitt fetches only public addresses, unless the user lists the host by name in web.allow.`);
-}
-
-// ── Resolving ──────────────────────────────────────────────────────────────
-
-export interface ResolvedAddress {
-  readonly address: string;
-  readonly family: 4 | 6;
-}
-
-/** Turns a host name into its addresses. The system's resolver by default; tests pass their own. */
-export type Resolver = (host: string) => Promise<readonly ResolvedAddress[]>;
-
-export const systemResolver: Resolver = async (host) =>
-  (await dnsLookup(host, { all: true })).map(({ address, family }) => ({ address, family: family === 6 ? 6 : 4 }));
-
-/**
- * The addresses to connect to for `url`, each one checked. A host listed by
- * name may resolve anywhere; any other must resolve only to public
- * addresses, all of them: a name that also points inside is refused outright.
- */
-async function checkedAddresses(url: URL, allow: readonly string[], resolve: Resolver): Promise<readonly ResolvedAddress[]> {
-  const host = bareHost(url.hostname);
-  const literal = isIP(host);
-  const addresses: readonly ResolvedAddress[] = literal === 0 ? await resolveName(host, resolve) : [{ address: host, family: literal === 6 ? 6 : 4 }];
-  if (addresses.length === 0) throw new Error(`${host} did not resolve to any address.`);
-  for (const { address } of addresses) assertReachable(host, address, allow);
-  return addresses;
-}
-
-async function resolveName(host: string, resolve: Resolver): Promise<readonly ResolvedAddress[]> {
-  try {
-    return await resolve(host);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    throw new Error(`Could not resolve ${host}${code ? ` (${code})` : ""}.`, { cause: error });
-  }
-}
-
-/**
- * A `lookup` for the socket that answers with the addresses already checked
- * and never asks DNS again, so what was checked is what is connected to.
- */
-function pinnedLookup(addresses: readonly ResolvedAddress[]): LookupFunction {
-  return (hostname, options, callback) => {
-    const family = options.family === "IPv4" ? 4 : options.family === "IPv6" ? 6 : options.family;
-    const usable = family === 4 || family === 6 ? addresses.filter((entry) => entry.family === family) : addresses;
-    const first = usable[0];
-    if (!first) {
-      callback(Object.assign(new Error(`No IPv${family} address for ${hostname}`), { code: "ENOTFOUND" }), "");
-    } else if (options.all) {
-      callback(null, usable.map(({ address, family }) => ({ address, family })));
-    } else {
-      callback(null, first.address, first.family);
-    }
-  };
-}
-
-// ── Fetching ───────────────────────────────────────────────────────────────
+/** What went wrong, and for a host that isn't public also what the user can do about it. */
+const refusal = (error: unknown): unknown =>
+  error instanceof NotPublicError ? new Error(`Refused: ${error.message}. Mitt fetches only public addresses, unless the user lists the host by name in web.allow.`, { cause: error }) : error;
 
 export interface FetchLimits {
   /** The most body read, counted after decompression. */
@@ -377,7 +143,7 @@ export async function safeFetch(target: URL | string, options: SafeFetchOptions 
   let url = parseFetchUrl(String(target), allow);
   try {
     for (let redirects = 0; ; redirects++) {
-      const addresses = await abortable(checkedAddresses(url, allow, options.resolve ?? systemResolver), signal);
+      const addresses = await abortable(checkedAddresses(bareHost(url.hostname), allow, options.resolve), signal);
       const hop = await request(url, addresses, signal, limits.maxBytes);
       if (hop.type === "page") return hop;
       const location = redirectTarget(url, hop.location, allow);
@@ -387,7 +153,7 @@ export async function safeFetch(target: URL | string, options: SafeFetchOptions 
     }
   } catch (error) {
     if (timeout.aborted) throw new Error(`Timed out after ${limits.timeoutMs / 1000} s fetching ${url.href}.`, { cause: error });
-    throw error;
+    throw refusal(error);
   }
 }
 

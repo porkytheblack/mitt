@@ -1,5 +1,5 @@
+import { isLoopbackHost } from "mitt-daemon/hosts";
 import { z } from "zod";
-import { isLoopbackHost } from "./net.js";
 
 /*
  * Mitt on other computers, as the person's config names it: what

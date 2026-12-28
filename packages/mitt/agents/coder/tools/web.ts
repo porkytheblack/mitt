@@ -1,9 +1,8 @@
 import type { GloveFoldArgs, ToolResultData } from "glove-core";
+import { bareHost, hostAllowed } from "mitt-daemon/hosts";
 import { z } from "zod";
 import {
   USER_AGENT,
-  bareHost,
-  hostAllowed,
   parseFetchUrl,
   plainText,
   safeFetch,

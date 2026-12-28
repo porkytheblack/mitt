@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
+import { isLoopbackHost } from "mitt-daemon/hosts";
 import { loadConfig, MittConfig, readProjectConfig, serverToken } from "../src/project/config.js";
-import { isLoopbackHost } from "../src/project/net.js";
 import { settingsTrustItem } from "../src/project/trust.js";
 import { DEFAULT_COMPACT_AT, chooseModel, contextBudget, mittModel } from "../src/models/index.js";
 import { describeFailure } from "../src/cli/terminal.js";

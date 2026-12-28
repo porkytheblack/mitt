@@ -1,7 +1,7 @@
 import type { ExecutionResult, BrowserAdapter } from "glove-execution";
 import { cdpBrowser, type BrowserRequest, type CdpSessionSource } from "glove-execution/cdp";
 import { sniffImage } from "mitt-daemon";
-import { bareHost, classifyAddress, hostAllowed } from "../../../src/project/net.js";
+import { bareHost, classifyAddress, hostAllowed } from "mitt-daemon/hosts";
 import type { Redactor } from "../../../src/project/redact.js";
 import type { ThreadBrowsers } from "../host.js";
 import { redacting, type AnyTool } from "./result.js";

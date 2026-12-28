@@ -1,6 +1,6 @@
 import { DaemonRunningError } from "mitt-daemon";
+import { isLoopbackHost } from "mitt-daemon/hosts";
 import { readUserConfig } from "../project/config.js";
-import { isLoopbackHost } from "../project/net.js";
 import { daemonHome } from "../state/paths.js";
 import { connectDaemon, daemonLog, runningDaemon, stopRunningDaemon } from "../client/local.js";
 import { runDaemon } from "../daemon/launch.js";
