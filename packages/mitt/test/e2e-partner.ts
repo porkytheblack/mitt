@@ -165,7 +165,7 @@ try {
     assert.equal(asks!.text, "It wants to do something that needs your yes.");
     const { id, projectId, title } = asks!.session!;
     const thread = await client.thread(projectId, id);
-    assert.deepEqual([title, thread.workspace.kind, thread.settings.mode, thread.settings.from], ["Publish the numbers.", "worktree", "auto", { name: "Mitt" }]);
+    assert.deepEqual([title, thread.workspace.kind, thread.settings.mode, thread.settings.from], ["Publish the numbers.", "worktree", "auto", { name: "Mitt", thread: threadId }]);
     // The push that auto mode left open, it has answered itself by then.
     const [{ id: approval, tool, reserved }] = (await client.state(id)).approvals as [ThreadState["approvals"][number]];
     assert.deepEqual([tool, reserved, asks!.asks?.map((ask) => ask.id)], ["write_file", true, [approval]]);
