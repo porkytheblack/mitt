@@ -100,7 +100,7 @@ const within = (projectId: string | null) => (projectId ? { projectId } : {});
 
 /**
  * The source of a message sent while Mitt works. Mitt's agent reads
- * events from it as the person's own words (agents/coder/events.ts).
+ * events from it as the person's own words (mitt/src/events.ts).
  */
 export const PERSON_SOURCE = "mitt:person";
 

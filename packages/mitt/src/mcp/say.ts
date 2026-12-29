@@ -16,9 +16,17 @@ import type { KitList } from "../setup/types.js";
 export interface Listener {
   /** Whether it may answer for the person. */
   readonly approve: boolean;
-  /** What the person runs to open Mitt's page, where they can answer: `mitt web --remote farm`. */
-  readonly page: string;
+  /**
+   * What the person runs to open Mitt's page, where they can answer: `mitt
+   * web --remote farm`. Without it the listener is one of Mitt's own agents:
+   * the person reads it on that page, and the daemon tells it how its
+   * sessions get on, so it never waits for one.
+   */
+  readonly page?: string;
 }
+
+/** What one of Mitt's own agents does instead of waiting. */
+export const TOLD = "You are told when it is done or needs something.";
 
 /** The most of an agent's last words in one answer. */
 const MOST_WORDS = 20_000;
@@ -65,7 +73,7 @@ export function tellState(state: ThreadState, listener: Listener): string {
       ? [
           "The project wants to run or allow itself this, which your user hasn't allowed, so the session works without it:",
           ...list(untrusted.map(({ title: what, detail, source }) => `${quoted(what)}, from ${quoted(source)}: ${quoted(detail, 300)}`)),
-          `Only your user can allow it, on Mitt's page. This opens it: ${listener.page}`,
+          listener.page === undefined ? "Only your user can allow it, in the session." : `Only your user can allow it, on Mitt's page. This opens it: ${listener.page}`,
         ]
       : [],
     reply?.trim() ? lastWords(reply.trim()) : [],
@@ -112,7 +120,7 @@ function next({ state, approvals }: ThreadState, listener: Listener): string[] {
     case "new":
       return ["mitt_send sends it one."];
     case "working":
-      return ["It goes on by itself. Call mitt_wait again to hear when it is done or needs something."];
+      return [`It goes on by itself. ${listener.page === undefined ? TOLD : "Call mitt_wait again to hear when it is done or needs something."}`];
     case "waiting":
       return waiting(approvals, listener);
     case "done":
@@ -134,8 +142,9 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
       ? [
           `Only your user can allow this${approve ? "; you may deny it" : ""}:`,
           ...list(theirs.map((approval) => approvalLine(approval, MOST_TO_TELL))),
-          `Tell them. They answer on Mitt's page, which this opens: ${page}`,
-          "Then call mitt_wait again: the session goes on by itself once they have.",
+          ...(page === undefined
+            ? ["Tell them what it wants to do, with this session's id in send_message: that links to the session, where they answer. It goes on by itself once they have."]
+            : [`Tell them. They answer on Mitt's page, which this opens: ${page}`, "Then call mitt_wait again: the session goes on by itself once they have."]),
         ]
       : []),
   ];
