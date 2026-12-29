@@ -10,6 +10,7 @@ import { join } from "node:path";
  *   daemon.lock   which process owns this home (see lock.ts)
  *   data/         the app's data: Foundry's store, transcripts
  *   plugins/<n>/  each plugin's own files
+ *   telling/      which threads are told how another one gets on (see driving/telling.ts)
  *   migrations.json  which data migrations have run (see migrations/store.ts)
  *   backups/      files as they were before a migration changed them
  */
@@ -23,6 +24,8 @@ export interface DaemonPaths {
   readonly plugins: string;
   /** The daemon's record of what ran: Foundry's event log and every run, kept across restarts. */
   readonly history: string;
+  /** Which threads are told how another one gets on. */
+  readonly telling: string;
 }
 
 export function daemonPaths(home: string): DaemonPaths {
@@ -34,6 +37,7 @@ export function daemonPaths(home: string): DaemonPaths {
     data: join(home, "data"),
     plugins: join(home, "plugins"),
     history: join(home, "history"),
+    telling: join(home, "telling"),
   };
 }
 

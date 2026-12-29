@@ -2,7 +2,8 @@
 // `/new` starts a session, `/new?project=<id>` in that project (`mitt
 // web` opens it for the folder it was run in). `/s/<project>/<session>` is
 // a session. `/settings/<section>` is the person's setup, everywhere or,
-// with `?project=<id>`, in one project.
+// with `?project=<id>`, in one project. `/mitt` is the conversation with the
+// person's own agent.
 
 /** In the order the settings list them. */
 export const SECTIONS = ["model", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "daemon"] as const;
@@ -15,7 +16,14 @@ export type StagePlace =
 
 export type SettingsPlace = { readonly kind: "settings"; readonly section: Section; readonly projectId: string | null };
 
-export type Place = StagePlace | SettingsPlace;
+export type PartnerPlace = { readonly kind: "partner" };
+
+/** What opens over the stage, which stays as it was under it. */
+export type CoverPlace = SettingsPlace | PartnerPlace;
+
+export type Place = StagePlace | CoverPlace;
+
+export const isCover = (place: Place): place is CoverPlace => place.kind === "settings" || place.kind === "partner";
 
 const SESSION = /^\/s\/([^/]+)\/([^/]+)\/?$/;
 const SETTINGS = /^\/settings(?:\/([a-z]+))?\/?$/;
@@ -26,6 +34,7 @@ export function placeOf(path: string, search: string): Place {
   if (session) return { kind: "session", projectId: decodeURIComponent(session[1]!), sessionId: decodeURIComponent(session[2]!) };
   const settings = SETTINGS.exec(path);
   if (settings) return { kind: "settings", section: SECTIONS.find((section) => section === settings[1]) ?? "model", projectId: project() };
+  if (path === "/mitt" || path === "/mitt/") return { kind: "partner" };
   if (path === "/new" || path === "/new/") return { kind: "new", projectId: project() };
   return { kind: "home" };
 }
@@ -40,6 +49,8 @@ export function urlOf(place: Place): string {
       return `/new${inProject(place.projectId)}`;
     case "session":
       return `/s/${encodeURIComponent(place.projectId)}/${encodeURIComponent(place.sessionId)}`;
+    case "partner":
+      return "/mitt";
     case "settings":
       return `/settings/${place.section}${inProject(place.projectId)}`;
   }

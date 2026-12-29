@@ -2,7 +2,7 @@
 
 Mitt in the browser. One page covers every project and session of the daemon. The name comes from the glove that lives above the message box.
 
-The page keeps nothing of its own but how it looks, your drafts, which sessions are pinned and whether it notifies you. Everything else is the daemon's, so a terminal, a second tab and another agent all see the same sessions.
+The page keeps nothing of its own but how it looks, your drafts, which sessions are pinned, how much of what your own agent sent you have seen, and whether it notifies you. Everything else is the daemon's, so a terminal, a second tab and another agent all see the same sessions.
 
 ## Run it
 
@@ -37,6 +37,7 @@ pnpm typecheck && pnpm lint && pnpm test
 | `gate.mjs` | What stands between the two: who may ask, what the daemon is told, and what comes back. |
 | `components/Workbench.tsx` | The page: sidebar, session, message box and side panel, and what opens over them. |
 | `components/home`, `chat`, `dock`, `panel`, `shell`, `trays`, `settings` | One folder for each part of it. |
+| `components/partner`, `lib/partner.ts` | The conversation with your own agent, at `/mitt`: what you two say to each other, and otherwise that it is busy. |
 | `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
 | `components/mitt`, `lib/mitt` | The glove. |
 | `components/ui`, `components/motion` | What every part is made of: trays, menus, tiles, switches; things that fold, swap and travel. |

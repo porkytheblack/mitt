@@ -2,7 +2,7 @@ import type { AgentEvent, EventFormatter, StoreAdapter } from "glove-core";
 import type { FoundryAgentDefinition, FoundryMessageInput } from "glove-foundry";
 import { PROMPT_BLOCKED_EVENT, type PromptBlockedEvent } from "../../src/protocol.js";
 import { admit } from "./admit.js";
-import { isPerson, mittEventFormatter } from "./events.js";
+import { isPerson, mittEventFormatter } from "../../src/events.js";
 import { textOf } from "./message.js";
 import type { RunContext } from "./run-context.js";
 

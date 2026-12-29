@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { pluginContext } from "../../../mitt-daemon/test/fixtures/context.js";
-import type { AppCall, ProjectInstance, DaemonPlugin, Settings } from "mitt-daemon";
+import type { AppCall, ProjectInstance, DaemonPlugin, Settings, StandingState } from "mitt-daemon";
 import { InvalidRequestError, NotFoundError, mergeSettings } from "mitt-daemon";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
 import { mittMethods } from "../../src/daemon/methods/index.js";
+import { PARTNER } from "../../src/protocol.js";
 
 export interface ApiOptions {
   /** The folder the daemon's MCP plugin keeps what servers said in. */
@@ -38,6 +39,14 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
   /** The projects whose summary a method asked for again; `*` for all of them. */
   const refreshed: string[] = [];
 
+  /** The person's own agent, and what it was told, as "<who> <source>". */
+  const agent: { name: string; settings: Settings } = { name: "Mitt", settings: {} };
+  const told: string[] = [];
+  const standing = (id: string): StandingState => {
+    if (id !== PARTNER) throw new NotFoundError(`No standing agent ${id}.`);
+    return { ...agent, id, route: id, threadId: `${id}-thread`, running: false };
+  };
+
   const project = (id: string): Kept => {
     const found = kept.get(id);
     if (!found) throw new NotFoundError(`No project ${id}.`);
@@ -56,6 +65,15 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
       at.settings = mergeSettings(at.settings, changes(at.settings));
       return instance(id);
     },
+    standing: {
+      get: async (id) => standing(id),
+      async configure(id, change) {
+        const { name = agent.name, settings = {} } = change(standing(id));
+        Object.assign(agent, { name, settings: mergeSettings(agent.settings, settings) });
+        return standing(id);
+      },
+      tell: async (id, { source }) => void told.push(`${standing(id).id} ${source}`),
+    },
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
   };
@@ -65,6 +83,7 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
   };
   return {
     refreshed,
+    told,
     /** What the daemon keeps of a project, for a test to look at or change. */
     project,
     instance,

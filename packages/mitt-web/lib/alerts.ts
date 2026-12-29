@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { driverOf } from "./drivers";
 import { pictureOf } from "./mitt/canvas";
 import { usePreference } from "./preferences";
+import type { Partner } from "./partner";
 import type { ListedSession } from "./types";
 
 /*
@@ -34,15 +35,26 @@ export function newsBetween(before: Moment, now: Moment): News[] {
 const canTell = () => typeof Notification !== "undefined";
 const isLooking = () => document.visibilityState === "visible" && document.hasFocus();
 
-function tell({ session, kind }: News, computer: string | undefined, onOpen: () => void): void {
-  const who = `Mitt${computer ? ` on ${computer}` : ""}`;
+interface Word {
+  readonly title: string;
+  readonly body: string;
+  readonly mood: "ask" | "done";
+  /** The same from two tabs is one notification. */
+  readonly tag: string;
+}
+
+const who = (name: string, computer: string | undefined) => `${name}${computer ? ` on ${computer}` : ""}`;
+
+const wordOf = ({ session, kind }: News, computer: string | undefined): Word => ({
+  title: `${who("Mitt", computer)} ${kind === "asks" ? "needs your answer" : "is done"}`,
+  body: `${session.title || "Untitled session"} · ${session.instance.name}`,
+  mood: kind === "asks" ? "ask" : "done",
+  tag: `${session.id} ${kind} ${session.updatedAt}`,
+});
+
+function tell({ title, body, mood, tag }: Word, onOpen: () => void): void {
   try {
-    const notification = new Notification(kind === "asks" ? `${who} needs your answer` : `${who} is done`, {
-      body: `${session.title || "Untitled session"} · ${session.instance.name}`,
-      icon: pictureOf(kind === "asks" ? "ask" : "done", 4),
-      // The same from two tabs is one notification.
-      tag: `${session.id} ${kind} ${session.updatedAt}`,
-    });
+    const notification = new Notification(title, { body, icon: pictureOf(mood, 4), tag });
     notification.onclick = () => {
       window.focus();
       onOpen();
@@ -86,7 +98,7 @@ export function useAlerts({
     const news = last.current ? newsBetween(last.current, now) : [];
     last.current = now;
     if (!on || isLooking()) return;
-    for (const item of news) tell(item, computer, () => open.current(item.session));
+    for (const item of news) tell(wordOf(item, computer), () => open.current(item.session));
   }, [sessions, waiting, on, computer]);
 
   const turn = useCallback(
@@ -104,4 +116,21 @@ export function useAlerts({
     [setWanted],
   );
   return { on, problem: permission === "none" ? "none" : permission === "denied" ? "blocked" : undefined, turn };
+}
+
+/** Tells of what the person's own agent sends while the page is out of sight. `on`: they want to hear of such things. */
+export function usePartnerAlerts({ view, letters, loading }: Partner, { on, computer, onOpen }: { on: boolean; computer: string | undefined; onOpen: () => void }): void {
+  const open = useRef(onOpen);
+  open.current = onOpen;
+  const sent = letters.filter((letter) => letter.kind === "sent");
+  const last = useRef<number>(undefined);
+  useEffect(() => {
+    if (!view || loading) return;
+    const before = last.current ?? sent.length;
+    last.current = sent.length;
+    if (!on || isLooking()) return;
+    for (const [index, { text }] of sent.entries()) {
+      if (index >= before) tell({ title: who(view.name, computer), body: text, mood: "done", tag: `partner ${index}` }, () => open.current());
+    }
+  });
 }

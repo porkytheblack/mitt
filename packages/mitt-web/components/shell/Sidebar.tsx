@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useComputer } from "@/lib/computer";
 import { driverOf } from "@/lib/drivers";
 import type { HubStatus } from "@/lib/hub";
@@ -104,6 +104,8 @@ const THEMES = [
 ] as const;
 
 export interface SidebarProps {
+  /** The person's own agent, over what the projects have. */
+  readonly partner: ReactNode;
   readonly sessions: ReadonlyArray<ListedSession> | undefined;
   readonly currentId: string | null;
   readonly pinned: ReadonlySet<string>;
@@ -123,7 +125,7 @@ export interface SidebarProps {
 }
 
 /** Every project's sessions, the newest first, with what needs the person at a glance. */
-export function Sidebar({ sessions, currentId, pinned, waiting, daemon, hub, onHome, onNew, onOpen, onPin, onRename, onArchive, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
+export function Sidebar({ partner, sessions, currentId, pinned, waiting, daemon, hub, onHome, onNew, onOpen, onPin, onRename, onArchive, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
   const now = useNow(30_000);
   const computer = useComputer();
   const [query, setQuery] = useState("");
@@ -163,6 +165,7 @@ export function Sidebar({ sessions, currentId, pinned, waiting, daemon, hub, onH
           <Icon name="plus" />
         </button>
       </div>
+      {partner}
       <label className="side-search">
         <Icon name="search" />
         <input

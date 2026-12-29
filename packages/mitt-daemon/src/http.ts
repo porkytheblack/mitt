@@ -11,6 +11,7 @@ import type { FileQuery, TurnStatus } from "./plugin.js";
 import { receiveFile } from "./receive-file.js";
 import { ANSWERED, authorized, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
 import { markHarmless, serveFile } from "./serve-file.js";
+import type { StandingAgents } from "./standing-agents.js";
 import type { Threads } from "./threads.js";
 import type { Turns } from "./turns.js";
 
@@ -28,6 +29,7 @@ export interface Services {
   readonly turns: Turns;
   readonly plugins: PluginHost;
   readonly driving: Driving;
+  readonly standing: StandingAgents;
   readonly foundry: FoundryServer;
   /** The largest body of a call, which may carry what a message does. Everything else is held to 1 MB. */
   readonly callBytes: number;
@@ -73,7 +75,7 @@ async function serve(request: IncomingMessage, response: ServerResponse, service
 }
 
 function daemonRoutes(services: Services): Route[] {
-  const { instances, threads, turns, plugins, callBytes } = services;
+  const { instances, threads, turns, plugins, standing, callBytes } = services;
   const file: Handler = async (request, { method }, signal, response) => {
     markHarmless(response);
     const asked = fileQuery(request);
@@ -82,6 +84,8 @@ function daemonRoutes(services: Services): Route[] {
   };
   return [
     route("GET", "/daemon/info", async () => ({ app: services.app, pid: process.pid, startedAt: services.startedAt, plugins: plugins.names })),
+    route("GET", "/daemon/standing", async () => standing.list()),
+    route("GET", "/daemon/standing/:id", async (_request, { id }) => standing.get(id!)),
     route("GET", "/daemon/instances", async () => instances.list()),
     route("GET", "/daemon/threads", async (request) => threads.recent(limit(queried(request, "limit")))),
     route("GET", "/daemon/threads/:id/runs", async (_request, { id }) => services.runs.ofConversation(id!, services.runtime)),
@@ -145,6 +149,11 @@ function daemonRoutes(services: Services): Route[] {
         refreshSummary: async (instanceId) => {
           if (instanceId === undefined) await instances.refreshSummaries();
           else await instances.refreshSummary(await instances.get(instanceId));
+        },
+        standing: {
+          get: (id) => standing.get(id),
+          configure: (id, change) => standing.configure(id, change),
+          tell: (id, news) => standing.tell(id, news),
         },
         plugin: async <T>(name: string, params: unknown) => (await plugins.call(name, params, signal)) as T,
       };

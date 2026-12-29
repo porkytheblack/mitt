@@ -8,7 +8,7 @@ import { hooksTrustItem, loadHooks } from "../project/hooks.js";
 import { loadProject, type LoadedProject } from "../project/load.js";
 import { hookSources, mcpTrustItems, summarise } from "../project/plugins.js";
 import { settingsTrustItem, trustedKeys } from "../project/trust.js";
-import { APP_NAME, MODE_SETTING, asPerson, modeOf } from "../protocol.js";
+import { APP_NAME, MODE_SETTING, PARTNER, asPerson, modeOf } from "../protocol.js";
 import { kitSummary } from "../setup/kits.js";
 import type { ProjectSummary } from "../setup/types.js";
 import { packageDir } from "../state/paths.js";
@@ -28,6 +28,7 @@ export const mittApp: DaemonApp = {
   name: APP_NAME,
   foundry: { rootDir: packageDir },
   route: CODER_ROUTE,
+  standing: [{ route: PARTNER, id: PARTNER, name: APP_NAME }],
   migrations: mittMigrations,
   /**
    * What clients show about a project: the model its sessions use and the

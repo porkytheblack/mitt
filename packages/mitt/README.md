@@ -2,7 +2,7 @@
 
 An agent that works in your project, built on [Glove Foundry](https://glove.dterminal.net/foundry/docs). Run `mitt` in a folder and it reads, edits and runs commands in your working tree, asking before anything you haven't allowed. Out of the box it is a coding agent. A [kit](#kits) sets it up for other work, such as 3D modelling.
 
-Mitt is early. It runs on Linux and macOS, works in place on your files (or, if you ask, in a git worktree or [a sandbox](#a-sandbox) of the session's own), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
+Mitt is early. It runs on Linux and macOS, works in place on your files (or, if you ask, in a git worktree or [a sandbox](#a-sandbox) of the session's own), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. [An agent of your own](#an-agent-of-your-own) can hand it work and tell you what came of it. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
 
 ## Use it
 
@@ -536,6 +536,19 @@ Paste whatever a page gives you: `owner/repo` (with `#branch`, `@tag` or a folde
 
 A server in a plugin can leave something out, such as an address that is yours to fill in. It shows as not set up, and a server of your own with the same name takes its place. Many servers on the web want you to sign in with your browser, which Mitt can't do yet. One that turns Mitt away is asked again after a day, when you check it or when its definition changes, so the rest of the plugin works without a notice at every message. If the service gives out keys, a server of your own with the key in a header does it.
 
+## An agent of your own
+
+Beside the sessions there is one agent that is yours rather than a project's. It is at the top of the web page's sidebar, and you have one conversation with it that goes on. Write to it as to a person: "have the shop's failing test fixed", "remind me on Monday to call the printer", "what is still open?".
+
+- **It sends you messages.** Those are all you see of it. While it works the page says it is busy.
+- **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
+- **What waits for you stays yours.** It can't allow a command in your place, and it can't start work in a folder that isn't a project yet: open that one yourself. It asks you before anything leaves this computer in your name.
+- **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.
+- **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
+- **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
+
+What it is called, what it calls you, your time zone, and when the brief comes, or whether it does, you change on its page or by telling it. It runs on [your model](#models). Each message and each brief costs what a small turn costs.
+
 ## Work from programs and other agents
 
 You aren't the only one who can give Mitt work. A program or another agent can start a session with a message, the files it needs and [what it wants back](#results), wait for it, and get what it hands over. Such a session is one like any other: it is in `mitt sessions` and on the web page, which says who started it.
@@ -688,7 +701,7 @@ Anything else has to pass on events as they come and files of any size: for ngin
 
 ## What it is made of
 
-Mitt is a Foundry application with one agent definition, `agents/coder/agent.ts`, hosted by **mitt-daemon** (`packages/mitt-daemon`): one long-running process per user that runs the app's Foundry runtime and serves its API. The daemon knows nothing about Mitt or the work it does. It manages projects, threads and turns, and plugins do the rest:
+Mitt is a Foundry application with two agent definitions, `agents/coder/agent.ts` for the projects and `agents/partner/agent.ts` for [your own agent](#an-agent-of-your-own), hosted by **mitt-daemon** (`packages/mitt-daemon`): one long-running process per user that runs the app's Foundry runtime and serves its API. The daemon knows nothing about Mitt or the work it does. It manages projects, threads and turns, and plugins do the rest:
 
 | Mitt | Daemon | Foundry |
 | --- | --- | --- |
@@ -713,7 +726,9 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 - **uploads**: the files a session is given
 - **web**: the web front's servers, one for this computer and one for each other computer you look at, started on first `mitt web` and stopped with the daemon (Mitt's own, in `src/daemon/web/`)
 
-The agent sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
+The coder sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
+
+The person's own agent is one of the daemon's **standing agents**: an instance without a project, with one thread. It drives sessions with the tools that `mitt mcp` gives other agents, except that it doesn't wait: the daemon tells its thread when a session it gave work to is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
 
 ### What clients can call
 
@@ -737,6 +752,7 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
 | `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
+| `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default |
 | `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
 
 No answer holds the value of a key, an `env` variable or a header, not even part of one: clients get their names, and whether a key is set. A command, argument or address that looks like it carries a key shows `[redacted]` in its place, and a server saved back that way keeps what it had. Only the trust list has a project's commands whole, because there you decide whether they run.
@@ -772,6 +788,7 @@ src/daemon/              Mitt as a daemon app (projects, what waits for trust, w
                          for clients (methods/), the web front's servers (web/), starting it, moving old sessions in
 src/setup/               what extends Mitt, as clients see and change it: skills, commands, agents, plugins,
                          MCP servers, permissions
+src/partner/             what your own agent goes by, and times as you say them
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
                          load.ts reads all a project is worked on with
@@ -784,6 +801,7 @@ agents/coder/            the definition: prompt, tools, explorer, auto mode, the
                          checks, what was asked for), a message made ready (admit.ts) and one that joins a turn
                          (joining.ts), files mentioned with @ (mentions.ts), what changed (changes.ts), the host
                          interface, MCP tools, hooks
+agents/partner/          your own agent: prompt, tools, schedules, memory, a turn (run.ts), what reaches it (news.ts)
 foundry.application.ts   the data adapter and approvals
 ```
 
@@ -821,6 +839,13 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 - messages that join a turn, come too late for it, or are refused by a hook
 - no work started in a folder a driver may not choose
 - waits that go on past a restart of the daemon, and `mitt mcp` ending with the agent that started it
+
+`test/e2e-partner.ts` has the person's own agent talked to:
+
+- only what it sends being an answer, and one that forgets to send it sent back once
+- a session started in a project and in a repository, never in a folder the person hasn't opened
+- hearing when the session needs the person and when it is over, also after a restart of the daemon
+- reminders, also those that fell due while no daemon ran; what it keeps in mind; its name and the time of the brief
 
 `test/e2e-sandbox.ts` has sessions work in sandboxes, with folders standing in for containers:
 

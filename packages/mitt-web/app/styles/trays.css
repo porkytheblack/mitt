@@ -309,6 +309,7 @@
 
 .field input,
 .field textarea,
+.field select,
 .add-line input,
 .set select {
   width: 100%;
@@ -324,6 +325,7 @@
 
 .field input:focus,
 .field textarea:focus,
+.field select:focus-visible,
 .add-line input:focus,
 .set select:focus-visible {
   background: var(--bg-raised);

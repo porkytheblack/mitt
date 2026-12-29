@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mittEventFormatter, personMode } from "../agents/coder/events.js";
+import { mittEventFormatter, personMode } from "../src/events.js";
 import { PERSON_SOURCE } from "../src/protocol.js";
 
 const person = (id: string, content: string, mode?: string) => ({ id, source: PERSON_SOURCE, content, ...(mode ? { metadata: { mode } } : {}) });

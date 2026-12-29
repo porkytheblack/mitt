@@ -1,5 +1,5 @@
 import { defaultEventFormatter, type AgentEvent, type ContentPart, type EventFormatter, type Message } from "glove-core";
-import { PERSON_SOURCE, modeOf, type Mode } from "../../src/protocol.js";
+import { PERSON_SOURCE, modeOf, type Mode } from "./protocol.js";
 
 /** A message the person sent, not something that happened. */
 export const isPerson = (event: AgentEvent): boolean => event.source === PERSON_SOURCE;

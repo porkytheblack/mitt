@@ -3,10 +3,10 @@ import { DaemonError } from "mitt-daemon/client";
 import { z } from "zod";
 import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
-import { WORKPLACES } from "../protocol.js";
+import { WORKPLACES, type Workplace } from "../protocol.js";
 import { giveOutput } from "./results.js";
 import type { Roots } from "./roots.js";
-import { paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
+import { TOLD, paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
 import { pageOf } from "./transcript.js";
 
 /** What a tool answers with. A text is Mitt's own to put into words; anything else goes as it is. */
@@ -39,6 +39,12 @@ export interface Setting {
   readonly folders: Folders;
   /** Where work is done when the driver names no project. */
   readonly project?: string;
+  /** Work that is given no project gets a new folder of its own. Otherwise the driver must name one. */
+  readonly makesFolders?: boolean;
+  /** Where a session works when the driver doesn't say. Default: in the project's own folder. */
+  readonly workplace?: Workplace;
+  /** The driver is one of Mitt's own agents, which the daemon tells how its sessions get on. */
+  readonly isTold?: boolean;
 }
 
 /** Lets a tool's `run` know what it takes, among others that take something else. */
@@ -60,15 +66,16 @@ const expects = z.array(z.strictObject({
   schema: z.record(z.string(), z.unknown()).optional().describe("JSON: the JSON Schema it must meet"),
 }));
 
-const WAIT = "mitt_wait tells you when it is done or needs something.";
+/** How a driver hears of the work it gave. */
+const hearing = ({ isTold }: Setting): string => (isTold ? TOLD : "mitt_wait tells you when it is done or needs something.");
 
 export const toolsFor = (setting: Setting): Tool[] => [
   projects(setting),
   start(setting),
   send(setting),
-  wait(),
+  setting.isTold ? look : wait(),
   read,
-  ...(setting.approve ? [answer] : []),
+  ...(setting.approve ? [answer(setting)] : []),
   output(setting),
   stop,
 ];
@@ -90,27 +97,34 @@ const modes = ({ approve }: Setting) => z.enum(approve ? ["build", "plan", "auto
 const about = ({ approve }: Setting): string =>
   `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${approve ? "; auto has a reviewer answer what build would ask, and leaves the rest to you" : ""}`;
 
+const defaultProject = ({ project, makesFolders }: Setting): string => {
+  if (project) return `. Default: ${project}`;
+  return makesFolders ? ". Leave it out for work that belongs to no project: it gets a new folder of its own" : "";
+};
+
 const start = (setting: Setting): Tool => tool({
   name: "mitt_start",
   title: "Start a Mitt session",
-  description: `Gives Mitt work in a project's folder, in a session of its own. It works by itself from then on; ${WAIT}`,
+  description: `Gives Mitt work in a project's folder, in a session of its own. It works by itself from then on. ${hearing(setting)}`,
   annotations: WORKS,
   takes: {
     message: message.describe("What to do, with all its agent needs to know: it sees nothing of your conversation"),
-    project: z.string().min(1).optional().describe(`The folder to work in${setting.project ? `. Default: ${setting.project}` : ""}`),
+    project: z.string().min(1).optional().describe(`The folder to work in${defaultProject(setting)}`),
     create: z.boolean().optional().describe("Makes the folder when it isn't there"),
     kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
     mode: modes(setting).describe(`Default: build. ${about(setting)}`),
     files,
     expects: expects.optional().describe("What it is to hand over. That is checked, and its agent sent back for what is missing"),
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
-    workspace: z.enum(WORKPLACES).optional().describe("Where it works. project (the default): in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. In the last two it starts from the last commit, and what it does ends up on a branch of its own"),
+    workspace: z.enum(WORKPLACES).optional().describe(`Where it works. Default: ${setting.workplace ?? "project"}. project: in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. The last two take a git repository: it starts from the last commit, and what it does ends up on a branch of its own`),
   },
-  async run({ project = setting.project, files: paths, ...work }, { mitt, roots, signal }) {
-    if (project === undefined) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
+  async run({ project = setting.project, workspace, files: paths, ...work }, { mitt, roots, signal }) {
+    if (project === undefined && !setting.makesFolders) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
+    // There is nothing in it yet that a worktree or a sandbox could start from.
+    const isNew = project === undefined || work.create === true;
     try {
-      const { id } = await mitt.start({ ...work, project, files: paths?.map((path) => setting.folders.file(path)), signal });
-      return `Session ${quoted(id)} is at work. ${WAIT}`;
+      const { id } = await mitt.start({ ...work, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
+      return `Session ${quoted(id)} is at work. ${hearing(setting)}`;
     } catch (error) {
       if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });
       throw error;
@@ -135,7 +149,7 @@ const send = (setting: Setting): Tool => tool({
     return [
       joined ? "It is at work already, and its agent reads this at its next step." : "It is at work on this.",
       ...(leftAuto ? ["It was in auto mode, which is only for who may answer for the user, so it is in build mode now: what it can't check asks them."] : []),
-      WAIT,
+      hearing(setting),
     ].join(" ");
   },
 });
@@ -164,6 +178,16 @@ function wait(): Tool {
   });
 }
 
+/** For a driver that hears by itself how its sessions get on, and only wonders. */
+const look = tool({
+  name: "mitt_look",
+  title: "Look at a Mitt session",
+  description: "How a session stands now: what it is doing, what it did, what it handed over and what it waits for.",
+  annotations: LOOKS,
+  takes: { session },
+  run: async ({ session: id }, visit) => tellState(await visit.mitt.session(id).state(visit.signal), visit),
+});
+
 const read = tool({
   name: "mitt_read",
   title: "Read a Mitt session",
@@ -177,7 +201,7 @@ const read = tool({
   },
 });
 
-const answer = tool({
+const answer = (setting: Setting): Tool => tool({
   name: "mitt_answer",
   title: "Answer a Mitt session for the user",
   description: "Answers what a session waits for, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
@@ -185,7 +209,7 @@ const answer = tool({
   takes: { session, approval: z.string().min(1).describe("Its id, as mitt_wait gave it"), decision: z.enum(["approve", "deny"]) },
   async run({ session: id, approval, decision }, { mitt }) {
     const { status, already } = await mitt.session(id).answer(approval, decision);
-    return already ? `It needed no answer any more: it was ${status} before yours came. ${WAIT}` : `It is ${status}, and the session goes on. ${WAIT}`;
+    return already ? `It needed no answer any more: it was ${status} before yours came. ${hearing(setting)}` : `It is ${status}, and the session goes on. ${hearing(setting)}`;
   },
 });
 
@@ -196,7 +220,7 @@ const output = ({ folders }: Setting): Tool => tool({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   takes: {
     session,
-    result: z.string().min(1).describe("Its name, as mitt_wait gave it"),
+    result: z.string().min(1).describe("Its name, as you were told it"),
     version: z.number().int().min(1).optional().describe("Default: the latest"),
     folder: z.string().min(1).optional().describe("A folder on this computer to save it in"),
   },

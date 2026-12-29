@@ -71,6 +71,7 @@ export class Session {
       ...(Object.keys(settings).length ? { settings } : {}),
       ...(expects ? { expects } : {}),
       context: { ...this.driver.context, mode: next },
+      tell: this.driver.thread,
     });
     return { joined: said.joined === true, mode: next, ...(leftAuto ? { leftAuto } : {}) };
   }

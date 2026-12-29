@@ -12,8 +12,8 @@ import { Session } from "./session.js";
 
 /** Work for a new session. */
 export interface Work {
-  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). */
-  readonly project: string;
+  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). Without one, a new folder is made for it. */
+  readonly project?: string;
   /** Makes that folder when it isn't there. */
   readonly create?: boolean;
   readonly message: string;
@@ -85,14 +85,15 @@ export class Mitt {
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();
-    const request = { ...(await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
+    const request = { ...(project === undefined ? {} : await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
     const context = { ...driver.context, mode };
-    if (ready.length === 0) return this.session((await daemon.start({ ...request, message, context })).thread.id);
+    const { thread: tell } = driver;
+    if (ready.length === 0) return this.session((await daemon.start({ ...request, message, context, tell })).thread.id);
 
     // Files are a session's own, so it is made first, and hears what to do with them once they are there.
     const { thread } = await daemon.start(request);
     try {
-      await daemon.say(thread.id, { message: withFiles(message, await handIn(daemon, thread.id, ready, signal)), context });
+      await daemon.say(thread.id, { message: withFiles(message, await handIn(daemon, thread.id, ready, signal)), context, tell });
     } catch (error) {
       throw new Error(`Session ${thread.id} was made, but it has no message yet: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }

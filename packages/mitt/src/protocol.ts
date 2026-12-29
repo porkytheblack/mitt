@@ -43,6 +43,22 @@ export const PERSON_SOURCE = "mitt:person";
 export const asPerson = (mode: Mode) => ({ source: PERSON_SOURCE, metadata: { mode } });
 
 /**
+ * The person's own agent, which stands beside the projects' and gives them
+ * work: its definition (`agents/partner`), and its id in the daemon.
+ */
+export const PARTNER = "partner";
+/** The tool by which it speaks to the person. Nothing else it says or does is shown to them. */
+export const SEND_MESSAGE_TOOL = "send_message";
+/** The source of the event that tells it that what it goes by has changed. */
+export const PREFERENCES_SOURCE = "mitt:preferences";
+
+/** What `send_message` answers with, once the person has the message. */
+export interface SentMessage {
+  /** The session it is about, for a link to it. */
+  readonly session?: { readonly projectId: string; readonly id: string; readonly title?: string };
+}
+
+/**
  * A call went to the person. Data: an `AskEvent`. A client can offer what is
  * in `allow` as "always allow in this project": command patterns, which it
  * adds to the project's `allowedCommands` setting, or for a tool of an MCP

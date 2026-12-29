@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import type { FoundryApproval } from "glove-foundry";
 import type { ProjectInstance } from "../app.js";
-import { NotFoundError, ReservedError } from "../errors.js";
+import { InvalidRequestError, NotFoundError, ReservedError } from "../errors.js";
 import { recordOf, type RunHistory, type RunRecord } from "../history/index.js";
 import { InTurn } from "../in-turn.js";
 import { mergeSettings } from "../settings.js";
-import type { Thread, Threads } from "../threads.js";
+import type { StandingAgents } from "../standing-agents.js";
+import { PROJECT_WORKSPACE, type Thread, type Threads } from "../threads.js";
 import { describe, noteOn, type Describing } from "./describe.js";
 import { Looks, isLive, type Look } from "./look.js";
 import type { AnswerRequest, MessageRequest, StartRequest } from "./requests.js";
 import type { ThreadState } from "./state.js";
 import { stopThread } from "./stopping.js";
+import { Telling } from "./telling.js";
 import { waitUntil, type Patience } from "./wait.js";
 import { titleOf } from "./words.js";
 
@@ -39,6 +41,10 @@ export interface Waiting extends Patience {
 export interface DrivingServices extends Describing {
   readonly threads: Threads;
   readonly runs: RunHistory;
+  readonly standing: StandingAgents;
+  /** Where it keeps who is to be told of which thread. */
+  readonly tellingDir: string;
+  log(line: string): void;
 }
 
 /**
@@ -49,43 +55,76 @@ export class Driving {
   private readonly looks: Looks;
   /** What is asked of one thread, one after another: the second of two messages at once joins the turn the first one starts. */
   private readonly asked = new InTurn();
+  private readonly telling: Telling;
 
   constructor(private readonly services: DrivingServices) {
     this.looks = new Looks(services.runtime, services.runs);
+    this.telling = new Telling({
+      runtime: services.runtime,
+      dir: services.tellingDir,
+      look: (threadId, waiting) => this.state(threadId, waiting),
+      log: services.log,
+    });
+  }
+
+  /** Goes on telling threads of others, as the last daemon was. */
+  resume(): Promise<void> {
+    return this.telling.resume();
+  }
+
+  /** Stops telling, until the next daemon goes on with it. */
+  close(): Promise<void> {
+    return this.telling.stop();
   }
 
   /** Makes a thread in a project and sends it its first message. What is asked for is checked before anything is made. */
-  async start({ root, create, knownOnly, title, workspace, settings, expects, message, context }: StartRequest): Promise<Started> {
+  async start({ root, create, knownOnly, title, workspace, settings, expects, message, context, tell }: StartRequest): Promise<Started> {
     const { runtime, instances, threads, plugins } = this.services;
+    const called = title ?? (message && titleOf(message));
+    if (root === undefined && workspace !== undefined && workspace !== PROJECT_WORKSPACE) {
+      throw new InvalidRequestError(`A new folder has nothing in it that a ${workspace} could start from: leave workspace out, or say which project.`);
+    }
     const expecting = expects && plugins.expecting(expects);
     if (settings) mergeSettings({}, settings);
-    const instance = await instances.open(root, { create, knownOnly });
-    const thread = await threads.create(instance, { title: title ?? (message && titleOf(message)), workspace, settings });
+    const listener = tell === undefined ? undefined : await this.listening(tell);
+    const instance = root === undefined ? await instances.openNew(called ?? "") : await instances.open(root, { create, knownOnly });
+    const thread = await threads.create(instance, { title: called, workspace, settings });
     await expecting?.(thread.id);
     if (message === undefined) return { instance, thread };
-    return { instance, thread, run: recordOf(await runtime.send(instance.id, thread.id, message, { context })) };
+    const run = recordOf(await runtime.send(instance.id, thread.id, message, { context }));
+    if (listener) await this.telling.watch(thread.id, listener);
+    return { instance, thread, run };
   }
 
   /** Sends a thread a message: it starts a turn, or joins the one under way. */
-  async say(threadId: string, { message, settings, expects, context }: MessageRequest): Promise<Said> {
-    const { app, runtime, threads, plugins } = this.services;
-    const expecting = expects && plugins.expecting(expects);
-    const { instance } = await threads.find(threadId);
+  async say(threadId: string, request: MessageRequest): Promise<Said> {
+    const { expects, tell } = request;
+    if (tell === threadId) throw new InvalidRequestError("A thread isn't told how it gets on itself.");
+    const expecting = expects && this.services.plugins.expecting(expects);
+    const { instance } = await this.services.threads.find(threadId);
+    const listener = tell === undefined ? undefined : await this.listening(tell);
     return this.asked.run(threadId, async () => {
-      const thread = settings ? await threads.configure(instance, threadId, settings) : await threads.thread(instance, threadId);
-      await expecting?.(threadId);
-      const { run } = await this.looks.at(threadId);
-      if (!run || !isLive(run)) return { run: recordOf(await runtime.send(instance.id, threadId, message, { context })) };
-
-      const content = typeof message === "string" ? message : [...message];
-      const event = { id: randomUUID(), content, ...(app.joining?.({ settings: thread.settings, context }) ?? { source: "daemon:client" }) };
-      const sent = new Date().toISOString();
-      const { runId } = await runtime.emitEvent({ agentId: instance.id, conversationId: threadId }, event, { whenIdle: "wake" });
-      if (runId === undefined) this.looks.sentUnheard(threadId, sent);
-      // The turn may have ended meanwhile: then the message has started one after all.
-      const next = runId === undefined || runId === run.id ? null : await runtime.getRun(runId);
-      return next && next.createdAt >= sent ? { run: recordOf(next) } : { joined: true };
+      const said = await this.send(instance, threadId, request, expecting);
+      if (listener) await this.telling.watch(threadId, listener);
+      return said;
     });
+  }
+
+  private async send(instance: ProjectInstance, threadId: string, { message, settings, context }: MessageRequest, expecting?: (threadId: string) => Promise<unknown>): Promise<Said> {
+    const { app, runtime, threads } = this.services;
+    const thread = settings ? await threads.configure(instance, threadId, settings) : await threads.thread(instance, threadId);
+    await expecting?.(threadId);
+    const { run } = await this.looks.at(threadId);
+    if (!run || !isLive(run)) return { run: recordOf(await runtime.send(instance.id, threadId, message, { context })) };
+
+    const content = typeof message === "string" ? message : [...message];
+    const event = { id: randomUUID(), content, ...(app.joining?.({ settings: thread.settings, context }) ?? { source: "daemon:client" }) };
+    const sent = new Date().toISOString();
+    const { runId } = await runtime.emitEvent({ agentId: instance.id, conversationId: threadId }, event, { whenIdle: "wake" });
+    if (runId === undefined) this.looks.sentUnheard(threadId, sent);
+    // The turn may have ended meanwhile: then the message has started one after all.
+    const next = runId === undefined || runId === run.id ? null : await runtime.getRun(runId);
+    return next && next.createdAt >= sent ? { run: recordOf(next) } : { joined: true };
   }
 
   /** Answers a call that waits. One that was settled in the meantime is told as that: whoever came first has decided. */
@@ -112,8 +151,8 @@ export class Driving {
 
   /** Stops what a thread is doing, and voids what it waits for and what it hasn't read. */
   async stop(threadId: string): Promise<{ readonly stopped: boolean }> {
-    const { runtime, threads } = this.services;
-    await threads.find(threadId);
+    const { runtime, threads, standing } = this.services;
+    if (!standing.withThread(threadId)) await threads.find(threadId);
     return this.asked.run(threadId, async () => ({ stopped: await stopThread(runtime, this.looks, threadId) }));
   }
 
@@ -127,5 +166,12 @@ export class Driving {
     const seen = await (waiting ? waitUntil(look, settled, runtime, waiting) : look());
     const { instance, thread } = await threads.find(threadId);
     return describe(this.services, instance, thread, seen);
+  }
+
+  /** The thread that is to be told of another one: a project's, or a standing agent's. */
+  private async listening(threadId: string): Promise<{ readonly agentId: string; readonly conversationId: string }> {
+    const { standing, threads } = this.services;
+    const agentId = standing.withThread(threadId)?.id ?? (await threads.find(threadId)).instance.id;
+    return { agentId, conversationId: threadId };
   }
 }

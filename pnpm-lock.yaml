@@ -43,6 +43,9 @@ importers:
       glove-mcp:
         specifier: ^1.3.3
         version: 1.3.3(ws@8.19.0)
+      glove-memory:
+        specifier: ^2.4.3
+        version: 2.4.3(ws@8.19.0)
       mitt-daemon:
         specifier: workspace:*
         version: link:../mitt-daemon

@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { z } from "zod";
+import { DaemonError, type ThreadNews, type ThreadState } from "mitt-daemon/client";
+import { sessionNews } from "../agents/partner/news.js";
+import { instantAt, shownIn } from "../src/partner/clock.js";
+import { preferencesOf } from "../src/partner/preferences.js";
+import { toolsFor, type Setting } from "../src/mcp/tools.js";
+import { PREFERENCES_SOURCE } from "../src/protocol.js";
+import { refusal, scene } from "./fixtures/mitt-api.js";
+
+describe("times as the person says them", () => {
+  const at = (local: string, zone: string) => instantAt(local, zone)?.toISOString();
+
+  test("are in their time zone, on either side of a change of the clocks", () => {
+    assert.equal(at("2027-01-04T09:00", "Europe/Rome"), "2027-01-04T08:00:00.000Z");
+    assert.equal(at("2027-07-04 09:00", "Europe/Rome"), "2027-07-04T07:00:00.000Z");
+    assert.equal(at("2027-03-28T03:30", "Europe/Rome"), "2027-03-28T01:30:00.000Z");
+    assert.equal(at("2027-03-14T00:30", "America/New_York"), "2027-03-14T05:30:00.000Z");
+    assert.equal(at("2027-01-04T09:00:00", "Asia/Kolkata"), "2027-01-04T03:30:00.000Z");
+    assert.equal(at("2027-01-01T00:15", "Pacific/Auckland"), "2026-12-31T11:15:00.000Z");
+  });
+
+  test("are no time when there is none such", () => {
+    for (const no of ["tomorrow", "09:00", "2027-02-30T09:00", "2027-01-04T25:00", "2027-01-04T09:00Z"]) assert.equal(at(no, "UTC"), undefined, no);
+  });
+
+  test("are shown as theirs", () => {
+    assert.match(shownIn("Europe/Rome", new Date("2027-01-04T08:00:00Z")), /^Monday,? 4 January 2027, 09:00$/);
+  });
+});
+
+describe("what the person's agent goes by", () => {
+  test("is Mitt, with a brief at eight, until they say otherwise", () => {
+    const { timeZone, ...rest } = preferencesOf({ name: "Mitt", settings: {} });
+    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true });
+    assert.equal(timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  });
+
+  test("changes key by key, and it is told each time", async (t) => {
+    const { api } = await scene(t);
+    await api.call("partner.set", { name: "Ada", person: "Sam", timeZone: "Europe/Rome" });
+    await api.call("partner.set", { brief: "07:15", briefOn: false });
+    assert.deepEqual(await api.call("partner.get"), { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false });
+    const { person, brief } = await api.call<{ person?: string; brief: string }>("partner.set", { person: null, brief: null });
+    assert.deepEqual([person, brief], [undefined, "08:00"]);
+    assert.deepEqual(api.told, Array(3).fill(`partner ${PREFERENCES_SOURCE}`));
+  });
+
+  test("takes nothing that means nothing", async (t) => {
+    const { api } = await scene(t);
+    await assert.rejects(api.call("partner.set", { timeZone: "Mars/Base" }), refusal(/no time zone/));
+    await assert.rejects(api.call("partner.set", { brief: "8" }), refusal(/looks like 08:00/));
+    await assert.rejects(api.call("partner.set", { name: "  " }), refusal(/name/));
+    await assert.rejects(api.call("partner.set", { mood: "good" }), refusal(/mood/));
+    assert.deepEqual(api.told, []);
+  });
+});
+
+describe("what it hears of a session", () => {
+  const session: ThreadState = { instanceId: "p", threadId: "s1", title: "Fix the sum", root: "/work/shop", state: "done", approvals: [], reply: "Fixed." };
+  const approval = { id: "a1", runId: "r", tool: "bash", input: { command: "git push" }, since: new Date().toISOString() };
+  const news = (state: ThreadNews["state"], approvals: string[] = []): ThreadNews => ({ instanceId: "p", threadId: "s1", state, approvals });
+  const hear = (what: ThreadNews, now: ThreadState | Error) =>
+    sessionNews(what, { state: async () => { if (now instanceof Error) throw now; return now; } });
+
+  test("is how it stands now, with nothing to wait for or open", async () => {
+    const done = await hear(news("done"), session);
+    assert.match(done!, /^Session "s1", "Fix the sum", in "\/work\/shop": its turn is done\./);
+    assert.match(done!, /not your user's:\nFixed\.$/);
+    const asks = await hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [approval], reply: undefined });
+    assert.match(asks!, /Only your user can allow this:\n- approval "a1".*git push/);
+    assert.match(asks!, /send_message/);
+    for (const text of [done, asks]) assert.doesNotMatch(text!, /mitt_wait|undefined/);
+  });
+
+  test("is nothing once the person has answered, or the session is gone", async () => {
+    assert.equal(await hear(news("waiting", ["a1"]), { ...session, state: "working" }), undefined);
+    assert.equal(await hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [{ ...approval, id: "a2" }] }), undefined);
+    assert.equal(await hear(news("done"), new DaemonError("No thread s1.", 404)), undefined);
+    await assert.rejects(hear(news("done"), new DaemonError("It broke.", 500)), /broke/);
+  });
+
+  test("tells of a turn that ended though another has begun", async () => {
+    assert.match((await hear(news("done"), { ...session, state: "working" }))!, /The turn you gave it is over/);
+  });
+});
+
+describe("the tools it drives sessions with", () => {
+  const setting: Setting = { approve: false, where: "this computer", folders: { told: "" } as Setting["folders"], workplace: "sandbox", isTold: true };
+  const named = (one: Setting) => toolsFor(one).map(({ name }) => name);
+
+  test("are those of any driver, but it looks where they wait, and can't answer for the person", () => {
+    assert.deepEqual(named(setting), ["mitt_projects", "mitt_start", "mitt_send", "mitt_look", "mitt_read", "mitt_output", "mitt_stop"]);
+    assert.deepEqual(named({ ...setting, isTold: false }), ["mitt_projects", "mitt_start", "mitt_send", "mitt_wait", "mitt_read", "mitt_output", "mitt_stop"]);
+  });
+
+  test("tell it nowhere to wait, and where sessions work", () => {
+    const told = JSON.stringify(toolsFor(setting).map(({ description, takes }) => [description, z.toJSONSchema(z.strictObject(takes))]));
+    assert.doesNotMatch(told, /mitt_wait/);
+    assert.match(told, /Default: sandbox/);
+    assert.doesNotMatch(told, /new folder of its own/);
+    assert.match(JSON.stringify(toolsFor({ ...setting, makesFolders: true }).map(({ takes }) => z.toJSONSchema(z.strictObject(takes)))), /new folder of its own/);
+  });
+});

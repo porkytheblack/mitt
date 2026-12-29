@@ -14,7 +14,7 @@ import { keepImage } from "../../src/state/images.js";
 import { scratchDir, uploadsDir } from "../../src/state/paths.js";
 import { Baseline } from "./baseline.js";
 import { TurnChanges } from "./changes.js";
-import { personMode } from "./events.js";
+import { personMode } from "../../src/events.js";
 import { HOOK_FAILED_EVENT, KIT_SETTING, MCP_PERMISSIONS_SETTING, MODE_SETTING, modeOf } from "../../src/protocol.js";
 import { WaitingCalls } from "./gate.js";
 import { connectHost, type Host } from "./host.js";

@@ -7,13 +7,16 @@ export interface Driver {
   readonly name: string;
   /** Whether it may answer what would ask the person, and have auto mode's reviewer do that. */
   readonly approve: boolean;
+  /** One of Mitt's own agents: its thread, which the daemon tells how the sessions it gives work get on. */
+  readonly thread?: string;
   /** More for every run, as the tests' scripted model. */
   readonly context?: Readonly<Record<string, unknown>>;
 }
 
-export const driverOf = ({ name, approve, context }: Partial<Driver>): Driver => ({
+export const driverOf = ({ name, approve, thread, context }: Partial<Driver>): Driver => ({
   name: plainName(name ?? "") || "a program",
   approve: approve ?? false,
+  ...(thread ? { thread } : {}),
   ...(context ? { context } : {}),
 });
 

@@ -3,11 +3,12 @@ import type { ApprovalNote } from "./driving/index.js";
 import type { Migration } from "./migrations/store.js";
 import type { TrustItem } from "./plugin.js";
 import type { Settings } from "./settings.js";
+import type { StandingAgent, StandingChange, StandingNews, StandingState } from "./standing-agents.js";
 import type { Thread } from "./threads.js";
 
 /**
- * The agent app a daemon hosts: a Foundry project with one definition, of
- * which every project gets an instance. The daemon runs its Foundry runtime
+ * The agent app a daemon hosts: a Foundry project with one definition of which
+ * every project gets an instance, and any whose agents stand by themselves. The daemon runs its Foundry runtime
  * and knows nothing else about it; what the app needs from the daemon it reads
  * from the instance and thread it runs in, and from the daemon's HTTP API.
  */
@@ -23,6 +24,8 @@ export interface DaemonApp {
   };
   /** The definition each project gets an instance of, such as "coder". */
   readonly route: string;
+  /** Agents that belong to no project, such as one that is there for the person and gives projects their work. */
+  readonly standing?: ReadonlyArray<StandingAgent>;
   /**
    * Runs once before the runtime starts, with the daemon's data directory:
    * the place to tell the app's run processes where the data is.
@@ -95,6 +98,14 @@ export interface AppCall {
   configure(instanceId: string, changes: (current: Settings) => Settings): Promise<ProjectInstance>;
   /** Asks the app to describe a project again, or every project when none is named: something its summary shows has changed. */
   refreshSummary(instanceId?: string): Promise<void>;
+  /** The app's standing agents, each by its id. */
+  readonly standing: {
+    get(id: string): Promise<StandingState>;
+    /** Changes an agent's name and settings, given what it is now. Changes to one agent happen one after another. */
+    configure(id: string, change: (current: StandingState) => StandingChange): Promise<StandingState>;
+    /** Tells an agent something: it joins the turn under way, or starts one. */
+    tell(id: string, news: StandingNews): Promise<void>;
+  };
   /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
   plugin<T = unknown>(method: string, params: unknown): Promise<T>;
 }

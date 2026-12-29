@@ -146,8 +146,53 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
   return steps[called.length] ?? say(`Results: ${results.join(" | ")}`);
 }
 
+/**
+ * The person's own agent. It does what they say in so many words: gives work
+ * to a session, reminds them, changes what it goes by. It passes on what it
+ * hears of its sessions, and has nothing for a brief unless something waits.
+ */
+function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
+  const send = (message: string, session?: string) => call("send_message", { text: message, ...(session ? { session } : {}) });
+  const id = /Session \\*"([\w-]+)/.exec([text, ...results].join("\n"))?.[1];
+  const steps = ((): ReadonlyArray<DemoStep> => {
+    const work = /^(?:in|on) (\S+?)(?: in its own folder)?: (.+)/is.exec(text);
+    if (work) {
+      const [, where = "", message = ""] = work;
+      const repository = /^[\w-]+\/[\w.-]+$/.test(where);
+      const root = /project now: \\*"([^"\\]+)/.exec(results.join("\n"))?.[1] ?? where;
+      return [
+        send("On it. I'll tell you when it's done."),
+        ...(repository ? [call("open_repository", { repository: where })] : []),
+        call("mitt_start", { project: root, message, ...(/ in its own folder:/.test(text) ? { workspace: "project" } : {}) }),
+      ];
+    }
+    const anew = /^make (.+)/is.exec(text);
+    if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
+    const later = /^remind me in (\S+) to (.+)/i.exec(text);
+    if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
+    const name = /^call yourself (\w+)/i.exec(text)?.[1];
+    if (name) return [call("set_preferences", { name }), send(`${name} it is.`)];
+    const brief = /^brief me at ([\d:]+)/i.exec(text)?.[1];
+    if (brief) return [call("set_preferences", { brief }), send(`Every day at ${brief}, then.`)];
+    const keep = /^remember that (.+)/i.exec(text)?.[1];
+    if (keep) return [call("glove_context_set", { section: "What they told me", title: "From you", content: keep }), send("I'll remember.")];
+    if (/^what do you know/i.test(text)) return [send(/\[User context\][\s\S]*/.exec(context)?.[0].slice(0, 200) ?? "Nothing yet.")];
+    const due = /<mitt-note kind="reminder">\n.*\nTell them to (.+)\./.exec(text)?.[1];
+    if (due) return [send(`Time to ${due}.`)];
+    if (/its turn is done/.test(text)) return [send("It's done. Have a look.", id)];
+    if (/it waits for/.test(text)) return [send("It wants to do something that needs your yes.", id)];
+    if (/its turn failed|it was stopped/.test(text)) return [send("It didn't get to the end.", id)];
+    if (/kind="brief"/.test(text)) return [];
+    // Forgets that only a message reaches them, until it is sent back.
+    if (/kind="unanswered"/.test(text)) return [send("Sorry, here I am.")];
+    if (/^psst/i.test(text)) return [];
+    return [send("I'm here. What can I do for you?")];
+  })();
+  return steps[called.length] ?? say(lastResult.includes('"status":"error"') ? `It went wrong: ${lastResult.slice(0, 300)}` : "Done.");
+}
+
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, commits, shell, reply, look, deliver, expect: expected, attached,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, commits, shell, reply, look, deliver, expect: expected, attached, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

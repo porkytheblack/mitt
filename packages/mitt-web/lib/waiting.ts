@@ -73,13 +73,17 @@ function partsIn(message: unknown): ReadonlyArray<ContentPart> | undefined {
   }
 }
 
+/** What begins a run besides a message to it: an event sent to the conversation, and the clock. */
+const INDIRECT: ReadonlySet<string> = new Set(["agent-message", "activation"]);
+
 /** A run's message as an item: its text, and the files and pictures that came with it. */
 function sentWith(run: Run): UserItem | undefined {
   const message = run.input?.message;
   const parts = partsIn(message);
   const text = parts ? parts.flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n") : message;
   if (typeof text !== "string" || !(text || parts?.length)) return undefined;
-  return messageItem(`q:${run.id}`, text, parts).item;
+  const { item } = messageItem(`q:${run.id}`, text, parts);
+  return item && INDIRECT.has(run.input?.source?.kind ?? "") ? { ...item, indirect: true } : item;
 }
 
 /** Whether a run was begun by messages that had come too late for the work before it. */

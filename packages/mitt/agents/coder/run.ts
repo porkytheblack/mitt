@@ -3,7 +3,7 @@ import type { AgentHandlerContext } from "glove-foundry";
 import type { TurnStatus } from "mitt-daemon/client";
 import { KIT_PROBLEM_EVENT, PROMPT_BLOCKED_EVENT, mittNote, type KitProblemEvent, type PromptBlockedEvent } from "../../src/protocol.js";
 import { admit } from "./admit.js";
-import { isPerson } from "./events.js";
+import { isPerson } from "../../src/events.js";
 import { sessionStartHooks, stopHooks } from "./hooks.js";
 import { takeMessages } from "./joining.js";
 import { ResultRounds } from "./results.js";
