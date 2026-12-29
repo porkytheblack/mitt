@@ -92,7 +92,9 @@ export function useSignIn(place: string, projectId: string | null, onSignedIn: (
     const mine = turn.current;
     const isLatest = () => turn.current === mine;
     const at = (step: SignInStep) => {
-      if (isLatest()) setNow({ server: server.id, name: server.name, ...(account ? { account } : {}), step, ...(back ? { back } : {}) });
+      // One that is done has nothing more to show, so nothing is opened for it.
+      const isBack = back && step.at !== "done";
+      if (isLatest()) setNow({ server: server.id, name: server.name, ...(account ? { account } : {}), step, ...(isBack ? { back } : {}) });
     };
     return { isLatest, at };
   }, []);
