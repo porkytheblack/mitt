@@ -13,7 +13,7 @@ const ToolName = z.string().min(1).max(200).regex(/^[^*?]+$/, "tool is the name 
 const Permitted = scoped({ server: z.string(), tool: ToolName.optional(), decision: Decision.nullable() });
 
 const Client = z.object({ clientId: z.string().trim().min(1), clientSecret: z.string().trim().min(1).optional() }).strict();
-const SignInAsked = scoped({ name: z.string(), as: z.string().optional(), account: z.string().optional(), client: Client.nullable().optional() });
+const SignInAsked = scoped({ name: z.string(), as: z.string().optional(), account: z.string().optional(), client: Client.nullable().optional(), returnTo: z.string().optional() });
 const SignInStateAsked = z.object({ id: z.string(), waitMs: z.number().optional() }).strict();
 const SignInFinished = z.object({ id: z.string(), url: z.string() }).strict();
 const SignInId = z.object({ id: z.string() }).strict();
@@ -47,7 +47,8 @@ export const mcpMethods: Readonly<Record<string, AppMethod>> = {
   },
   /**
    * Begins a sign-in to a server, for an account the person calls `as`, or for the `account` that signs in again:
-   * `{ projectId?, name, as?, account?, client? }`. Answers with the service's page, or with what it wants first.
+   * `{ projectId?, name, as?, account?, client?, returnTo? }`. Answers with the service's page, or with what it
+   * wants first. `returnTo` is the page the browser goes back to afterwards.
    */
   "mcp.signIn": async (params, call) => {
     const { projectId, ...asked } = paramsOf(SignInAsked, params);

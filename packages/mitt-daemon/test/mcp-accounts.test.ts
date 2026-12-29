@@ -202,6 +202,26 @@ test("a sign-in that is refused, given up or somebody else's leaves nothing behi
   assert.deepEqual(await accounts(), []);
 });
 
+test("the last page takes them back to where they came from, whether it worked or not", async (t) => {
+  const { begin, fake, call } = await harness(t);
+  const returnTo = 'http://127.0.0.1:4151/settings/servers?project=a&at="b"';
+  const back = "http://127.0.0.1:4151/settings/servers?project=a&#38;at=%22b%22";
+
+  const signedIn = await fake.signIn((await begin({ returnTo })).url, "ada");
+  assert.match(signedIn, /You&#39;re signed in to lamp/);
+  assert.match(signedIn, /Taking you back to Lamp/);
+  assert.ok(signedIn.includes(`<meta http-equiv="refresh" content="0; url=${back}">`), signedIn);
+  assert.ok(signedIn.includes(`<a href="${back}">`), "for a browser that doesn't go by itself");
+  assert.doesNotMatch(signedIn, /close this page/);
+
+  const refused = await fake.signIn((await begin({ returnTo })).url);
+  assert.match(refused, /You didn&#39;t allow it there/);
+  assert.ok(refused.includes(`content="0; url=${back}"`), refused);
+
+  assert.doesNotMatch(await fake.signIn((await begin()).url, "bea"), /http-equiv="refresh"/, "without an address there is nowhere to go");
+  for (const wrong of ["javascript:alert(1)", "/settings", 4]) await assert.rejects(call("signIn", { name: "lamp", url: fake.url, returnTo: wrong }), /returnTo is the whole address of a page/);
+});
+
 test("an answer from another service than the one they were sent to isn't taken", async (t) => {
   const { begin, call, fake } = await harness(t);
   const { id, url } = await begin();

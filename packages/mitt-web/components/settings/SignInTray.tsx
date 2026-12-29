@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import type { AccountView, ServerView } from "@/lib/setup";
-import { siteAt, type OwnClient, type SignIn, type SignInStep } from "@/lib/sign-in";
+import { goesOn, siteAt, type OwnClient, type SignIn, type SignInStep } from "@/lib/sign-in";
 import { CopyButton } from "../chat/Code";
 import { Mitt } from "../mitt/Mitt";
 import { Unfold } from "../motion";
@@ -12,18 +12,20 @@ import { KeyNote, Problem, useSaving } from "./parts";
 
 type StepOf<At extends SignInStep["at"]> = Extract<SignInStep, { readonly at: At }>;
 
-function Asking({ name }: { name: string }) {
+function Busy({ children }: { children: ReactNode }) {
   return (
-    <div className="thing-wait">
+    <div className="thing-wait" role="status">
       <Mitt mood="run" scale={2} />
-      <span>Asking {name} how to sign in…</span>
+      <span>{children}</span>
     </div>
   );
 }
 
-/** The service's page, which opens beside this one, and the wait until the person is done there. */
-function Page({ step: { id, url, byOwnApp }, other, onOtherApp }: { step: StepOf<"page">; other: string | undefined; onOtherApp: () => void }) {
-  const [opened, setOpened] = useState(false);
+/** Whether a click on a link leaves this page, and doesn't open another tab. */
+const opensHere = ({ button, metaKey, ctrlKey, shiftKey, altKey }: MouseEvent): boolean => button === 0 && !metaKey && !ctrlKey && !shiftKey && !altKey;
+
+/** The way to the service's page, which leads back here, and the wait for somebody who isn't done there. */
+function Page({ step: { id, url, byOwnApp, opened }, beside, other, onGo, onOtherApp }: { step: StepOf<"page">; beside: boolean; other: string | undefined; onGo: (sameTab: boolean) => void; onOtherApp: () => void }) {
   const [elsewhere, setElsewhere] = useState(false);
   const { busy, problem, run } = useSaving();
   const site = siteAt(url);
@@ -40,7 +42,9 @@ function Page({ step: { id, url, byOwnApp }, other, onOtherApp }: { step: StepOf
           <span>Waiting for you to finish at {site}…</span>
         </div>
       ) : (
-        <p>You sign in at {site}, which opens beside this page, and say there what Mitt may do. Mitt never sees your password.</p>
+        <p>
+          You sign in at {site}{beside ? ", which opens beside this page," : ""} and say there what Mitt may do. {beside ? "" : "Then it brings you back here. "}Mitt never sees your password.
+        </p>
       )}
       {other ? <p className="form-note form-warning">{other}</p> : null}
       <Unfold open={elsewhere}>
@@ -66,7 +70,7 @@ function Page({ step: { id, url, byOwnApp }, other, onOtherApp }: { step: StepOf
         </button>
       ) : null}
       <div className="tray-actions">
-        <a className={opened ? "button quiet" : "button primary"} href={url} target="_blank" rel="noreferrer" data-autofocus onClick={() => setOpened(true)}>
+        <a className={opened ? "button quiet" : "button primary"} href={url} {...(beside ? { target: "_blank" } : {})} rel="noreferrer" data-autofocus onClick={(event) => onGo(!beside && opensHere(event))}>
           {opened ? "Open it again" : `Open ${site}`}
         </a>
       </div>
@@ -182,9 +186,10 @@ const TITLES: Partial<Record<SignInStep["at"], (server: string) => string>> = {
 
 /** Signs the person in to a server, as one more account or as one that has run out. */
 export function SignInTray({ tray, signIn, server, projectId, onServer }: { tray: TrayState; signIn: SignIn; server: ServerView | undefined; projectId: string | null; onServer: (server: ServerView) => void }) {
-  const { now, begin, stop } = signIn;
+  const { now, beside, begin, go, stop } = signIn;
   const step = now?.step;
-  const done = step?.at === "done";
+  // Back from the service, the page may not have its servers yet.
+  const done = step?.at === "done" && server !== undefined;
   const { close } = tray;
   useEffect(() => {
     if (!done) return;
@@ -196,15 +201,17 @@ export function SignInTray({ tray, signIn, server, projectId, onServer }: { tray
     if (server) void begin(server, now?.account, client);
   };
   const other = now?.account ? `Sign in there as the one you call ${now.account.name}.` : accounts.length ? "Your browser may still be signed in there as somebody else. Change to the account you want to add first." : undefined;
-  // On the service's page the person is elsewhere: closing this leaves the sign-in open. Anywhere else it ends it.
-  const shut: TrayState = { ...tray, close: () => (close(), step?.at === "page" ? undefined : stop()) };
+  // What goes on by itself isn't ended by closing this. Anything else is.
+  const shut: TrayState = { ...tray, close: () => (close(), goesOn(step) ? undefined : stop()) };
   return (
     <Tray tray={shut} title={step && server ? (TITLES[step.at]?.(server.name) ?? `Sign in to ${server.name}`) : "Sign in"} step={step?.at ?? ""} direction="right" width={440}>
       <div className="tray-pad">
         {!step || !server ? null : step.at === "asking" ? (
-          <Asking name={server.name} />
+          <Busy>Asking {server.name} how to sign in…</Busy>
+        ) : step.at === "connecting" ? (
+          <Busy>You&apos;re signed in. Connecting to {server.name}…</Busy>
         ) : step.at === "page" ? (
-          <Page step={step} other={other} onOtherApp={() => again(null)} />
+          <Page step={step} beside={beside} other={other} onGo={go} onOtherApp={() => again(null)} />
         ) : step.at === "own-app" ? (
           <OwnApp name={server.name} step={step} onGiven={again} />
         ) : step.at === "failed" ? (

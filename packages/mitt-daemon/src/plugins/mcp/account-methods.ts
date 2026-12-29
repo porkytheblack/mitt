@@ -15,13 +15,17 @@ export function accountMethods(accounts: () => Accounts, signIns: () => SignIns,
       return { accounts: accounts().list(url === undefined ? undefined : webAddress(url)) };
     },
     /**
-     * Begins a sign-in to a server on the web: `{ name, url, as?, account?, client? }`, where `as` names the
-     * account, `account` is one that signs in again, and `client` an app that the service knows. Answers with
-     * the page to open, and the id `signInState` tells of. Nothing is kept until the person has signed in.
+     * Begins a sign-in to a server on the web: `{ name, url, as?, account?, client?, returnTo? }`, where `as`
+     * names the account, `account` is one that signs in again, `client` an app that the service knows, and
+     * `returnTo` the page to take the browser back to. Answers with the page to open, and the id `signInState`
+     * tells of. Nothing is kept until the person has signed in.
      */
     async signIn(params, { signal }) {
-      const { name, url, as, account, client } = fields(params);
-      return signIns().start({ name: needed("name", name), url: webAddress(url), as: optional("as", as), account: optional("account", account), client: clientFrom(client) }, signal);
+      const { name, url, as, account, client, returnTo } = fields(params);
+      return signIns().start(
+        { name: needed("name", name), url: webAddress(url), as: optional("as", as), account: optional("account", account), client: clientFrom(client), returnTo: returnTo === undefined ? undefined : pageAddress(returnTo) },
+        signal,
+      );
     },
     /** How a sign-in stands, at once or when that changes: `{ id, waitMs? }`. */
     async signInState(params, { signal }) {
@@ -63,9 +67,17 @@ function needed(field: string, value: unknown): string {
 
 const optional = (field: string, value: unknown): string | undefined => (value === undefined ? undefined : needed(field, value));
 
+const isOnWeb = (value: unknown): value is string => typeof value === "string" && /^https?:\/\//i.test(value) && URL.canParse(value);
+
 function webAddress(value: unknown): string {
-  if (typeof value !== "string" || !/^https?:\/\//i.test(value) || !URL.canParse(value)) throw new InvalidRequestError("url is the server's whole address, starting with https://.");
+  if (!isOnWeb(value)) throw new InvalidRequestError("url is the server's whole address, starting with https://.");
   return value;
+}
+
+/** As the browser writes it, so that nothing in it means something else in the page that leads there. */
+function pageAddress(value: unknown): string {
+  if (!isOnWeb(value)) throw new InvalidRequestError("returnTo is the whole address of a page, starting with http:// or https://.");
+  return new URL(value).href;
 }
 
 function clientFrom(value: unknown): McpClient | undefined {

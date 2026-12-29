@@ -1,11 +1,11 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { homePath, plural } from "@/lib/describe";
 import { useKits } from "@/lib/kits";
 import { joinCommand } from "@/lib/servers";
-import { useSignIn } from "@/lib/sign-in";
+import { goesOn, useSignIn } from "@/lib/sign-in";
 import type { AccountView, Decision, ServerView, Setup, SetupState, ToolView } from "@/lib/setup";
 import type { Project } from "@/lib/types";
 import { Mitt } from "../mitt/Mitt";
@@ -228,6 +228,9 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
   );
 }
 
+/** A server's line in the list, where its trays open from. */
+const rowOf = (id: string) => document.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"] .thing-main`);
+
 /** Every MCP server Mitt can use, its tools, and what each may do. */
 export function ServersSection({ state, projectId, project }: { state: SetupState; projectId: string | null; project: Project | undefined }) {
   const { setup, put, reload } = state;
@@ -241,6 +244,7 @@ export function ServersSection({ state, projectId, project }: { state: SetupStat
   latest.current = setup;
   const putServer = useCallback((server: ServerView) => void (latest.current && put({ ...latest.current, servers: latest.current.servers.map((item) => (item.id === server.id ? server : item)) })), [put]);
   const signIn = useSignIn(
+    `servers:${projectId ?? ""}`,
     projectId,
     useCallback(
       async (name: string) => {
@@ -256,14 +260,24 @@ export function ServersSection({ state, projectId, project }: { state: SetupStat
     signIn: (server: ServerView, account?: AccountView) => {
       const { now } = signIn;
       // One that waits for the person is still open.
-      if (!(now?.server === server.id && now.account?.id === account?.id && now.step.at === "page")) void signIn.begin(server, account);
-      signInTray.show(document.querySelector<HTMLElement>(`[data-row="${CSS.escape(server.id)}"] .thing-main`));
+      if (!(now?.server === server.id && now.account?.id === account?.id && goesOn(now.step))) void signIn.begin(server, account);
+      signInTray.show(rowOf(server.id));
     },
     name: (server) => {
       signIn.name(server);
-      signInTray.show(document.querySelector<HTMLElement>(`[data-row="${CSS.escape(server.id)}"] .thing-main`));
+      signInTray.show(rowOf(server.id));
     },
   };
+  // Back from a service's page, they are where they left: at that server, which is open to show what it has now.
+  const backAt = signIn.now?.back ? servers.find(({ id }) => id === signIn.now?.server)?.id : undefined;
+  const { show } = signInTray;
+  useEffect(() => {
+    if (backAt === undefined) return;
+    setOpen(backAt);
+    const row = rowOf(backAt);
+    row?.scrollIntoView({ block: "center" });
+    show(row);
+  }, [backAt, show]);
   const actions: ServerActions = {
     accounts,
     kitTitle: titleOf,

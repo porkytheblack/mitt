@@ -43,6 +43,8 @@ export interface SignInAsked {
   readonly account?: string;
   /** An app of the person's own at the service, in place of the one they gave before; `null` to be asked for it anew. */
   readonly client?: McpClient | null;
+  /** The page they come from, to be taken back to. */
+  readonly returnTo?: string;
 }
 
 /** The page to sign in at. Or what the service wants first: an app of the person's own. */
@@ -55,14 +57,14 @@ export type SignInAnswer =
  * person's own is kept in their config, by the server's address, and goes for
  * every account they add there.
  */
-export async function signIn(call: AppCall, scope: Scope, { name, as, account, client }: SignInAsked): Promise<SignInAnswer> {
+export async function signIn(call: AppCall, scope: Scope, { name, as, account, client, returnTo }: SignInAsked): Promise<SignInAnswer> {
   const { part, offIn } = serverNamed(scope, name);
   if (offIn || !mcpAllowed(part, scope.trusted)) throw new InvalidRequestError(`${name} isn't in use here. ${offIn ? "Switch it on" : "Allow it"} first.`);
   if (!takesAccounts(part)) throw new InvalidRequestError(part.http ? `${name} is given a key, so nobody signs in to it.` : `${name} runs on this computer, so nobody signs in to it.`);
   const { url } = part.http!;
   const address = addressOf(url);
   const known = client === null ? undefined : (client ?? scope.layers.user.mcpClients?.[address]);
-  const start = await call.plugin<SignInStart>("mcp.signIn", { name, url, as, account, client: known });
+  const start = await call.plugin<SignInStart>("mcp.signIn", { name, url, as, account, client: known, returnTo });
   if ("id" in start) {
     if (client) await editUserConfig((config) => void (config.mcpClients = { ...config.mcpClients, [address]: client }));
     return { ...start, ...(known ? { byOwnApp: true } : {}) };

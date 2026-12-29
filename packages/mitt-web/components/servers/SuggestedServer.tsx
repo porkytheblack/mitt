@@ -6,7 +6,7 @@ import { plural } from "@/lib/describe";
 import { urlOf } from "@/lib/routes";
 import { joinCommand } from "@/lib/servers";
 import type { SuggestedServer, SuggestionView } from "@/lib/setup";
-import { useSignIn } from "@/lib/sign-in";
+import { goesOn, useSignIn } from "@/lib/sign-in";
 import { isNews, stageOf, typedIn } from "@/lib/suggested-server";
 import { Mitt } from "../mitt/Mitt";
 import { Segmented, Smooth } from "../motion";
@@ -104,6 +104,7 @@ export function SuggestedServerCard({ suggested }: { suggested: SuggestedServer 
   const tray = useTray("sign-in");
   const projectId = view?.project?.id ?? null;
   const signIn = useSignIn(
+    `suggested:${which.threadId}:${which.id}`,
     projectId,
     useCallback(async () => {
       const next = await api.checkSuggested(which);
@@ -112,6 +113,12 @@ export function SuggestedServerCard({ suggested }: { suggested: SuggestedServer 
       return next.now;
     }, [which, setView]),
   );
+  // Back from the service's page, they see how it goes on.
+  const isBack = Boolean(signIn.now?.back && view?.now);
+  const { show } = tray;
+  useEffect(() => {
+    if (isBack) show(button.current ?? undefined);
+  }, [isBack, show]);
   if (!view) return null;
 
   const { name, title = name, about, why, server, by, asks, project, now } = view;
@@ -132,7 +139,7 @@ export function SuggestedServerCard({ suggested }: { suggested: SuggestedServer 
   const beginSignIn = () => {
     if (!now) return;
     // One that waits for them on the service's page is still open.
-    if (signIn.now?.step.at !== "page") void signIn.begin(now);
+    if (!goesOn(signIn.now?.step)) void signIn.begin(now);
     tray.show(button.current ?? undefined);
   };
 

@@ -172,8 +172,8 @@ export const api = {
   removeServer: (projectId: string | null, name: string) => app<Setup>("mcp.remove", { ...within(projectId), name }),
   /** Connects to a server now and answers with its tools, or why it failed. */
   checkServer: (projectId: string | null, name: string) => app<ServerView>("mcp.check", { ...within(projectId), name }),
-  /** Begins a sign-in to a server: for one more account, or for the one that signs in again. */
-  signIn: (projectId: string | null, name: string, asked: { readonly account?: string; readonly client?: OwnClient | null }) => app<SignInAnswer>("mcp.signIn", { ...within(projectId), name, ...asked }),
+  /** Begins a sign-in to a server: for one more account, or for the one that signs in again. The browser ends at `returnTo`. */
+  signIn: (projectId: string | null, name: string, asked: { readonly account?: string; readonly client?: OwnClient | null; readonly returnTo?: string }) => app<SignInAnswer>("mcp.signIn", { ...within(projectId), name, ...asked }),
   /** How a sign-in stands, once that changes or the wait is over. */
   signInState: (id: string, waitMs: number) => app<SignInState>("mcp.signInState", { id, waitMs }),
   finishSignIn: (id: string, url: string) => app<unknown>("mcp.finishSignIn", { id, url }),

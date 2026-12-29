@@ -4,25 +4,40 @@ import { InvalidRequestError } from "../../errors.js";
 
 export const LANDING_PATH = "/callback";
 
+/** What the page says, and where it takes the person from there. */
+export interface Said {
+  readonly title: string;
+  readonly text: string;
+  readonly ok: boolean;
+  /** The page they came from. Without one they stay here. */
+  readonly back?: string | undefined;
+}
+
 /** What a service sent the browser back with, and what the page there is to say. */
-export type Landed = (answer: URLSearchParams) => Promise<{ readonly title: string; readonly text: string; readonly ok: boolean }>;
+export type Landed = (answer: URLSearchParams) => Promise<Said>;
 
 const escaped = (text: string) => text.replace(/[&<>"']/g, (character) => `&#${character.charCodeAt(0)};`);
 
-const page = (title: string, text: string) => `<!doctype html>
+/**
+ * The page goes on by itself, and not by a redirect: a service may say where
+ * its own form can lead to, and a browser then stops every redirect that
+ * follows from it anywhere else.
+ */
+const page = ({ title, text, back }: Omit<Said, "ok">) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>${escaped(title)}</title>
+${back ? `<meta http-equiv="refresh" content="0; url=${escaped(back)}">\n` : ""}<title>${escaped(title)}</title>
 <style>
   :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
   body { display: grid; place-content: center; min-height: 100vh; margin: 0; padding: 0 24px; box-sizing: border-box; text-align: center; }
   h1 { margin: 0 0 4px; font-size: 22px; font-weight: 600; }
   p { margin: 0; max-width: 42ch; opacity: 0.7; }
+  a { color: inherit; }
 </style>
 <h1>${escaped(title)}</h1>
 <p>${escaped(text)}</p>
-`;
+${back ? `<p><a href="${escaped(back)}">Go back</a></p>\n` : ""}`;
 
 /**
  * The page on this computer a service sends the browser back to once somebody
@@ -100,7 +115,7 @@ export class Landing {
   private serve(host: string, port: number): Promise<Server> {
     const server = createServer((request, response) => {
       const { pathname, searchParams } = new URL(request.url ?? "/", "http://localhost");
-      const answer = (status: number, title: string, text: string) => {
+      const answer = (status: number, said: Omit<Said, "ok">) => {
         response.writeHead(status, {
           "content-type": "text/html; charset=utf-8",
           "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
@@ -108,12 +123,12 @@ export class Landing {
           "cache-control": "no-store",
           connection: "close",
         });
-        response.end(page(title, text));
+        response.end(page(said));
       };
-      if (request.method !== "GET" || pathname !== LANDING_PATH) return answer(404, "Nothing here", "This page is only for coming back from a sign-in.");
+      if (request.method !== "GET" || pathname !== LANDING_PATH) return answer(404, { title: "Nothing here", text: "This page is only for coming back from a sign-in." });
       this.landed(searchParams).then(
-        ({ title, text, ok }) => answer(ok ? 200 : 400, title, text),
-        () => answer(500, "That didn't work", "Go back and try again."),
+        (said) => answer(said.ok ? 200 : 400, said),
+        () => answer(500, { title: "That didn't work", text: "Go back and try again." }),
       );
     });
     return new Promise((resolve, reject) => {

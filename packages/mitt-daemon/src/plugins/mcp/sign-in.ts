@@ -24,6 +24,8 @@ export interface SignInRequest {
   /** The account that signs in again. */
   readonly account?: string;
   readonly client?: McpClient;
+  /** The page they come from, where the browser goes once the service has answered. */
+  readonly returnTo?: string;
 }
 
 /** The page to sign in at, or that the service first has to know an app of the person's, which it sends back to `redirectUrl`. */
@@ -169,11 +171,11 @@ export class SignIns {
   private readonly landed: Landed = async (answer) => {
     const pending = [...this.pending.values()].find(({ secret }) => secret === answer.get("state"));
     if (!pending) return { ok: false, title: "This sign-in is over", text: "It was finished, stopped or left for too long. Go back and start again." };
-    const { name } = pending.request;
+    const { name, returnTo: back } = pending.request;
     const now = await this.take(pending, answer);
     return now.state === "done"
-      ? { ok: true, title: `You're signed in to ${name}`, text: "You can close this page." }
-      : { ok: false, title: `You aren't signed in to ${name}`, text: now.state === "failed" ? now.problem : "Go back and try again." };
+      ? { ok: true, title: `You're signed in to ${name}`, text: back ? `Taking you back to ${this.options.clientName}…` : "You can close this page.", back }
+      : { ok: false, title: `You aren't signed in to ${name}`, text: now.state === "failed" ? now.problem : "Go back and try again.", back };
   };
 
   /** Takes a service's answer: the code it gives is good for one use. */
