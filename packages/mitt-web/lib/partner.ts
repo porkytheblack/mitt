@@ -240,6 +240,12 @@ export function doingOf(items: ReadonlyArray<Item>): string {
   return (last?.kind === "tool" && !last.result && DOING[last.name]) || "Thinking";
 }
 
+/** What it wrote last, once that is whole. */
+export function lastLetterOf(letters: ReadonlyArray<Letter>): { readonly key: string; readonly text: string } | undefined {
+  const last = letters.findLast(isFromIt);
+  return last && { key: last.key, text: wordsOf(last) };
+}
+
 /** Whether it started a session, in this conversation if one is named. Sessions from before there were several only have its name. */
 export function isItsSession({ settings }: Pick<ListedSession, "settings">, { name, threads = NO_THREADS }: Pick<PartnerView, "name" | "threads">, threadId?: string): boolean {
   const from = startedIn(settings);

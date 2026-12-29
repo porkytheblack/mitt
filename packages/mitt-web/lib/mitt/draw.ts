@@ -8,7 +8,9 @@ import { Picture, type Ink } from "./ink";
 export type Thumb = "out" | "up" | "down" | "hi" | "in" | "hold";
 export type Eyes = "open" | "blink" | "happy" | "shut" | "wide" | "sad" | "dizzy" | "squint";
 export type Mouth = "smile" | "grin" | "flat" | "o" | "talk" | "frown" | "tongue" | "gulp";
-export type Prop = "lens" | "keys" | "globe" | "ask" | "sparkle" | "confetti" | "zzz" | "sweat" | "helper" | "file" | "star" | "dots" | "dust";
+export type Prop =
+  | "lens" | "keys" | "globe" | "ask" | "sparkle" | "confetti" | "zzz" | "sweat" | "helper" | "file" | "star" | "dots" | "dust"
+  | "yoyo" | "wheel" | "bike" | "hammer" | "bug" | "plane" | "flag" | "code" | "chute" | "jets";
 
 /** One finger as a leg: how far its tip is from where it rests (right is positive), and how far off the ground. */
 export type Leg = readonly [across: number, up: number];
@@ -39,6 +41,8 @@ export interface Pose {
   readonly cuff: number;
   /** Its cuff held wide open, to catch something. */
   readonly gape: boolean;
+  /** What it wears over its eyes when it means business: each glove has its own. */
+  readonly gear: boolean;
   /** Quarter turns, clockwise: a cartwheel is four. */
   readonly spin: 0 | 1 | 2 | 3;
   readonly prop?: Prop;
@@ -63,6 +67,7 @@ export const REST: Pose = {
   turn: 0,
   cuff: 0,
   gape: false,
+  gear: false,
   spin: 0,
   beat: 0,
 };
@@ -73,13 +78,13 @@ export const FRAME = { width: 48, height: 48, ground: 45 } as const;
 export const BODY_BOX = { left: 8, top: 14, width: 28, height: 32 } as const;
 
 /** Four fingers four pixels wide with a pixel between them. */
-const FINGER = 4;
+export const FINGER = 4;
 const BODY = 4 * FINGER + 3;
-const LEFT = 15;
-const RIGHT = LEFT + BODY - 1;
-const MIDDLE = LEFT + (BODY - 1) / 2;
+export const LEFT = 15;
+export const RIGHT = LEFT + BODY - 1;
+export const MIDDLE = LEFT + (BODY - 1) / 2;
 const PALM = 12;
-const CUFF = 8;
+export const CUFF = 8;
 const LEG = 10;
 /** The globe it walks on, and the keys it types on, raise it this much. */
 const GLOBE = 14;
@@ -88,7 +93,7 @@ const KEYS = 3;
 type Shift = (y: number) => number;
 
 /** Where the parts of a pose are: the row its fingers join its palm, and the palm's and cuff's top rows. */
-interface Frame {
+export interface Frame {
   readonly ground: number;
   readonly hip: number;
   readonly palm: number;
@@ -96,8 +101,22 @@ interface Frame {
   readonly shift: Shift;
 }
 
+/** What one glove has that another hasn't, painted over its hide as that is painted. */
+export interface Dress {
+  /** The ink of its finger tips, and how many rows of each finger that is. */
+  readonly tips?: { readonly ink: Ink; readonly rows: number };
+  /** On each finger's joint: a stud, a hole. Three pixels wide. */
+  readonly knuckle?: string;
+  /** On its palm, around the face. */
+  readonly palm?: (picture: Picture, pose: Pose, frame: Frame) => void;
+  /** On its cuff and wrist. */
+  readonly cuff?: (picture: Picture, pose: Pose, frame: Frame) => void;
+  /** Over its eyes, centred on its face from the row above them. */
+  readonly gear: ReadonlyArray<string>;
+}
+
 /** Paints a pose. `grounded` adds the shadow it casts; on an edge of the page it casts none. */
-export function paint(pose: Pose, grounded = true): Picture {
+export function paint(pose: Pose, grounded = true, dress?: Dress): Picture {
   const picture = new Picture(FRAME.width, FRAME.height);
   const raised = pose.lift + (pose.prop === "globe" ? GLOBE : pose.prop === "keys" ? KEYS : 0);
   const ground = FRAME.ground - raised;
@@ -110,12 +129,16 @@ export function paint(pose: Pose, grounded = true): Picture {
   if (grounded) shadow(picture, raised, pose.splay);
   if (pose.prop && UNDER.has(pose.prop)) prop(picture, pose, frame);
   if (pose.thumb !== "in") thumb(picture, pose, frame);
-  fingers(picture, pose, frame);
+  fingers(picture, pose, frame, dress);
   body(picture, pose, frame);
+  dress?.palm?.(picture, pose, frame);
   face(picture, pose, frame);
+  if (pose.gear && dress) gear(picture, pose, frame, dress.gear);
   sleeve(picture, pose, frame);
+  dress?.cuff?.(picture, pose, frame);
   if (pose.thumb === "in") thumb(picture, pose, frame);
   if (pose.prop && !UNDER.has(pose.prop)) prop(picture, pose, frame);
+  if (pose.turn < 0 && pose.prop && FACING.has(pose.prop)) return flipped(picture);
   return pose.spin ? turned(picture, pose.spin, Math.round(MIDDLE), frame.palm + 7) : picture;
 }
 
@@ -130,18 +153,18 @@ function shadow(picture: Picture, raised: number, splay: number): void {
 /** Where each finger's tip rests when they are relaxed, and which way its joint bends. */
 const APART = [-2, -0.6, 0.6, 2] as const;
 
-function fingers(picture: Picture, pose: Pose, frame: Frame): void {
+function fingers(picture: Picture, pose: Pose, frame: Frame, dress: Dress | undefined): void {
   // The far ones first, so a step passes behind the finger beside it.
   const order = pose.crossed ? [3, 2, 1, 0] : [1, 3, 0, 2];
   for (const index of order) {
     const [across, up] = pose.legs[index]!;
     const over = pose.crossed ? (index === 1 ? 6 : index === 2 ? -6 : APART[index]! * 1.6) : APART[index]! * pose.splay;
-    finger(picture, LEFT + index * (FINGER + 1), frame, across + over, up, APART[index]! * 0.5 * Math.min(1, pose.splay));
+    finger(picture, LEFT + index * (FINGER + 1), frame, across + over, up, APART[index]! * 0.5 * Math.min(1, pose.splay), dress);
   }
 }
 
 /** One finger, from the palm down to a rounded tip, lit on its left, creased at its joint. */
-function finger(picture: Picture, x: number, frame: Frame, across: number, up: number, bend: number): void {
+function finger(picture: Picture, x: number, frame: Frame, across: number, up: number, bend: number, dress: Dress | undefined): void {
   const last = frame.ground - 1 - up;
   const length = last - frame.hip + 1;
   if (length <= 0) return;
@@ -157,8 +180,12 @@ function finger(picture: Picture, x: number, frame: Frame, across: number, up: n
     picture.run(from, to, y, "B");
     picture.put(from, y, "L");
     picture.put(to, y, "S");
-    if (length > 5 && row === Math.floor(length * 0.45)) picture.run(from + 1, to, y, "S");
+    if (length > 5 && row === Math.floor(length * 0.45)) {
+      picture.run(from + 1, to, y, "S");
+      if (dress?.knuckle) picture.art([dress.knuckle], from, y);
+    }
     if (tip) picture.run(from, to, y, "L");
+    if (dress?.tips && row >= length - dress.tips.rows) picture.run(from, to, y, dress.tips.ink);
   }
   const dx = Math.round(across);
   picture.run(x + dx + 1, x + dx + FINGER - 2, last + 1, "K");
@@ -206,6 +233,11 @@ function sleeve(picture: Picture, pose: Pose, frame: Frame): void {
   const gape = pose.gape || pose.prop === "file" ? 1 : 0;
   const from = LEFT - gape + dx;
   const to = RIGHT + gape + dx;
+  // Lifted off, there is a wrist under it.
+  for (let y = top + CUFF; y < frame.palm; y++) {
+    picture.run(LEFT + 3 + dx, RIGHT - 3 + dx, y, "K");
+    picture.run(LEFT + 4 + dx, RIGHT - 4 + dx, y, "S");
+  }
   // Its far rim, and the dark inside.
   picture.run(from + 3, to - 3, top - 1, "K");
   picture.run(from + 1, to - 1, top, "K");
@@ -261,14 +293,14 @@ function face(picture: Picture, pose: Pose, frame: Frame): void {
 
 function eye(picture: Picture, eyes: Eyes, x: number, y: number, left: boolean): void {
   const art: Record<Eyes, ReadonlyArray<string>> = {
-    open: ["EEE", "WEE", "EEE", "EEE"],
-    wide: ["EEE", "WWE", "WEE", "EEE"],
-    blink: ["...", "...", "...", "EEE"],
-    shut: ["...", "...", "E.E", "EEE"],
-    happy: ["...", ".E.", "E.E", "E.E"],
-    squint: ["...", "EEE", "WEE", "..."],
-    sad: left ? ["..E", "WEE", "EEE", "EEE"] : ["E..", "WEE", "EEE", "EEE"],
-    dizzy: ["...", "E.E", ".E.", "E.E"],
+    open: ["eee", "wee", "eee", "eee"],
+    wide: ["eee", "wwe", "wee", "eee"],
+    blink: ["...", "...", "...", "eee"],
+    shut: ["...", "...", "e.e", "eee"],
+    happy: ["...", ".e.", "e.e", "e.e"],
+    squint: ["...", "eee", "wee", "..."],
+    sad: left ? ["..e", "wee", "eee", "eee"] : ["e..", "wee", "eee", "eee"],
+    dizzy: ["...", "e.e", ".e.", "e.e"],
   };
   picture.art(art[eyes], x, y);
 }
@@ -276,15 +308,22 @@ function eye(picture: Picture, eyes: Eyes, x: number, y: number, left: boolean):
 function mouth(picture: Picture, shape: Mouth, middle: number, y: number): void {
   const art: Record<Mouth, ReadonlyArray<string>> = {
     smile: ["M...M", ".MMM."],
-    grin: ["EEEEE", "ERRRE", ".EEE."],
-    talk: [".EEE.", ".RRR."],
-    o: [".EE..", ".EE.."],
+    grin: ["eeeee", "eRRRe", ".eee."],
+    talk: [".eee.", ".RRR."],
+    o: [".ee..", ".ee.."],
     flat: [".....", ".MMM."],
     frown: ["..M..", ".M.M."],
     tongue: [".MMM.", "..RR."],
     gulp: [".MMMM", "....."],
   };
   picture.art(art[shape], middle - 2, y);
+}
+
+/** Goggles, a visor, shades: over its eyes, and moving with them. */
+function gear(picture: Picture, pose: Pose, frame: Frame, art: ReadonlyArray<string>): void {
+  const y = frame.palm + 2 - Math.max(0, Math.floor(pose.squash / 2));
+  if (y < frame.cuff + CUFF - 1) return;
+  picture.art(art, Math.round(MIDDLE - (art[0]!.length - 1) / 2) + pose.turn * 2 + frame.shift(y), y);
 }
 
 // ── Thumb ───────────────────────────────────────────────────────────────────
@@ -316,7 +355,9 @@ function thumb(picture: Picture, pose: Pose, frame: Frame): void {
 // ── Props ───────────────────────────────────────────────────────────────────
 
 /** Props drawn before the glove, so it stands on them or in front of them. */
-const UNDER: ReadonlySet<Prop> = new Set(["helper", "globe", "keys", "dust"]);
+const UNDER: ReadonlySet<Prop> = new Set(["helper", "globe", "keys", "dust", "bike", "jets"]);
+/** Props with a front and a back: they turn round with it. */
+const FACING: ReadonlySet<Prop> = new Set(["bike", "plane"]);
 
 /** Lit squares out of the cuff: where each goes, a beat at a time. */
 const CONFETTI: ReadonlyArray<readonly [across: number, rise: number, ink: Ink]> = [
@@ -351,7 +392,7 @@ function prop(picture: Picture, pose: Pose, frame: Frame): void {
       picture.run(from, to, y + 2, "K");
       // The key under a finger that is down lights up.
       pose.legs.forEach(([across, up], index) => {
-        if (up === 0) picture.run(LEFT + index * (FINGER + 1) + across + Math.round(APART[index]!), LEFT + index * (FINGER + 1) + across + Math.round(APART[index]!) + 3, y, "Y");
+        if (up === 0) picture.run(LEFT + index * (FINGER + 1) + across + Math.round(APART[index]!), LEFT + index * (FINGER + 1) + across + Math.round(APART[index]!) + 3, y, "g");
       });
       return;
     }
@@ -432,6 +473,26 @@ function prop(picture: Picture, pose: Pose, frame: Frame): void {
       );
       return;
     }
+    case "yoyo":
+      return yoyo(picture, pose, frame);
+    case "wheel":
+      return wheel(picture, pose, frame);
+    case "bike":
+      return bike(picture, pose);
+    case "hammer":
+      return hammer(picture, pose, frame);
+    case "bug":
+      return bug(picture, pose);
+    case "plane":
+      return plane(picture, pose);
+    case "flag":
+      return flag(picture, pose);
+    case "code":
+      return code(picture, pose, frame);
+    case "chute":
+      return chute(picture, pose, frame);
+    case "jets":
+      return jets(picture, pose);
     default:
       return;
   }
@@ -442,6 +503,168 @@ function spark(picture: Picture, x: number, y: number, size: number): void {
   const rows = art[size]!;
   const half = Math.floor(rows.length / 2);
   picture.art(rows, x - half, y - half);
+}
+
+/** A yo-yo out from its thumb: down the string and back up, then once around the world. Where it is, a beat at a time. */
+const YOYO: ReadonlyArray<readonly [dx: number, dy: number]> = [[0, 2], [0, 6], [0, 11], [0, 15], [0, 17], [0, 17], [0, 12], [0, 6], [-4, 5], [-5, 0], [-4, -6], [0, -9], [5, -11], [9, -13]];
+
+function yoyo(picture: Picture, pose: Pose, frame: Frame): void {
+  const [hx, hy] = [LEFT - 6 + frame.shift(frame.palm + 1), frame.palm + 1];
+  const [dx, dy] = YOYO[pose.beat % YOYO.length]!;
+  const steps = Math.max(Math.abs(dx), Math.abs(dy));
+  for (let step = 0; step < steps; step++) picture.put(Math.round(hx + (dx * step) / steps), Math.round(hy + (dy * step) / steps), "Z");
+  // Its two halves catch the light by turns, so it spins.
+  picture.art(pose.beat % 2 ? [".KKK.", "KRRJK", "KRYRK", "KJRRK", ".KKK."] : [".KKK.", "KJRRK", "KRYRK", "KRRJK", ".KKK."], hx + dx - 2, hy + dy - 2);
+}
+
+/** A steering wheel before it, turned by `beat`: 0 is straight on, 1 and 2 left, 3 and 4 right. Its finger tips hold the rim. */
+function wheel(picture: Picture, pose: Pose, frame: Frame): void {
+  const [cx, cy, rx, ry] = [MIDDLE + frame.shift(frame.hip), FRAME.ground - pose.lift - 6, 9, 6];
+  const angle = [0, -0.45, -0.9, 0.45, 0.9][pose.beat % 5]!;
+  const at = (turn: number, reach: number) => [Math.round(cx + Math.cos(turn) * rx * reach), Math.round(cy + Math.sin(turn) * ry * reach)] as const;
+  for (const [reach, ink] of [[1.14, "K"], [0.74, "K"], [0.95, "N"]] as const) for (let step = 0; step < 72; step++) picture.put(...at((step / 72) * Math.PI * 2, reach), ink);
+  for (const spoke of [0.35, Math.PI - 0.35, Math.PI / 2]) for (let reach = 0.1; reach < 0.8; reach += 0.1) picture.put(...at(spoke + angle, reach), "A");
+  // The light on the top of the rim turns with it, so the turn shows.
+  for (const lit of [-1.9, -1.6, -1.3]) picture.put(...at(lit + angle, 0.95), "I");
+  picture.art([".KKK.", "KAYAK", ".KKK."], cx - 2, cy - 1);
+  for (const hand of [Math.PI + 0.25, -0.25]) {
+    const [x, y] = at(hand + angle, 1);
+    picture.art([".KKK.", "KLBSK", "KLBSK", ".KKK."], x - 2, y - 2);
+  }
+}
+
+/** The grip of a motorbike, its fork going down behind the ledge. `beat` is how hard it turns: from 4 its lamp is lit. */
+function bike(picture: Picture, pose: Pose): void {
+  const y = FRAME.ground - 6;
+  const { beat } = pose;
+  // The fork and the clamp.
+  picture.art(["KAANK", "KAANK", "KAANK", "KAANK", "KAANK", "KAANK", "KAANK"], 36, y + 1);
+  // The rubber, its end cap, and the bar.
+  picture.run(4, 38, y - 1, "K");
+  for (let row = 0; row < 4; row++) for (let x = 4; x <= 38; x++) picture.put(x, y + row, x < 6 ? "A" : x === 6 ? "K" : x > 35 ? (row === 0 ? "I" : "A") : x % 3 === 0 ? "K" : row === 0 ? "A" : "N");
+  picture.art(["K", "K", "K", "K"], 3, y);
+  picture.run(4, 38, y + 4, "K");
+  // Its mirror, and its lamp with what that lights.
+  picture.art(["KKKKK", "KIIOK", "KKKKK", "..N..", ".N..."], 39, y - 21);
+  for (let row = y - 16; row < y - 1; row++) picture.put(40, row, "N");
+  const lit = beat >= 4;
+  picture.art([".KKKK.", "KAANNK", "KAAKYK", "KAAKYK", "KAANNK", ".KKKK."].map((row) => (lit ? row.replace("KYK", "KJK") : row)), 38, y - 7);
+  if (lit) for (const [dx, dy] of [[0, 0], [1, -1], [2, -1], [1, 1], [2, 1], [2, 3], [2, -3]] as const) picture.put(44 + dx, y - 4 + dy, "J");
+  // What comes out behind.
+  const puff = beat % 4;
+  if (puff) picture.art([["ZZ", "ZZ"], [".ZZ.", "Z..Z"], ["Z..Z", ".ZZ."]][puff - 1]!, 8 - puff * 2, y - 2 - puff);
+}
+
+/** A hammer in its hand, and the nail it is for. `beat`: up, on its way, down on it; the tens say how deep the nail is. */
+function hammer(picture: Picture, pose: Pose, frame: Frame): void {
+  const ground = FRAME.ground;
+  const swing = pose.beat % 10;
+  const deep = Math.min(2, Math.floor(pose.beat / 10));
+  const nail = ground - 7 + deep * 2 + (swing === 2 ? 2 : 0);
+  picture.run(4, 8, nail, "K");
+  picture.run(5, 7, nail + 1, "A");
+  for (let y = nail + 2; y <= ground; y++) picture.put(6, y, "N");
+  if (swing === 0) picture.art([".KKKKKKK.", "KAIAAAANK", "KAAAAAANK", ".KKKKKKK.", "...KFK...", "...KFK...", "...KFK...", "...KFK..."], 5 + frame.shift(frame.palm), frame.palm - 7);
+  else if (swing === 1) picture.art(["..KKK......", ".KAIAK.....", "KAAAAAK....", "KAAAANKK...", ".KANNKFFK..", "..KKK.KFFK.", ".......KFFK"], 2, frame.palm - 1);
+  else {
+    picture.art([".KKKK......", "KAIANK.....", "KAAANKKKKK.", "KAAANFFFFFK", "KAAANKKKKK.", "KAAANK.....", ".KKKK......"], 4, nail - 6);
+    for (const [dx, dy] of [[-4, -1], [6, -2], [-3, -4], [5, 1]] as const) picture.put(6 + dx, nail + dy, "Y");
+  }
+}
+
+/** A bug: it comes up over the ledge at the right (0 to 2) and walks left. From 20 on it is flat, and what flew off it settles. */
+function bug(picture: Picture, pose: Pose): void {
+  const ground = FRAME.ground;
+  if (pose.beat >= 20) {
+    const since = pose.beat - 20;
+    picture.art([".V.VV.V.", "VRVVVVRV"], MIDDLE - 4, ground - 1);
+    if (since < 4) for (const [dx, dy] of [[-3, -2], [3, -2], [-4, -1], [4, -1], [-2, -3], [2, -3]] as const) picture.put(MIDDLE + dx * (since + 1.6) * 1.1, ground - 1 + dy * (since + 1) + since * since, "V");
+    return;
+  }
+  const up = pose.beat < 3 ? 6 - pose.beat * 2 : 0;
+  const x = 39 - Math.max(0, pose.beat - 2) * 2;
+  const art = ["K.K.....", ".KKKKK..", "KWKRRRK.", "KKKRKRRK", ".KKKKKK.", pose.beat % 2 ? "K..K..K." : ".K..K..K"];
+  art.forEach((row, index) => {
+    if (ground - 5 + up + index <= ground) picture.art([row], x, ground - 5 + up + index);
+  });
+}
+
+/** Its plane from the side, nose to the right; it sits in the middle of it. */
+function plane(picture: Picture, pose: Pose): void {
+  const y = FRAME.ground - 10 - pose.lift;
+  picture.art(
+    [
+      ".KKK.....................................",
+      ".KpqK....................................",
+      ".KppqK...........................KKKKKK..",
+      "..KppqKKKKKKKKKKKKKKKKKKKKKKKKKKKpppppAK.",
+      "KKKpppppppppppppppppppppppppppppppppppAAK",
+      "KCCCKppppppCCCCpppppppppppppppppppppppAAK",
+      ".KKKqqqqqqqKKKKKKKKKKKKKKKKKqqqqqqqqqqNK.",
+      "....KKKqqqqKCCCCCCCCCCCCCCDKqqqqqqqKKKK..",
+      ".......KKKKKKKKKKKKKKKKKKKKKKKKKKKK......",
+      "..............K..........K...............",
+      ".............KAK........KAK..............",
+    ],
+    4, y,
+  );
+  // The propeller, edge on and round.
+  if (pose.beat % 2) for (const row of [-1, 0, 1, 8, 9]) picture.put(45, y + row + 1, "Z");
+  else for (let row = 0; row < 10; row++) picture.put(45, y + row, row === 4 || row === 5 ? "K" : "N");
+}
+
+/** A flag beside it: still in its hand at 0, then in the ground, waving. */
+function flag(picture: Picture, pose: Pose): void {
+  const y = pose.beat === 0 ? 4 : 9;
+  for (let row = y; row <= Math.min(FRAME.ground, y + 36); row++) picture.put(38, row, row === y ? "Y" : "N");
+  const wave = pose.beat % 3;
+  for (let column = 0; column < 7; column++) {
+    const down = Math.round(Math.sin((column + wave * 2) * 0.9) * 0.8);
+    picture.put(39 + column, y + 1 + down, "K");
+    for (let row = 0; row < 5; row++) picture.put(39 + column, y + 2 + row + down, column >= 2 && column <= 4 && row >= 1 && row <= 3 ? "X" : "p");
+    picture.put(39 + column, y + 7 + down, "K");
+  }
+}
+
+/** What it reads, falling upward out of its cuff in columns of lit marks. */
+function code(picture: Picture, pose: Pose, frame: Frame): void {
+  for (let column = 0; column < 7; column++) {
+    const x = LEFT + column * 3 + frame.shift(frame.cuff);
+    const head = (pose.beat * 2 + column * 5) % 15;
+    for (let tail = 0; tail < 6; tail++) {
+      const rise = head - tail * 2;
+      if (rise < 0) continue;
+      const y = frame.cuff - 2 - rise;
+      if (y < 1) continue;
+      const wide = (column * 7 + rise * 3 + pose.beat) % 3 !== 0;
+      picture.run(x, x + (wide ? 1 : 0), y, tail === 0 ? "W" : tail < 4 ? "g" : "V");
+    }
+  }
+}
+
+/** A parachute, its lines to the rim of its cuff. */
+function chute(picture: Picture, pose: Pose, frame: Frame): void {
+  const sway = pose.beat % 2;
+  picture.art(["........KKKKKKKKKKK........", ".....KKKppppCCCppppKKK.....", "...KKppppppCCCCCppppppKK...", "..KpppCCppCCCCCCCppCCpppK..", ".KpppCCCCpCCCCCCCpCCCCpppK.", ".KppCCCCCCqCCCCCqCCCCCCppK.", ".KKKKqqqqKKqqqqqKKqqqqKKKK."], MIDDLE - 13 + sway, 0);
+  const rim = frame.cuff;
+  for (const [from, to] of [[-11, -8], [-4, -3], [4, 3], [11, 8]] as const) for (let y = 7; y < rim; y++) picture.put(Math.round(MIDDLE + sway + from + ((to - from) * (y - 7)) / Math.max(1, rim - 7)), y, "Z");
+}
+
+/** Small jets under its fingers. */
+function jets(picture: Picture, pose: Pose): void {
+  const top = FRAME.ground - pose.lift + 1;
+  for (let finger = 0; finger < 4; finger++) {
+    const x = LEFT + finger * (FINGER + 1) + Math.round(APART[finger]! * pose.splay) + 1;
+    const long = (pose.beat + finger) % 3;
+    for (let row = 0; row <= long + 1; row++) if (top + row < FRAME.height - 1) picture.run(x, x + (row > long ? 0 : 1), top + row, row === 0 ? "W" : row > long ? "O" : "I");
+  }
+}
+
+/** The picture the other way round, about its middle. */
+function flipped(picture: Picture): Picture {
+  const next = new Picture(picture.width, picture.height);
+  for (let y = 0; y < picture.height; y++) for (let x = 0; x < picture.width; x++) next.put(2 * MIDDLE - x, y, picture.at(x, y));
+  return next;
 }
 
 /** The picture turned by quarters around a point, every pixel kept. */

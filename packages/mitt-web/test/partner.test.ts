@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
-import { conversationsIn, doingOf, isFromIt, isItsSession, lettersOf, titleIn, wordsOf, workingFor, type Letter, type PartnerThread } from "../lib/partner";
+import { conversationsIn, doingOf, isFromIt, isItsSession, lastLetterOf, lettersOf, titleIn, wordsOf, workingFor, type Letter, type PartnerThread } from "../lib/partner";
 import { countsFrom, dueIn, unreadIn, withRead, withShown } from "../lib/partner-unread";
 import { wantedIn } from "../lib/trust";
 import { isCover, placeOf, urlOf } from "../lib/routes";
@@ -200,4 +200,11 @@ test("what came in another conversation is unread until the person goes there", 
 test("what was seen when there was one conversation is still seen", () => {
   assert.equal(unreadIn(withShown(countsFrom("4"), "partner-thread", 6, false), "partner-thread"), 2);
   for (const odd of ["", "[1]", "null", "{"]) assert.deepEqual(countsFrom(odd), {});
+});
+
+test("what it wrote last is told in words, whatever it was", () => {
+  const card: Letter = { kind: "server", key: "card", suggested: { threadId: "partner-thread", id: "one", name: "linear" }, live: false };
+  assert.equal(lastLetterOf([]), undefined);
+  assert.deepEqual(lastLetterOf([{ kind: "terminal", key: "bus", url: "/bus", title: "Which bus?", live: false }]), { key: "bus", text: "Which bus?" });
+  assert.deepEqual(lastLetterOf([card]), { key: "card", text: "linear, for you to add" });
 });

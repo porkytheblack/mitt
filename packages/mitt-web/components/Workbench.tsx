@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeTasks } from "@/lib/activity";
 import { isRunning, leftBy, useCommands } from "@/lib/commands";
@@ -19,7 +20,7 @@ import { SessionImages } from "@/lib/images";
 import { KIT_SETTING, PLAIN_KIT, threadOf } from "@/lib/kits";
 import { KnownNames, useKnown } from "@/lib/known";
 import { useMoments, useMood } from "@/lib/moments";
-import { usePartner } from "@/lib/partner";
+import { doingOf, lastLetterOf, usePartner, workingFor } from "@/lib/partner";
 import { usePanel } from "@/lib/panel";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
 import { useProject, waitingIn } from "@/lib/project";
@@ -28,15 +29,17 @@ import { SessionResults, useResults } from "@/lib/results";
 import { isCover, type Place, type Section, type StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
 import { useSandbox } from "@/lib/sandbox";
+import { useSaver, useSince } from "@/lib/savers/use-saver";
 import { isArchived, isOwn } from "@/lib/session-list";
 import { useSessions } from "@/lib/sessions";
 import { useSetup, useSlashCommands } from "@/lib/setup";
 import { useShortcuts } from "@/lib/shortcuts";
 import { NEW_FOLDER, useStart, type ProjectChoice } from "@/lib/start";
-import { latestTasks, type Item, type ToolItem } from "@/lib/timeline";
+import { askedElsewhere, latestTasks, type Item, type ToolItem } from "@/lib/timeline";
 import { useLetterTrust, useNotNow } from "@/lib/trust";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
+import { doingNow } from "@/lib/work";
 import type { Spot } from "@/lib/writing";
 import { UndoTray } from "./chat/Changes";
 import { Thread, type RunFooters } from "./chat/Thread";
@@ -54,6 +57,7 @@ import { Sky } from "./home/Sky";
 import { MITT_IN_SESSION, MITT_ON_HOME, MittStage, mittScale, type MittHandle } from "./mitt/MittStage";
 import type { LetterBoxHandle } from "./partner/LetterBox";
 import { PartnerPage } from "./partner/PartnerPage";
+import type { Job } from "./saver/Saver";
 import { SettingsNav } from "./settings/Nav";
 import { SettingsPage } from "./settings/Settings";
 import { usePageActions, usePalette } from "./shell/actions";
@@ -73,9 +77,18 @@ import { ProjectTray } from "./trays/ProjectTray";
 import type { MenuItem } from "./ui/Menu";
 import { useTray } from "./ui/Tray";
 
+/** Its scenes and their music are only sent for once one is on. */
+const Saver = dynamic(() => import("./saver/Saver").then(({ Saver }) => Saver).catch(() => NoSaver), { ssr: false });
+/** In its place when they don't come: the page is given back. */
+function NoSaver({ onClose }: { onClose: () => void }) {
+  useEffect(onClose, [onClose]);
+  return null;
+}
+
 /** Where Mitt sums up earlier work when the model's window isn't known. */
 const COMPACT_AT = 150_000;
 
+const NO_ASKS: ReadonlyArray<ToolItem> = [];
 const waitingCalls = (items: ReadonlyArray<Item>): ToolItem[] => items.filter((item): item is ToolItem => item.kind === "tool" && item.approval?.status === "pending");
 
 function lastSaid(items: ReadonlyArray<Item>): string | undefined {
@@ -391,8 +404,38 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const toggleSidebar = useCallback(() => setSidebar((value) => (value === "open" ? "closed" : "open")), [setSidebar]);
   const toggleZen = useCallback(() => setZen((value) => (value === "on" ? "off" : "on")), [setZen]);
 
+  // ── The whole screen, while it works ───────────────────────────────────
+  const asks = useMemo(() => waitingCalls(items), [items]);
+  const agentWorks = partner.state.running || (partner.view && partner.threadId ? workingFor(partner.view, partner.threadId, sessions.sessions ?? [], []).length > 0 : false);
+  const working = atPartner && partner.view ? agentWorks : running;
+  const saver = useSaver(working && asks.length === 0 && sessions.asks.size === 0);
+  const since = useSince(working);
+  const saverOn = saver.shown !== undefined;
+  /** What any other session waits for comes up in it too: nobody looks at the list on the left. */
+  const allAsks = useMemo(() => [...asks, ...askedElsewhere(sessions.asks.values(), items, sessionId)], [asks, sessions.asks, items, sessionId]);
+
   // ── What the page can do, for `/`, the palette and the keys ─────────────
   const title = session?.title || (first?.text ? titleFrom(first.text) : "Untitled session");
+  const job: Job =
+    atPartner && partner.view
+      ? { id: partner.threadId ?? null, name: partner.view.name, running: working, since, items: partner.state.items, doing: partner.state.running ? doingOf(partner.state.items) : "Waiting for its sessions", letter: lastLetterOf(partner.letters) }
+      : { id: sessionId, name: atHome ? "Mitt" : title, running, since, items, doing: doingNow(items) };
+  const whose = useCallback(
+    (tool: ToolItem) => {
+      const { id, conversationId } = tool.approval ?? {};
+      // One it was just asked stays on screen while it goes.
+      if (!id || (!atPartner && (conversationId === sessionId || items.some((item) => item.kind === "tool" && item.approval?.id === id)))) return undefined;
+      return sessions.sessions?.find((listed) => listed.id === conversationId)?.title || "Another session";
+    },
+    [items, sessionId, atPartner, sessions.sessions],
+  );
+  const decideAny = useCallback<Decide>(
+    (tool, decision, always) => {
+      if (whose(tool) === undefined) decide(tool, decision, always);
+      else if (tool.approval) sessions.answer(tool.approval.id, decision).catch(() => undefined);
+    },
+    [whose, decide, sessions],
+  );
   const lastTurn = changes.records.find((record) => !record.undoneAt);
   const actions = usePageActions({
     mode,
@@ -409,6 +452,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     turnTheme: useCallback(() => turnTheme(), [turnTheme]),
     toggleSidebar,
     toggleZen,
+    saver: useCallback(() => saver.show(), [saver.show]),
     zen: zen === "on",
     stop: running ? stop : undefined,
     undo: useMemo(() => (lastTurn && !running ? () => undoTray.show() : undefined), [lastTurn, running, undoTray]),
@@ -427,7 +471,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     settings: () => (settings ? closeSettings() : openSettings("model")),
     newSession,
     help: () => helpTray.show(),
-    escape: settings ? closeSettings : running && !covered ? stop : undefined,
+    escape: saverOn ? saver.hide : settings ? closeSettings : running && !covered ? stop : undefined,
     write: () => (atPartner ? letterBox : composer).current?.focus(),
   });
 
@@ -438,7 +482,6 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   }, [settings, atPartner, partner.view?.name, partner.state.running, inSession, title, anyWaiting, running, computer]);
 
   // ── What is on screen ──────────────────────────────────────────────────
-  const asks = useMemo(() => waitingCalls(items), [items]);
   const tasks = useMemo(() => latestTasks(items), [items]);
   const going = useMemo(() => activeTasks(items), [items]);
   const ownCommands = leftBy(commandsLeft, sessionId);
@@ -492,7 +535,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
 
   return (
     <KnownNames.Provider value={known}>
-      <div className="shell" data-panel-there={inSession && session && !covered ? (app ? "open" : "rail") : undefined}>
+      <div className="shell" inert={saverOn} data-panel-there={inSession && session && !covered ? (app ? "open" : "rail") : undefined}>
         <aside className="sidebar" aria-label={settings ? "Settings" : "Your agent and sessions"}>
           {settings ? (
             <SettingsNav place={settings} setup={setup.setup} onGo={navigate} onBack={closeSettings} />
@@ -555,7 +598,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                 <Latest away={!atHome && follow.away} running={running} onJump={() => follow.jump()} />
                 <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
                   {glove === "on" ? <MittStage ref={mitt} mood={mood} scale={mittScale(atHome ? MITT_ON_HOME : MITT_IN_SESSION)} thread={threadOf(kit)} /> : null}
-                  <Approvals asks={asks} onDecide={decide} />
+                  <Approvals asks={saverOn ? NO_ASKS : asks} onDecide={decide} />
                   <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allow} onDismiss={() => projectId && notNow.add(projectId, askTrust.map(({ key }) => key))} />
                   {inSession ? null : <ArrivalStrip arrival={start.arrival} onAgain={start.tryAgain} onGiveUp={start.giveUp} />}
                   <WorkStrip
@@ -648,6 +691,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               glove={glove}
               onGlove={setGlove}
               alerts={alerts}
+              onSaver={saver.show}
               partner={partner}
               onMakeKit={makeKit}
               events={hub}
@@ -703,6 +747,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         <HelpTray tray={helpTray} />
         {session && lastTurn ? <UndoTray tray={undoTray} session={session} record={lastTurn} onChanged={changes.reload} /> : null}
       </div>
+      {saver.shown ? <Saver shown={saver.shown} job={job} asks={allAsks} onDecide={decideAny} from={whose} onClose={saver.hide} /> : null}
     </KnownNames.Provider>
   );
 }

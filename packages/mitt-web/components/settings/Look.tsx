@@ -1,13 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import type { Alerts } from "@/lib/alerts";
+import { GLOVES, type Glove, type GloveId } from "@/lib/mitt/gloves";
 import type { Mood } from "@/lib/mitt/moods";
-import type { Theme } from "@/lib/preferences";
+import { usePreference, type Theme } from "@/lib/preferences";
+import type { SaverId } from "@/lib/savers/savers";
 import { Mitt } from "../mitt/Mitt";
+import { Unfold } from "../motion";
 import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { Group, Line } from "./parts";
+
+const SaverSettings = dynamic(() => import("./Savers").then(({ SaverSettings }) => SaverSettings), { ssr: false });
 
 const THEMES: ReadonlyArray<{ readonly value: Theme; readonly label: string; readonly about: string }> = [
   { value: "light", label: "Light", about: "A clear day" },
@@ -39,6 +45,36 @@ const NO_ALERTS: Readonly<Record<NonNullable<Alerts["problem"]>, string>> = {
   blocked: "Your browser doesn't let this page notify you. Allow it in the browser's settings for this site, then turn this on.",
 };
 
+/** One glove to choose. Come near and it does the thing only it does. */
+function Choice({ glove, chosen, onChoose }: { glove: Glove; chosen: boolean; onChoose: () => void }) {
+  const [near, setNear] = useState(false);
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={chosen}
+      className="look glove-choice"
+      onClick={onChoose}
+      onPointerEnter={() => setNear(true)}
+      onPointerLeave={() => setNear(false)}
+      onFocus={() => setNear(true)}
+      onBlur={() => setNear(false)}
+    >
+      <span className="glove-seat">
+        <Mitt glove={glove} mood={near ? "habit" : "idle"} scale={2} />
+      </span>
+      <span className="look-text">
+        <span className="set-label">{glove.name}</span>
+        <span className="glove-kind">{glove.kind}</span>
+        <span className="set-note">{glove.about}</span>
+      </span>
+      <span className="look-mark" aria-hidden>
+        <Icon name="check" />
+      </span>
+    </button>
+  );
+}
+
 /** How the page looks, and when it notifies the person: kept in this browser. */
 export function LookSection({
   theme,
@@ -46,16 +82,25 @@ export function LookSection({
   glove,
   onGlove,
   alerts,
+  onSaver,
 }: {
   theme: Theme;
   onTheme: (theme: Theme) => void;
   glove: "on" | "off";
   onGlove: (glove: "on" | "off") => void;
   alerts: Alerts;
+  /** Puts a saver on now: this one, or the next. */
+  onSaver: (scene?: SaverId) => void;
 }) {
   // It says hello when it is let in, and goes to sleep when it isn't wanted.
   const [mood, setMood] = useState<Mood>(glove === "on" ? "idle" : "sleep");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [worn, setWorn] = usePreference<GloveId>("glove");
+  const greet = () => {
+    clearTimeout(timer.current);
+    setMood("hello");
+    timer.current = setTimeout(() => setMood("idle"), 2_400);
+  };
   const turn = (on: boolean) => {
     onGlove(on ? "on" : "off");
     clearTimeout(timer.current);
@@ -96,7 +141,23 @@ export function LookSection({
             <Switch on={glove === "on"} label="Show the glove" onChange={turn} />
           </Line>
         </div>
+        <Unfold open={glove === "on"}>
+          <div className="looks" role="radiogroup" aria-label="Which glove">
+            {GLOVES.map((one) => (
+              <Choice
+                key={one.id}
+                glove={one}
+                chosen={one.id === worn}
+                onChoose={() => {
+                  setWorn(one.id);
+                  greet();
+                }}
+              />
+            ))}
+          </div>
+        </Unfold>
       </Group>
+      <SaverSettings onSaver={onSaver} />
       <Group title="When you're elsewhere">
         <Line label="Tell me when Mitt needs me" about={alerts.problem ? NO_ALERTS[alerts.problem] : "A notification when a session waits for your answer or is done, while you're in another window."}>
           <Switch on={alerts.on} label="Tell me when Mitt needs me" onChange={alerts.turn} disabled={alerts.problem === "none"} />

@@ -1,17 +1,24 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type PointerEvent, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type CSSProperties, type PointerEvent, type Ref } from "react";
 import { BURST, drawBurst, pieces } from "@/lib/mitt/burst";
 import { draw } from "@/lib/mitt/canvas";
 import { BODY_BOX, FRAME, type Pose } from "@/lib/mitt/draw";
-import { Life, samePose } from "@/lib/mitt/life";
+import { Life, samePose, type Perch } from "@/lib/mitt/life";
 import type { Mood } from "@/lib/mitt/moods";
+import { keepTold, readTold, STORIES, storyFor, type Cue } from "@/lib/mitt/stories";
 import { reducedMotion, useReducedMotion } from "@/lib/motion";
+import { useGlove } from "@/lib/preferences";
 import { usePlay } from "./Mitt";
 
 export interface MittHandle {
   /** Something happened: it plays this once. */
   play(mood: Mood): void;
+  /**
+   * The work gives rise to a story. It is told seldom, and only to somebody
+   * who is there to see it: `unheard` says nobody was, so it may be asked again.
+   */
+  cue(cue: Cue): "told" | "passed" | "unheard";
   /** A burst of confetti out of its cuff. */
   cheer(): void;
   /** Files are being dragged over the page, their pointer at this x on the screen. */
@@ -29,7 +36,15 @@ interface Drawn {
   readonly pose?: Pose;
   readonly x?: number;
   readonly y?: number;
+  readonly rope?: number;
 }
+
+/** What it can climb in the thread: what the person said first, then what Mitt said, then its work. */
+const PERCHES = [".said-bubble", ".reply", ".rows"] as const;
+/** A message is worth climbing from this high above the ledge, in CSS pixels; the page's edge fades this far under its top bar. */
+const WORTH = { above: 70, fade: 8 } as const;
+/** Written this lately, the person is busy. */
+const JUST_TYPED_MS = 4_000;
 
 /** How far it may stand past the ends of its ledge, so its body reaches them. */
 const REACH = { left: BODY_BOX.left - 6, right: FRAME.width - BODY_BOX.left - BODY_BOX.width - 4 } as const;
@@ -46,8 +61,13 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
   const body = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const confetti = useRef<HTMLCanvasElement>(null);
+  const line = useRef<HTMLElement>(null);
+  const glove = useGlove();
   const life = useRef<Life>(undefined);
-  life.current ??= new Life();
+  life.current ??= new Life({ glove });
+  /** The message it is on its way up, or on. */
+  const message = useRef<Element>(undefined);
+  const typed = useRef(-Infinity);
   const drawn = useRef<Drawn>({});
   const size = useRef(scale);
   size.current = scale;
@@ -61,15 +81,45 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
 
   const wake = usePlay((now) => {
     if (!shown.current) return 60_000;
+    if (life.current!.climbing) life.current!.hold(message.current && perchOn(message.current), now);
     const moment = life.current!.at(now);
     const was = drawn.current;
-    if (canvas.current && !samePose(was.pose, moment.pose)) draw(canvas.current, moment.pose, false, sewn.current);
+    if (canvas.current && !samePose(was.pose, moment.pose)) draw(canvas.current, moment.pose, false, sewn.current, life.current!.glove);
     if (body.current && (was.x !== moment.x || was.y !== moment.y)) stand(moment.x, moment.y);
+    if (line.current && (moment.rope !== (was.rope ?? 0) || (moment.rope && was.x !== moment.x))) {
+      line.current.style.height = `${moment.rope * size.current}px`;
+      line.current.style.transform = `translate3d(${(moment.x + FRAME.width / 2) * size.current}px, 0, 0)`;
+    }
+    // Its reason goes with the story, on the side where there is room for it.
+    if (body.current?.dataset.why) body.current.dataset.side = life.current!.climbing && moment.y > 0 ? "beside" : moment.x * size.current < 240 ? "left" : "right";
+    if (!life.current!.telling && body.current?.dataset.why) delete body.current.dataset.why;
     drawn.current = moment;
     return moment.next;
   });
   const stand = (x: number, y: number) => {
     if (body.current) body.current.style.transform = `translate3d(${(x + BODY_BOX.left) * size.current}px, ${-y * size.current}px, 0)`;
+  };
+
+  /** Where the edge of a message is for it, while it can be climbed: whole on the page, and high enough over the ledge. */
+  const perchOn = (element: Element): Perch | undefined => {
+    const from = ledge.current?.getBoundingClientRect();
+    const bar = element.closest(".bench")?.querySelector(".topbar")?.getBoundingClientRect();
+    if (!from || !bar || !element.isConnected) return undefined;
+    const box = element.getBoundingClientRect();
+    if (box.top - BODY_BOX.height * size.current < bar.bottom + WORTH.fade || box.top > from.top - WORTH.above / 2) return undefined;
+    // Up beside its words, not over them; then to where those begin.
+    const at = (clientX: number) => (clientX - from.left) / size.current - FRAME.width / 2;
+    return { x: at(box.left + 6), stand: at(Math.min(box.left + 32, box.right - 20)), height: (from.top - box.top) / size.current };
+  };
+  const findPerch = (): Element | undefined => {
+    const from = ledge.current?.getBoundingClientRect();
+    const page = ledge.current?.closest(".stage");
+    if (!from || !page) return undefined;
+    for (const kind of PERCHES) {
+      const there = [...page.querySelectorAll(kind)].reverse().find((element) => perchOn(element) && element.getBoundingClientRect().top < from.top - WORTH.above);
+      if (there) return there;
+    }
+    return undefined;
   };
 
   /** How wide its ledge is, in its own pixels. Under the settings that is nothing: it rests there, and stays where it stood. */
@@ -82,7 +132,7 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
 
   // A new life when motion is turned off or on; it keeps its place.
   useLayoutEffect(() => {
-    life.current = new Life({ still: reduced });
+    life.current = new Life({ still: reduced, glove: life.current!.glove });
     const { x } = drawn.current;
     let placed = false;
     const settle = () => {
@@ -127,6 +177,27 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
     life.current!.play("stretch", performance.now());
     wake();
   }, [thread, wake]);
+
+  // Another glove altogether: it takes the place of the last, and says hello.
+  useEffect(() => {
+    if (life.current!.glove === glove) return;
+    life.current!.wear(glove);
+    drawn.current = {};
+    life.current!.play("hello", performance.now());
+    wake();
+  }, [glove, wake]);
+
+  // Whoever is writing has no eyes for a story. And the message it climbs moves with the page.
+  useEffect(() => {
+    const onKey = () => (typed.current = performance.now());
+    const onScroll = () => life.current!.climbing && wake();
+    window.addEventListener("keydown", onKey, { passive: true });
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("scroll", onScroll, { capture: true });
+    };
+  }, [wake]);
 
   // Its eyes go to the pointer, or to what it was told to watch.
   useEffect(() => {
@@ -174,6 +245,26 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
     play(next) {
       life.current!.play(next, performance.now());
       wake();
+    },
+    cue(cue) {
+      const now = performance.now();
+      const being = life.current!;
+      const watched = document.hasFocus() && !document.hidden && shown.current && now - typed.current > JUST_TYPED_MS;
+      if (!watched || being.telling || being.doing === "held" || being.doing === "fall") return "unheard";
+      const climbable = reduced ? undefined : findPerch();
+      const story = storyFor(cue, {
+        glove: being.glove.id,
+        told: readTold(),
+        now: Date.now(),
+        can: (one) => (one === "climb" ? climbable !== undefined : one !== "flight" || !reduced),
+      });
+      if (!story) return "passed";
+      message.current = story === "climb" ? climbable : undefined;
+      if (!being.tell(story, now, message.current && perchOn(message.current))) return "unheard";
+      keepTold(story, Date.now());
+      if (body.current) body.current.dataset.why = STORIES[story].why;
+      wake();
+      return "told";
     },
     cheer,
     chase(clientX) {
@@ -223,6 +314,7 @@ export function MittStage({ mood, scale, thread, ref }: { mood: Mood; scale: num
 
   return (
     <div className="mitt-ledge" ref={ledge} aria-hidden>
+      {glove.rope ? <i ref={line} className="mitt-rope" style={{ "--rope": glove.rope, width: scale * 2, marginLeft: -scale } as CSSProperties} /> : null}
       <button
         ref={body}
         type="button"

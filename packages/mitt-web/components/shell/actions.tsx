@@ -35,6 +35,8 @@ export interface Does {
   readonly turnTheme: () => void;
   readonly toggleSidebar: () => void;
   readonly toggleZen: () => void;
+  /** The whole screen given to a scene. */
+  readonly saver: () => void;
   readonly zen: boolean;
   /** These need a session, or something in it. */
   readonly stop: (() => void) | undefined;
@@ -48,7 +50,7 @@ export interface Does {
 }
 
 export function usePageActions(does: Does): ReadonlyArray<PageAction> {
-  const { mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
+  const { mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
   return useMemo(() => {
     const only = (run: (() => void) | undefined, action: Omit<PageAction, "run">): PageAction[] => (run ? [{ ...action, run }] : []);
     const modes = (["plan", "build", "auto"] as const)
@@ -75,11 +77,12 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
       { name: "settings", about: "Models, keys and everything else", icon: "sliders", keys: "⌘,", run: () => settings("model") },
       { name: "help", about: "See the keys", icon: "bell", run: help },
       { name: "theme", about: "Day or night", icon: "sun", run: turnTheme },
+      { name: "saver", about: "Watch a scene while Mitt works", icon: "film", run: saver },
       { name: "zen", about: zen ? "Leave zen: show everything again" : "Zen: only the thread", icon: "globe", keys: "⌘\\", quiet: true, run: toggleZen },
       { name: "sidebar", about: "Show or hide sessions", icon: "sidebar", keys: "⌘B", quiet: true, run: toggleSidebar },
       ...only(togglePanel, { name: "details", about: "Show or hide session details", icon: "panel", keys: "⌘.", quiet: true }),
     ];
-  }, [mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
+  }, [mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
 }
 
 const OF_SETTINGS: ReadonlySet<string> = new Set(["mcp", "skills", "plugins", "permissions", "settings"]);

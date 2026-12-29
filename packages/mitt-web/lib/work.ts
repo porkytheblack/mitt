@@ -1,7 +1,7 @@
 import type { IconName, TileKind } from "@/components/ui/Icon";
-import { mcpTool } from "./describe";
+import { describe, mcpTool } from "./describe";
 import type { Mood } from "./mitt/moods";
-import type { Item, ToolItem } from "./timeline";
+import { latestTasks, type Item, type ToolItem } from "./timeline";
 
 // What a tool call is, for the eye: the tile a row wears, and what the glove
 // does while it runs.
@@ -80,13 +80,23 @@ const DOING: Partial<Record<TileKind, Mood>> = {
 };
 
 /** The call going on now: the last one without a result, unless something was said since. */
-function current(items: ReadonlyArray<Item>): ToolItem | undefined {
+export function current(items: ReadonlyArray<Item>): ToolItem | undefined {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
     if (item.kind === "tool") return item.result ? undefined : item;
     if (item.kind === "text" || item.kind === "user") return undefined;
   }
   return undefined;
+}
+
+/** What the work is at, in a few words: its own, when it keeps a list, or the call going on. */
+export function doingNow(items: ReadonlyArray<Item>): string {
+  const task = latestTasks(items).find(({ status }) => status === "in_progress");
+  if (task) return task.activeForm ?? task.content;
+  const tool = current(items);
+  if (!tool) return "Thinking";
+  const { verb, target } = describe(tool);
+  return [verb, target].filter(Boolean).join(" ");
 }
 
 /** What the glove does for a session in this state. */

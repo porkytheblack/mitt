@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { noticeLine } from "../lib/notices";
 import { activeTasks } from "../lib/activity";
-import { applyEvents, type Item } from "../lib/timeline";
-import type { MittEvent } from "../lib/types";
+import { applyEvents, askedElsewhere, callOf, type Item } from "../lib/timeline";
+import type { Approval, MittEvent } from "../lib/types";
 
 let sequence = 0;
 const event = (type: string, data: Record<string, unknown> = {}) =>
@@ -69,4 +69,13 @@ test("a call the transcript has already is going on once the run's events say th
   const items = applyEvents(stored, [event("tool_use", { id: "call-1", uid: "u1", name: "bash" }), event("tool_use", { id: "call-2", uid: "u2", name: "bash" })]);
   assert.equal(items.length, 2);
   assert.deepEqual(activeTasks(items).map(({ label, command, callUid }) => [label, command, callUid]), [["Watch the tide", "sleep 90", "u2"]]);
+});
+
+test("what another session waits for is told from this one's, answered or not", () => {
+  const ask = (id: string, conversationId: string, status: Approval["status"] = "pending"): Approval => ({ id, runId: "r", agentId: "a", conversationId, toolName: "bash", toolInput: {}, status });
+  const waiting = [ask("1", "here"), ask("2", "there"), ask("3", "helper")];
+  const ids = (items: ReadonlyArray<Item>) => askedElsewhere(waiting, items, "here").map(({ key }) => key);
+  assert.deepEqual(ids([]), ["2", "3"]);
+  // One of a helper's that the thread shows, answered a moment ago.
+  assert.deepEqual(ids([callOf(ask("3", "helper", "approved"))]), ["2"]);
 });
