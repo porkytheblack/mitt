@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { openLine, type OpenLine, type OpenLineOptions } from "../line/index.js";
 import type { Process } from "./computer.js";
 import { complaintOf } from "./output.js";
@@ -10,10 +11,18 @@ import { complaintOf } from "./output.js";
 
 /** How long a carrier may stay once its line is over: the other end has things to put away. */
 const AWAY_MS = 5_000;
+/** How long a carrier that has nothing more to pass on may take to say why. */
+const LAST_WORDS_MS = 1_000;
 
 /** Opens the line that a program was started to carry. Once that is over, or came to nothing, the program goes too. */
 export async function openLineOver(carrier: Process, options?: OpenLineOptions): Promise<OpenLine> {
-  const opening = openLine({ from: carrier.stdout, to: carrier.stdin, whyNot: complaintOf(carrier) }, options);
+  const complaint = complaintOf(carrier);
+  // What it passes on may end before its complaint is here, which is all here once it has exited.
+  const whyNot = async () => {
+    await Promise.race([carrier.exited, sleep(LAST_WORDS_MS, undefined, { ref: false })]).catch(() => undefined);
+    return complaint();
+  };
+  const opening = openLine({ from: carrier.stdout, to: carrier.stdin, whyNot }, options);
   const over = () => seeOff(carrier);
   opening.then(({ line }) => line.lost).then(over, over);
   return opening;

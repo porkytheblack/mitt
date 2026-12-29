@@ -272,7 +272,12 @@ test("work on a line goes on at once, and a slow reader holds up only itself", a
   await writeFile(join(root, "file"), "still here");
   const answers = await Promise.all(Array.from({ length: 500 }, () => computer.files.readFile(join(root, "file"), "utf8")));
   assert.ok(answers.every((answer) => answer === "still here"));
-  assert.ok(flood.stdout.readableLength <= 4 * 1024 * 1024, "no more comes in than there is room for");
+  const waiting = async (): Promise<number> => {
+    const before = flood.stdout.readableLength;
+    await sleep(200);
+    return flood.stdout.readableLength === before ? before : waiting();
+  };
+  assert.ok((await waiting()) <= 6 * 1024 * 1024, "no more comes in than there is room for: a window of 4 MB, and half as much");
   flood.stop();
   flood.stdout.resume();
   flood.stderr.resume();
@@ -320,6 +325,14 @@ test("what carries a line goes when that is over, also when it has to be made to
   (await computerOf(deaf)).close();
   const ends = await Promise.all([endless.exited, deaf.exited]);
   assert.deepEqual(ends.map(({ signal }) => signal), ["SIGTERM", "SIGTERM"]);
+});
+
+test("a carrier that passes nothing on is waited for until it has said why", async () => {
+  const start = (script: string) => thisComputer.start("sh", ["-c", script], { input: true });
+  const late = await start("exec 1>&-; sleep 0.2; echo 'No such container: box' >&2; exit 1");
+  await assert.rejects(computerOf(late), { message: "No such container: box" });
+  const silent = await start("exit 1");
+  await assert.rejects(computerOf(silent), { message: "The line to the machine ended." });
 });
 
 test("shows a list of programs a name instead of the whole program", { skip: platform() === "darwin" && "macOS shows what a program was started with" }, async (t) => {

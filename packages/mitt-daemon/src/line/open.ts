@@ -6,7 +6,7 @@ export interface LineEnds {
   readonly from: Readable;
   readonly to: Writable;
   /** What there is to know when it ends before a word was said, such as a container that isn't there. */
-  readonly whyNot?: () => string | undefined;
+  readonly whyNot?: () => string | undefined | Promise<string | undefined>;
 }
 
 export interface OpenLineOptions {
@@ -46,7 +46,11 @@ export function openLine({ from, to, whyNot }: LineEnds, { opened = nothingToAsk
       reject(error);
     };
     /** It ended. Before the hello, what it said instead tells more. */
-    const ended = () => over((before && (whyNot?.() || before.toString("utf8")).trim().slice(-TOLD_CHARS)) || "The line to the machine ended.");
+    const ended = async () => {
+      const said = before?.toString("utf8");
+      const why = said === undefined ? undefined : (await whyNot?.()) || said;
+      over(why?.trim().slice(-TOLD_CHARS) || "The line to the machine ended.");
+    };
     const timer = setTimeout(() => over("The machine didn't answer in time."), helloMs);
     from.on("data", (bytes: Buffer) => {
       if (!before) return line.take(bytes);
@@ -66,8 +70,8 @@ export function openLine({ from, to, whyNot }: LineEnds, { opened = nothingToAsk
       if (rest.length > 0) line.take(rest);
     });
     from.on("error", (error) => over(`The line to the machine broke: ${error.message}`));
-    from.on("end", ended);
-    from.on("close", ended);
+    from.on("end", () => void ended());
+    from.on("close", () => void ended());
   });
 }
 

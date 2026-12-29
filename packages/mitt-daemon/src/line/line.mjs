@@ -7,8 +7,9 @@ import { Readable, Writable } from "node:stream";
  * carries messages and streams of bytes, and closes with the answer.
  *
  * A frame is its size (4 bytes), its kind (1), its channel (4) and what it
- * carries. No stream runs further ahead of its reader than the line's window,
- * so a slow reader holds up its own stream and no other.
+ * carries. No stream runs further ahead of its reader than the line's window
+ * and half as much again: more is asked for while less than that half waits to
+ * be read. So a slow reader holds up its own stream and no other.
  *
  * Neither side trusts the other: a frame that breaks the rules ends the line.
  */
