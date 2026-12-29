@@ -44,7 +44,7 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
   const told: string[] = [];
   const standing = (id: string): StandingState => {
     if (id !== PARTNER) throw new NotFoundError(`No standing agent ${id}.`);
-    return { ...agent, id, route: id, threadId: `${id}-thread`, running: false };
+    return { ...agent, id, route: id, workspaceId: `standing-${id}`, threadId: `${id}-thread`, running: false };
   };
 
   const project = (id: string): Kept => {

@@ -3,6 +3,7 @@ import type { ThreadMachine } from "mitt-daemon/plugins/machines";
 import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
 import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
+import type { Initiative } from "../partner/preferences.js";
 import type { KitList } from "../setup/types.js";
 
 /*
@@ -23,7 +24,16 @@ export interface Listener {
    * sessions get on, so it never waits for one.
    */
   readonly page?: string;
+  /** What one of Mitt's own agents does once a session is done. Default: act. */
+  readonly initiative?: Initiative;
 }
+
+/** What it does with what came of it, besides telling the person. */
+const ONWARD: Readonly<Record<Initiative, string>> = {
+  act: ", and take the next step they would want, or offer it",
+  offer: ", and offer the next step they would want",
+  none: "",
+};
 
 /** What one of Mitt's own agents does instead of waiting. */
 export const TOLD = "You are told when it is done or needs something.";
@@ -128,7 +138,7 @@ function next({ state, approvals }: ThreadState, listener: Listener): string[] {
       return waiting(approvals, listener);
     case "done":
       return listener.page === undefined
-        ? ["Give your user what came of it, and take the next step they would want, or offer it. mitt_send gives it more to do, or the answer to what it asks."]
+        ? [`Give your user what came of it${ONWARD[listener.initiative ?? "act"]}. mitt_send gives it more to do, or the answer to what it asks.`]
         : ["mitt_send gives it more to do, or the answer to what it asks."];
     case "failed":
     case "stopped":

@@ -9,7 +9,7 @@ import type { Output } from "./results";
 import type { Place } from "./routes";
 import { terminalFetch } from "./terminals";
 import type { Item, NoteItem, ToolItem, UserItem } from "./timeline";
-import type { ListedSession } from "./types";
+import type { ListedSession, Thinking } from "./types";
 
 // The person's own agent. It has one conversation, of which the page shows
 // what the two of them say to each other: the person's messages, what the agent
@@ -29,6 +29,26 @@ export interface PartnerView {
   /** When the morning brief comes: "08:00". */
   readonly brief: string;
   readonly briefOn: boolean;
+  /** `provider/model`, when it has one of its own. Otherwise it goes by the one for new sessions, as with `thinking`. */
+  readonly model?: string;
+  readonly thinking?: Thinking;
+  readonly initiative: Initiative;
+  /** Whether it answers what its sessions ask when that is plainly what the person wants. */
+  readonly answers: boolean;
+  /** How the person wants it to work, in their words. */
+  readonly instructions?: string;
+}
+
+/** What it does once something is done: takes the next step by itself, offers it, or neither. */
+export type Initiative = "act" | "offer" | "none";
+
+/** One of the short entries it keeps of the person. */
+export interface Remembered {
+  readonly id: string;
+  readonly section: string;
+  readonly title?: string;
+  readonly content: string;
+  readonly updatedAt: string;
 }
 
 /** `null` goes back to the default. */
@@ -38,6 +58,11 @@ export interface PartnerChange {
   readonly timeZone?: string;
   readonly brief?: string;
   readonly briefOn?: boolean;
+  readonly model?: string | null;
+  readonly thinking?: Thinking | null;
+  readonly initiative?: Initiative;
+  readonly answers?: boolean;
+  readonly instructions?: string | null;
 }
 
 /** A session one of its messages is about. */

@@ -1,5 +1,5 @@
 import type { Answer, Visit } from "../../../src/mcp/tools.js";
-import { toolsFor } from "../../../src/mcp/tools.js";
+import { mayAnswer, toolsFor } from "../../../src/mcp/tools.js";
 import type { PartnerContext } from "../run-context.js";
 import { spoken, type AnyTool } from "./tool.js";
 
@@ -9,4 +9,4 @@ const inWords = (answer: Answer): string => (typeof answer === "string" ? answer
 /** The tools other agents drive Mitt with, for this one, which is told how its sessions get on. */
 export const sessionTools = ({ mitt, roots, setting }: PartnerContext): AnyTool[] =>
   toolsFor(setting).map(({ name, description, takes, run }) =>
-    spoken({ name, description, takes, run: async (given, signal) => inWords(await run(given, { mitt, roots, approve: setting.approve, signal } satisfies Visit)) }));
+    spoken({ name, description, takes, run: async (given, signal) => inWords(await run(given, { mitt, roots, approve: mayAnswer(setting), signal } satisfies Visit)) }));

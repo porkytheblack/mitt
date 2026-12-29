@@ -4,9 +4,13 @@ import { z } from "zod";
 import { DaemonError, type ThreadNews, type ThreadState } from "mitt-daemon/client";
 import { sessionNews } from "../agents/partner/news.js";
 import { partnerPrompt } from "../agents/partner/prompt.js";
+import type { PartnerContext } from "../agents/partner/run-context.js";
+import { preferencesTool } from "../agents/partner/tools/preferences.js";
 import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
+import { memoryOf } from "../src/partner/memory.js";
 import { preferencesOf } from "../src/partner/preferences.js";
+import type { Listener } from "../src/mcp/say.js";
 import { toolsFor, type Setting } from "../src/mcp/tools.js";
 import { PREFERENCES_SOURCE } from "../src/protocol.js";
 import type { WebConfig } from "../src/project/web-config.js";
@@ -36,7 +40,7 @@ describe("times as the person says them", () => {
 describe("what the person's agent goes by", () => {
   test("is Mitt, with a brief at eight, until they say otherwise", () => {
     const { timeZone, ...rest } = preferencesOf({ name: "Mitt", settings: {} });
-    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true });
+    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true, initiative: "act", answers: true });
     assert.equal(timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -44,7 +48,7 @@ describe("what the person's agent goes by", () => {
     const { api } = await scene(t);
     await api.call("partner.set", { name: "Ada", person: "Sam", timeZone: "Europe/Rome" });
     await api.call("partner.set", { brief: "07:15", briefOn: false });
-    assert.deepEqual(await api.call("partner.get"), { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false });
+    assert.deepEqual(await api.call("partner.get"), { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true });
     const { person, brief } = await api.call<{ person?: string; brief: string }>("partner.set", { person: null, brief: null });
     assert.deepEqual([person, brief], [undefined, "08:00"]);
     assert.deepEqual(api.told, Array(3).fill(`partner ${PREFERENCES_SOURCE}`));
@@ -56,7 +60,43 @@ describe("what the person's agent goes by", () => {
     await assert.rejects(api.call("partner.set", { brief: "8" }), refusal(/looks like 08:00/));
     await assert.rejects(api.call("partner.set", { name: "  " }), refusal(/name/));
     await assert.rejects(api.call("partner.set", { mood: "good" }), refusal(/mood/));
+    await assert.rejects(api.call("partner.set", { model: "opus" }), refusal(/provider\/model/));
+    await assert.rejects(api.call("partner.set", { initiative: "everything" }), refusal(/initiative/));
     assert.deepEqual(api.told, []);
+  });
+
+  test("a model of its own is one that can be called", async (t) => {
+    const { api } = await scene(t, { config: { model: "openrouter/plain", providers: { openrouter: { apiKey: "made-up-key" } } }, secrets: ["made-up-key"] });
+    await assert.rejects(api.call("partner.set", { model: "anthropic/some-model" }), refusal(/No apiKey/));
+    const { model, thinking } = await api.call<{ model?: string; thinking?: string }>("partner.set", { model: "openrouter/quick", thinking: "low" });
+    assert.deepEqual([model, thinking], ["openrouter/quick", "low"]);
+    const now = await api.call<object>("partner.set", { model: null, thinking: null });
+    assert.deepEqual([Object.hasOwn(now, "model"), Object.hasOwn(now, "thinking")], [false, false]);
+  });
+
+  test("what it may do and what it costs, it can't change itself", () => {
+    const { set_preferences: own } = Object.fromEntries([preferencesTool({} as PartnerContext)].map((tool) => [tool.name, tool]));
+    const taken = own!.inputSchema as z.ZodObject;
+    assert.deepEqual(Object.keys(taken.shape).sort(), ["brief", "briefOn", "name", "person", "timeZone"]);
+  });
+});
+
+describe("what it remembers", () => {
+  test("is there for the person to read, and to take out", async (t) => {
+    const { api } = await scene(t);
+    assert.deepEqual(await api.call("partner.memory"), []);
+    const memory = await memoryOf({ workspaceId: "standing-partner", agentId: "partner" });
+    const from = { source: "test", actor: "test", timestamp: new Date().toISOString() };
+    const { id } = await memory.set({ section: "people", title: "Sister", content: "Her name is Ada.", pinned: true }, from);
+    await memory.set({ section: "habits", content: "Reads in the morning.", pinned: true }, from);
+    const other = await memoryOf({ workspaceId: "standing-other", agentId: "other" });
+    await other.set({ section: "people", content: "Somebody else's.", pinned: true }, from);
+
+    const entries = await api.call<{ id: string; section: string; title?: string; content: string }[]>("partner.memory");
+    assert.deepEqual(entries.map(({ section, title, content }) => [section, title, content]).sort(), [["habits", undefined, "Reads in the morning."], ["people", "Sister", "Her name is Ada."]]);
+    assert.deepEqual((await api.call<{ section: string }[]>("partner.forget", { id })).map(({ section }) => section), ["habits"]);
+    await assert.rejects(api.call("partner.forget", { id }), /doesn't remember that/);
+    assert.equal((await other.list()).length, 1);
   });
 });
 
@@ -64,8 +104,8 @@ describe("what it hears of a session", () => {
   const session: ThreadState = { instanceId: "p", threadId: "s1", title: "Fix the sum", root: "/work/shop", state: "done", approvals: [], reply: "Fixed." };
   const approval = { id: "a1", runId: "r", tool: "bash", input: { command: "git push" }, since: new Date().toISOString() };
   const news = (state: ThreadNews["state"], approvals: string[] = []): ThreadNews => ({ instanceId: "p", threadId: "s1", state, approvals });
-  const hear = (what: ThreadNews, now: ThreadState | Error) =>
-    sessionNews(what, { state: async () => { if (now instanceof Error) throw now; return now; } });
+  const hear = (what: ThreadNews, now: ThreadState | Error, listener: Listener = { approve: true }) =>
+    sessionNews(what, { state: async () => { if (now instanceof Error) throw now; return now; } }, listener);
 
   test("is how it stands now, with nothing to wait for or open", async () => {
     const done = await hear(news("done"), session);
@@ -83,6 +123,14 @@ describe("what it hears of a session", () => {
     assert.match(theirs!, /Only your user can allow this; you may deny it:\n- approval "a1".*git push.*\nAsk them/);
     assert.doesNotMatch(theirs!, /You may answer/);
     for (const text of [own, theirs]) assert.doesNotMatch(text!, /mitt_wait|undefined/);
+  });
+
+  test("goes by what the person lets it do by itself", async () => {
+    const asks = await hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [approval], reply: undefined }, { approve: false });
+    assert.match(asks!, /Only your user can allow this:\n- approval "a1"/);
+    assert.doesNotMatch(asks!, /You may answer|you may deny/);
+    assert.match((await hear(news("done"), session, { approve: true, initiative: "offer" }))!, /what came of it, and offer the next step they would want\. mitt_send/);
+    assert.match((await hear(news("done"), session, { approve: true, initiative: "none" }))!, /what came of it\. mitt_send/);
   });
 
   test("is nothing once the person has answered, or the session is gone", async () => {
@@ -104,6 +152,13 @@ describe("the tools it drives sessions with", () => {
   test("are those of any driver that may answer for the person, but it looks where they wait", () => {
     assert.deepEqual(named(setting), ["mitt_projects", "mitt_start", "mitt_send", "mitt_look", "mitt_read", "mitt_answer", "mitt_output", "mitt_stop"]);
     assert.deepEqual(named({ ...setting, isTold: false }), ["mitt_projects", "mitt_start", "mitt_send", "mitt_wait", "mitt_read", "mitt_answer", "mitt_output", "mitt_stop"]);
+  });
+
+  test("leave the answers to the person, if they want that, and auto mode as it is", () => {
+    const passesOn = { ...setting, answers: false };
+    assert.equal(named(passesOn).includes("mitt_answer"), false);
+    const told = JSON.stringify(toolsFor(passesOn).map(({ takes }) => z.toJSONSchema(z.strictObject(takes))));
+    assert.match(told, /auto has a reviewer answer what build would ask, and leaves the rest to your user/);
   });
 
   test("tell it nowhere to wait, and where sessions work", () => {
@@ -157,5 +212,24 @@ describe("the web, for the person's agent", () => {
     const free = told({ services: { parallel: { ...parallel, ask: false } } });
     assert.match(free, /put it on the clock with remind/);
     assert.doesNotMatch(free, /and each longer research|made-up/);
+  });
+});
+
+describe("what its instructions say", () => {
+  const told = (settings: Record<string, unknown>) => partnerPrompt(preferencesOf({ name: "Mitt", settings }));
+
+  test("goes as far by itself as the person lets it", () => {
+    assert.match(told({}), /settle it yourself with mitt_answer[^]*do it before they ask/);
+    const offers = told({ initiative: "offer" });
+    assert.match(offers, /offer it with the result[^]*Begin none of it before they say so/);
+    assert.doesNotMatch(offers, /do it before they ask/);
+    const waits = told({ initiative: "none", answers: false });
+    assert.match(waits, /your user wants to give it themselves, every time[^]*offer nothing/);
+    assert.doesNotMatch(waits, /mitt_answer|do it before they ask|undefined/);
+  });
+
+  test("the person's own words come after Mitt's, and before what is always asked first", () => {
+    assert.match(told({ instructions: "Keep it to one line." }), /What you keep:[^]*in their own words[^]*\nKeep it to one line\.\n\nAsk first:/);
+    assert.doesNotMatch(told({}), /in their own words\. Where|undefined/);
   });
 });

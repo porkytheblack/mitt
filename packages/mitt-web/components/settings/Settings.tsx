@@ -5,12 +5,14 @@ import type { Alerts } from "@/lib/alerts";
 import type { EventHub, HubStatus } from "@/lib/hub";
 import { homePath } from "@/lib/describe";
 import { useDirection } from "@/lib/motion";
+import type { Partner } from "@/lib/partner";
 import type { Theme } from "@/lib/preferences";
 import { SECTIONS, type Place, type SettingsPlace } from "@/lib/routes";
 import type { SetupState } from "@/lib/setup";
 import type { ConfigView, DaemonInfo, ListedSession, Project } from "@/lib/types";
 import { Icon, NameTile, Tile } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
+import { AgentSection } from "./Agent";
 import { AutoSection } from "./Auto";
 import { BrowserSection } from "./Browser";
 import { DaemonSection } from "./Daemon";
@@ -94,6 +96,7 @@ export interface SettingsPageProps {
   readonly glove: "on" | "off";
   readonly onGlove: (glove: "on" | "off") => void;
   readonly alerts: Alerts;
+  readonly partner: Partner;
   /** Starts a session that writes a new kit. */
   readonly onMakeKit: () => void;
   /** The daemon's events, for what changes by itself. */
@@ -103,7 +106,7 @@ export interface SettingsPageProps {
 }
 
 /** One section of the settings. What it can say about one project, it says about the one chosen at its head. */
-export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, onMakeKit, events, sessions, onOpen }: SettingsPageProps) {
+export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, partner, onMakeKit, events, sessions, onOpen }: SettingsPageProps) {
   const { section } = place;
   const { label, about, kind, icon, scoped } = SECTION[section];
   const project = useMemo(() => projects.find((item) => item.id === place.projectId), [projects, place.projectId]);
@@ -119,6 +122,8 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
     switch (section) {
       case "model":
         return config ? <ModelSection config={config} onConfig={onConfig} /> : null;
+      case "agent":
+        return <AgentSection partner={partner} config={config} />;
       case "auto":
         return config ? <AutoSection config={config} onConfig={onConfig} /> : null;
       case "browser":

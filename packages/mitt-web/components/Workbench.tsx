@@ -578,6 +578,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               box={letterBox}
               hub={hubStatus}
               onMenu={toggleSidebar}
+              onSettings={() => openSettings("agent")}
               sessions={sessions.sessions}
               waiting={sessions.waiting}
               asks={sessions.asks}
@@ -607,6 +608,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               glove={glove}
               onGlove={setGlove}
               alerts={alerts}
+              partner={partner}
               onMakeKit={makeKit}
               events={hub}
               sessions={sessions.sessions}

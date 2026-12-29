@@ -193,6 +193,7 @@
 
 .set-line + .set-line,
 .set-pad + .set-line,
+.set-line + .set-pad,
 .unfold .set-line,
 li + li > .set-line {
   border-top: 1px solid var(--line);
@@ -239,6 +240,43 @@ li + li > .set-line {
 
 .set select {
   width: auto;
+}
+
+.set-input {
+  width: 220px;
+  min-height: 38px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 11px;
+  outline: none;
+  background: var(--bg-hover);
+  color: var(--text);
+  transition: box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.set-input[type="time"] {
+  width: auto;
+}
+
+.set-input::placeholder {
+  color: var(--text-3);
+}
+
+.set-input:focus {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 2px var(--focus);
+}
+
+/* Words somebody wrote, all of them and as they wrote them. */
+.set-words {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.set-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .set select,

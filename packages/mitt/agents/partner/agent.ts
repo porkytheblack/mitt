@@ -1,13 +1,11 @@
 import { frameworkBlock } from "glove-core";
 import { composeAgent, defineAgent } from "glove-foundry";
-import { settingsOf } from "mitt-daemon/client";
 import { partnerDemo } from "../../src/models/demo.js";
 import { mittModel } from "../../src/models/index.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { shownIn } from "../../src/partner/clock.js";
-import { preferencesOf } from "../../src/partner/preferences.js";
+import { preferencesIn } from "../../src/partner/preferences.js";
 import { readUserConfig } from "../../src/project/config.js";
-import { APP_NAME } from "../../src/protocol.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
 import { eventFormatter, prepareEvent } from "./news.js";
 import personal from "./personal.memory.js";
@@ -38,7 +36,7 @@ export default defineAgent({
     const config = await readUserConfig();
     const demo = partnerDemo();
     if (demo) return mittModel(config, demo);
-    const { id, provider, thinking, info } = await sessionModel(config, {}, ctx.controls.signal);
+    const { id, provider, thinking, info } = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
     meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
     return mittModel(config, undefined, { model: id, thinking, info });
   },
@@ -66,6 +64,3 @@ export default defineAgent({
     "Drop: work that is finished and was told, and small talk.",
   ].join("\n"),
 });
-
-const preferencesIn = ({ name, context }: { readonly name?: string; readonly context: Readonly<Record<string, unknown>> }) =>
-  preferencesOf({ name: name ?? APP_NAME, settings: settingsOf(context) });

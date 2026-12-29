@@ -70,7 +70,7 @@ const nobodyIsTold = () => until("the watches to end", async () => (await readdi
 describe("an agent without a project", () => {
   test("is there with one thread, before anybody speaks to it, and is no project", async () => {
     const { running, ...is } = await helper();
-    assert.deepEqual(is, { id: "helper", route: "talker", name: "Helper", threadId: "helper-thread", settings: { mood: "good" } });
+    assert.deepEqual(is, { id: "helper", route: "talker", name: "Helper", workspaceId: "standing-helper", threadId: "helper-thread", settings: { mood: "good" } });
     assert.equal(running, false);
     assert.deepEqual(await client.instances(), []);
     assert.deepEqual(await client.recentThreads(), []);

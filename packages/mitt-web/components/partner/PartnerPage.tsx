@@ -17,7 +17,6 @@ import { Icon } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
 import { LetterBox, type LetterBoxHandle } from "./LetterBox";
 import { LetterView, type LetterSessions } from "./LetterView";
-import { PartnerTray } from "./PartnerTray";
 import { SessionCard } from "./SessionCard";
 import { terminalView } from "./Terminal";
 
@@ -32,6 +31,7 @@ interface PartnerPageProps extends LetterSessions {
   /** The daemon can take any file as it is. */
   readonly anyFile: boolean;
   readonly onMenu: () => void;
+  readonly onSettings: () => void;
 }
 
 /** The conversation with the person's own agent, once it is there. */
@@ -41,10 +41,9 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sessions }: PartnerPageProps & { view: PartnerView }) {
-  const { letters, state, loading, send, stop, change, terminals } = partner;
+function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+  const { letters, state, loading, send, stop, terminals } = partner;
   const { running, items, error } = state;
-  const settings = useTray("partner");
   const follow = useFollow("partner");
   const dock = useRef<HTMLDivElement>(null);
   const sentFrom = useRef<DOMRect>(undefined);
@@ -103,7 +102,7 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sess
             Reconnecting…
           </span>
         ) : null}
-        <button type="button" className="icon-button" data-tray="partner" aria-expanded={settings.open} aria-label={`What ${view.name} goes by`} title="Its name, and the morning brief" onClick={(event) => settings.show(event.currentTarget)}>
+        <button type="button" className="icon-button" aria-label={`Settings for ${view.name}`} title="How it works for you, and what it remembers" onClick={onSettings}>
           <Icon name="sliders" />
         </button>
       </header>
@@ -164,7 +163,6 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sess
           </div>
         </div>
       </div>
-      <PartnerTray tray={settings} view={view} onChange={change} />
       <Tray tray={whole} title={file ? titleOf(file.output) : ""} width={720}>
         {file ? <ResultWhole key={`${file.output.id}:${file.output.version}`} sessionId={file.sessionId} output={file.output} /> : null}
       </Tray>

@@ -31,8 +31,10 @@ export interface Tool<Takes extends z.ZodRawShape = z.ZodRawShape> {
 
 /** What the tools are made for. */
 export interface Setting {
-  /** Whether the driver may answer for the person. */
+  /** Whether the driver may answer for the person, and so use auto mode. */
   readonly approve: boolean;
+  /** Whether it is to answer what a session asks, if it may. Default: yes. */
+  readonly answers?: boolean;
   /** Whose Mitt it is, in words: `this computer`. */
   readonly where: string;
   /** Where files come from and results go on this computer. */
@@ -48,6 +50,9 @@ export interface Setting {
   /** The driver is one of Mitt's own agents, which the daemon tells how its sessions get on. */
   readonly isTold?: boolean;
 }
+
+/** Whether what a session asks is the driver's to answer, or all of it the person's. */
+export const mayAnswer = ({ approve, answers = true }: Setting): boolean => approve && answers;
 
 /** Lets a tool's `run` know what it takes, among others that take something else. */
 const tool = <Takes extends z.ZodRawShape>(one: Tool<Takes>): Tool => one as unknown as Tool;
@@ -79,7 +84,7 @@ export const toolsFor = (setting: Setting): Tool[] => [
   send(setting),
   setting.isTold ? look : wait(),
   read,
-  ...(setting.approve ? [answer(setting)] : []),
+  ...(mayAnswer(setting) ? [answer(setting)] : []),
   setting.isTold ? peruse : output(setting),
   stop,
 ];
@@ -98,8 +103,8 @@ const projects = ({ where, project }: Setting): Tool => tool({
 });
 
 const modes = ({ approve }: Setting) => z.enum(approve ? ["build", "plan", "auto"] : ["build", "plan"]).optional();
-const about = ({ approve }: Setting): string =>
-  `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${approve ? "; auto has a reviewer answer what build would ask, and leaves the rest to you" : ""}`;
+const about = (setting: Setting): string =>
+  `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${setting.approve ? `; auto has a reviewer answer what build would ask, and leaves the rest to ${mayAnswer(setting) ? "you" : "your user"}` : ""}`;
 
 const defaultProject = ({ project, makesFolders }: Setting): string => {
   if (project) return `. Default: ${project}`;

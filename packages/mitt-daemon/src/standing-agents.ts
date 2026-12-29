@@ -20,6 +20,8 @@ export interface StandingState {
   readonly id: string;
   readonly route: string;
   readonly name: string;
+  /** The Foundry workspace it is in, by itself. */
+  readonly workspaceId: string;
   readonly threadId: string;
   /** What clients keep on it for the app to read. */
   readonly settings: Settings;
@@ -113,6 +115,7 @@ export class StandingAgents {
       id: agent.id,
       route: agent.route,
       name: instance.name ?? agent.name,
+      workspaceId: instance.workspaceId,
       threadId: threadOf(agent.id),
       settings: settingsOf(instance.context),
       running: runs.some(({ agentId, status }) => agentId === agent.id && (status === "pending" || status === "running")),

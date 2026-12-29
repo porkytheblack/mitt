@@ -2,9 +2,9 @@ import type { EventFormatter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mitt-daemon/client";
 import { Readings, isPerson } from "../../src/events.js";
-import { tellState } from "../../src/mcp/say.js";
+import { tellState, type Listener } from "../../src/mcp/say.js";
 import { PREFERENCES_SOURCE } from "../../src/protocol.js";
-import { OWN_AGENT, contextOf, heardThem, hostDaemon } from "./run-context.js";
+import { contextOf, heardThem, hostDaemon, listenerOf, preferencesNow } from "./run-context.js";
 import { isTap } from "./terminals.js";
 
 /*
@@ -14,14 +14,14 @@ import { isTap } from "./terminals.js";
  */
 
 /** How a session stands now, which is what counts by the time its news is read; undefined when that is no news any more. */
-export async function sessionNews({ threadId, state: then, approvals }: ThreadNews, daemon: Pick<DaemonClient, "state">): Promise<string | undefined> {
+export async function sessionNews({ threadId, state: then, approvals }: ThreadNews, daemon: Pick<DaemonClient, "state">, listener: Listener): Promise<string | undefined> {
   const now = await daemon.state(threadId).catch((error: unknown) => {
     if (error instanceof DaemonError && error.status === 404) return undefined;
     throw error;
   });
   // The person has answered meanwhile, or deleted it.
   if (!now || (then === "waiting" && !now.approvals.some(({ id }) => approvals.includes(id)))) return undefined;
-  const told = tellState(now, OWN_AGENT);
+  const told = tellState(now, listener);
   return then !== "waiting" && now.state === "working" ? `${told}\n\nThe turn you gave it is over: this is another one, begun since.` : told;
 }
 
@@ -35,7 +35,8 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     return { suppress: "it is done without the model" };
   }
   if (event.source === THREAD_NEWS) {
-    const say = await sessionNews(event.metadata as unknown as ThreadNews, await hostDaemon());
+    const daemon = await hostDaemon();
+    const say = await sessionNews(event.metadata as unknown as ThreadNews, daemon, listenerOf(await preferencesNow(daemon)));
     return say === undefined ? { suppress: "it is settled" } : { say };
   }
   if (isPerson(event)) await heardThem();

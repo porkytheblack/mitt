@@ -138,7 +138,7 @@ const app: DaemonApp = {
 };
 ```
 
-There is one instance of each, of its own definition, with one thread. The daemon makes them as it starts, so clients can show and message them before anything was said. They are no projects: they have no folder, plugins don't hear of their turns, and lists of projects and threads leave them out. `GET /daemon/standing` answers with each one's `id`, `route`, `name`, `threadId`, `settings` and whether it is `running`, and its thread is read and written to through Foundry's API like any conversation.
+There is one instance of each, of its own definition, with one thread. The daemon makes them as it starts, so clients can show and message them before anything was said. They are no projects: they have no folder, plugins don't hear of their turns, and lists of projects and threads leave them out. `GET /daemon/standing` answers with each one's `id`, `route`, `name`, `workspaceId`, `threadId`, `settings` and whether it is `running`, and its thread is read and written to through Foundry's API like any conversation.
 
 An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, and `tell(id, { id, source, content, metadata? })`, which hands the agent an event. It joins the turn under way or starts one, and an event with an id it has had is dropped.
 

@@ -552,7 +552,19 @@ Beside the sessions there is one agent that is yours rather than a project's. It
 - **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
 - **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
 
-What it is called, what it calls you, your time zone, and when the brief comes, or whether it does, you change on its page or by telling it. It runs on [your model](#models). Each message and each brief costs what a small turn costs.
+You set it up under **Personal agent** in the settings on the web page:
+
+| | |
+| --- | --- |
+| Its name, what it calls you, your time zone | also by telling it |
+| The morning brief | when it comes, or that it doesn't; also by telling it |
+| When something is done | it takes the next step by itself, only offers it, or stops there |
+| Answers its sessions for you | whether it allows what plainly belongs to what you asked for, or puts every such question to you |
+| In your own words | how you want it to work. It has this before it every time |
+| Model and thinking | its own, or the same as [new sessions](#models) |
+| What it remembers | all of its entries, each of which you can have it forget |
+
+Each message and each brief costs what a small turn costs.
 
 ## Work from programs and other agents
 
@@ -757,7 +769,8 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
 | `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
-| `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default |
+| `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
+| `partner.memory`, `partner.forget { id }` | what it remembers of you |
 | `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
 
 No answer holds the value of a key, an `env` variable or a header, not even part of one: clients get their names, and whether a key is set. A command, argument or address that looks like it carries a key shows `[redacted]` in its place, and a server saved back that way keeps what it had. Only the trust list has a project's commands whole, because there you decide whether they run.
@@ -793,7 +806,7 @@ src/daemon/              Mitt as a daemon app (projects, what waits for trust, w
                          for clients (methods/), the web front's servers (web/), starting it, moving old sessions in
 src/setup/               what extends Mitt, as clients see and change it: skills, commands, agents, plugins,
                          MCP servers, permissions
-src/partner/             what your own agent goes by, and times as you say them
+src/partner/             what your own agent goes by and remembers, and times as you say them
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
                          load.ts reads all a project is worked on with

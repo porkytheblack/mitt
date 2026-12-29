@@ -27,7 +27,7 @@ import type { Changes, LookedAt, PluginDetails, PluginLook, SkillLook, TakenAt, 
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
-import type { PartnerChange, PartnerView } from "./partner";
+import type { PartnerChange, PartnerView, Remembered } from "./partner";
 import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
 import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
@@ -131,6 +131,10 @@ export const api = {
   // ── The person's own agent (lib/partner.ts) ──────────────────────────────
   partner: () => app<PartnerView>("partner.get"),
   setPartner: (change: PartnerChange) => app<PartnerView>("partner.set", { ...change }),
+  /** What it remembers of the person, the latest first. */
+  partnerMemory: () => app<Remembered[]>("partner.memory"),
+  /** Answers with what is left. */
+  forget: (id: string) => app<Remembered[]>("partner.forget", { id }),
   // ── What Mitt can use (lib/setup.ts) ──────────────────────────────────
   setup: (projectId: string | null) => app<Setup>("setup.get", within(projectId)),
   /** The markdown behind a skill, command or agent. */
