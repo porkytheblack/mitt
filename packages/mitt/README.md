@@ -481,9 +481,12 @@ Skills, commands and agents can be written from a client as well: yours go to `~
 
 Beside the sessions there is one agent that is yours rather than a project's. It is at the top of the web page's sidebar, and you have one conversation with it that goes on. Write to it as to a person: "have the shop's failing test fixed", "remind me on Monday to call the printer", "what is still open?".
 
-- **It sends you messages.** Those are all you see of it. While it works the page says it is busy.
+- **It sends you messages.** Those are all you see of its work, with a line that says what it is doing, and the sessions that are at work for it.
+- **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials. From a sandbox it has to be handed over first.
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
-- **What waits for you stays yours.** It can't allow a command in your place, and it can't start work in a folder that isn't a project yet: open that one yourself. It asks you before anything leaves this computer in your name.
+- **It asks you little.** Its sessions work in [auto mode](#auto-mode). When one still asks to do something, your agent allows it if it belongs to what you asked for, and otherwise puts the question to you in the conversation, with buttons to answer it there. Reading credentials, changing files outside the project, and what your own rules say to ask about always come to you. So does anything that would leave this computer in your name.
+- **It goes a step further.** When the next step is more of what you asked for and can be undone, it may take one by itself and tell you. Otherwise it offers one or two.
+- **Your folders stay yours to open.** It can't start work in a folder that isn't a project yet: open that one yourself.
 - **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.
 - **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
 - **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
@@ -669,7 +672,7 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 
 The coder sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
 
-The person's own agent is one of the daemon's **standing agents**: an instance without a project, with one thread. It drives sessions with the tools that `mitt mcp` gives other agents, except that it doesn't wait: the daemon tells its thread when a session it gave work to is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
+The person's own agent is one of the daemon's **standing agents**: an instance without a project, with one thread. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells its thread when a session it gave work to is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
 
 ### What clients can call
 
@@ -739,7 +742,8 @@ agents/coder/            the definition: prompt, tools, explorer, auto mode, the
                          checks, what was asked for), a message made ready (admit.ts) and one that joins a turn
                          (joining.ts), files mentioned with @ (mentions.ts), what changed (changes.ts), the host
                          interface, MCP tools, hooks
-agents/partner/          your own agent: prompt, tools, schedules, memory, a turn (run.ts), what reaches it (news.ts)
+agents/partner/          your own agent: prompt, tools, schedules, memory, a turn (run.ts), what reaches it (news.ts),
+                         files from its sessions (files.ts)
 foundry.application.ts   the data adapter and approvals
 ```
 

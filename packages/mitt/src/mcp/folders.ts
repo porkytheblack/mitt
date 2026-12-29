@@ -26,15 +26,17 @@ export class Folders {
     private readonly own: ReadonlyArray<string>,
     /** The temporary ones, as written and as they really are. */
     private readonly scratch: ReadonlyArray<string>,
+    /** Where files are that the person handed the driver itself: they may go on to a session. */
+    private readonly handed?: string,
   ) {}
 
-  static async from(folder: string, scratch: ReadonlyArray<string> = SYSTEM_SCRATCH): Promise<Folders> {
+  static async from(folder: string, scratch: ReadonlyArray<string> = SYSTEM_SCRATCH, handed?: string): Promise<Folders> {
     const start = await realpath(expandHome(folder)).catch(() => {
       throw new Error(`There is no folder at ${folder}.`);
     });
-    if (holdsHome(start)) return new Folders(undefined, [], scratch);
+    if (holdsHome(start)) return new Folders(undefined, [], scratch, handed);
     const repository = await repositoryRoot(start);
-    return new Folders(start, repository === undefined || repository === start || holdsHome(repository) ? [start] : [start, repository], scratch);
+    return new Folders(start, repository === undefined || repository === start || holdsHome(repository) ? [start] : [start, repository], scratch, handed);
   }
 
   /** Them, in words: `in /work/lamp, or in the temporary folder (/tmp)`. */
@@ -65,7 +67,8 @@ export class Folders {
   file(path: string): FileToHandIn {
     const given = this.absolute(path);
     const real = realOfNearest(given);
-    if (!this.holding(real).length) throw new Error(`${path} isn't handed in: a file is taken only ${this.told}.`);
+    const isTheirs = this.handed !== undefined && inside(real, realOfNearest(this.handed));
+    if (!isTheirs && !this.holding(real).length) throw new Error(`${path} isn't handed in: a file is taken only ${this.told}.`);
     if (isSecretPath(given)) throw new Error(`${path} isn't handed in: it may hold credentials.`);
     return { name: basename(given), path: real };
   }

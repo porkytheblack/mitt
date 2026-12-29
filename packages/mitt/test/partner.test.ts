@@ -68,10 +68,18 @@ describe("what it hears of a session", () => {
     const done = await hear(news("done"), session);
     assert.match(done!, /^Session "s1", "Fix the sum", in "\/work\/shop": its turn is done\./);
     assert.match(done!, /not your user's:\nFixed\.$/);
-    const asks = await hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [approval], reply: undefined });
-    assert.match(asks!, /Only your user can allow this:\n- approval "a1".*git push/);
-    assert.match(asks!, /send_message/);
-    for (const text of [done, asks]) assert.doesNotMatch(text!, /mitt_wait|undefined/);
+    assert.match(done!, /take the next step they would want, or offer it/);
+    assert.doesNotMatch(done!, /mitt_wait|undefined/);
+  });
+
+  test("says what it may answer itself, and what only the person may", async () => {
+    const waiting = (more: object) => hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [{ ...approval, ...more }], reply: undefined });
+    const own = await waiting({ reason: "it wasn't asked for" });
+    assert.match(own!, /You may answer this for your user, with mitt_answer\..*\n- approval "a1".*git push.*It asks because "it wasn't asked for"\n.*ask them\. With this session's id in send_message/);
+    const theirs = await waiting({ reserved: true });
+    assert.match(theirs!, /Only your user can allow this; you may deny it:\n- approval "a1".*git push.*\nAsk them/);
+    assert.doesNotMatch(theirs!, /You may answer/);
+    for (const text of [own, theirs]) assert.doesNotMatch(text!, /mitt_wait|undefined/);
   });
 
   test("is nothing once the person has answered, or the session is gone", async () => {
@@ -87,18 +95,20 @@ describe("what it hears of a session", () => {
 });
 
 describe("the tools it drives sessions with", () => {
-  const setting: Setting = { approve: false, where: "this computer", folders: { told: "" } as Setting["folders"], workplace: "sandbox", isTold: true };
+  const setting: Setting = { approve: true, mode: "auto", where: "this computer", folders: { told: "" } as Setting["folders"], workplace: "sandbox", isTold: true };
   const named = (one: Setting) => toolsFor(one).map(({ name }) => name);
 
-  test("are those of any driver, but it looks where they wait, and can't answer for the person", () => {
-    assert.deepEqual(named(setting), ["mitt_projects", "mitt_start", "mitt_send", "mitt_look", "mitt_read", "mitt_output", "mitt_stop"]);
-    assert.deepEqual(named({ ...setting, isTold: false }), ["mitt_projects", "mitt_start", "mitt_send", "mitt_wait", "mitt_read", "mitt_output", "mitt_stop"]);
+  test("are those of any driver that may answer for the person, but it looks where they wait", () => {
+    assert.deepEqual(named(setting), ["mitt_projects", "mitt_start", "mitt_send", "mitt_look", "mitt_read", "mitt_answer", "mitt_output", "mitt_stop"]);
+    assert.deepEqual(named({ ...setting, isTold: false }), ["mitt_projects", "mitt_start", "mitt_send", "mitt_wait", "mitt_read", "mitt_answer", "mitt_output", "mitt_stop"]);
   });
 
   test("tell it nowhere to wait, and where sessions work", () => {
     const told = JSON.stringify(toolsFor(setting).map(({ description, takes }) => [description, z.toJSONSchema(z.strictObject(takes))]));
     assert.doesNotMatch(told, /mitt_wait/);
     assert.match(told, /Default: sandbox/);
+    assert.match(told, /Default: auto/);
+    assert.match(told, /name it in files of send_message/);
     assert.doesNotMatch(told, /new folder of its own/);
     assert.match(JSON.stringify(toolsFor({ ...setting, makesFolders: true }).map(({ takes }) => z.toJSONSchema(z.strictObject(takes)))), /new folder of its own/);
   });

@@ -3,8 +3,8 @@ import { DaemonError } from "mitt-daemon/client";
 import { z } from "zod";
 import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
-import { WORKPLACES, type Workplace } from "../protocol.js";
-import { giveOutput } from "./results.js";
+import { WORKPLACES, type Mode, type Workplace } from "../protocol.js";
+import { giveOutput, readOutput } from "./results.js";
 import type { Roots } from "./roots.js";
 import { TOLD, paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
 import { pageOf } from "./transcript.js";
@@ -43,6 +43,8 @@ export interface Setting {
   readonly makesFolders?: boolean;
   /** Where a session works when the driver doesn't say. Default: in the project's own folder. */
   readonly workplace?: Workplace;
+  /** The mode a session starts in when the driver doesn't say. Default: build. */
+  readonly mode?: Mode;
   /** The driver is one of Mitt's own agents, which the daemon tells how its sessions get on. */
   readonly isTold?: boolean;
 }
@@ -56,6 +58,8 @@ const WORKS: ToolAnnotations = { readOnlyHint: false, destructiveHint: true, ide
 const session = z.string().min(1).describe("The session's id, as mitt_start or mitt_projects gave it");
 const files = z.array(z.string().min(1)).max(50).optional().describe("Paths of files on this computer that go with the message. The session gets copies");
 const message = z.string().trim().min(1);
+const result = z.string().min(1).describe("Its name, as you were told it");
+const version = z.number().int().min(1).optional().describe("Default: the latest");
 const expects = z.array(z.strictObject({
   name: z.string().describe('What it goes by: "report", "model", "stats"'),
   kind: z.enum(["file", "json"]).describe("A file, or a JSON value"),
@@ -76,7 +80,7 @@ export const toolsFor = (setting: Setting): Tool[] => [
   setting.isTold ? look : wait(),
   read,
   ...(setting.approve ? [answer(setting)] : []),
-  output(setting),
+  setting.isTold ? peruse : output(setting),
   stop,
 ];
 
@@ -112,18 +116,18 @@ const start = (setting: Setting): Tool => tool({
     project: z.string().min(1).optional().describe(`The folder to work in${defaultProject(setting)}`),
     create: z.boolean().optional().describe("Makes the folder when it isn't there"),
     kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
-    mode: modes(setting).describe(`Default: build. ${about(setting)}`),
+    mode: modes(setting).describe(`Default: ${setting.mode ?? "build"}. ${about(setting)}`),
     files,
     expects: expects.optional().describe("What it is to hand over. That is checked, and its agent sent back for what is missing"),
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
     workspace: z.enum(WORKPLACES).optional().describe(`Where it works. Default: ${setting.workplace ?? "project"}. project: in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. The last two take a git repository: it starts from the last commit, and what it does ends up on a branch of its own`),
   },
-  async run({ project = setting.project, workspace, files: paths, ...work }, { mitt, roots, signal }) {
+  async run({ project = setting.project, workspace, mode = setting.mode, files: paths, ...work }, { mitt, roots, signal }) {
     if (project === undefined && !setting.makesFolders) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
     // There is nothing in it yet that a worktree or a sandbox could start from.
     const isNew = project === undefined || work.create === true;
     try {
-      const { id } = await mitt.start({ ...work, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
+      const { id } = await mitt.start({ ...work, mode, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
       return `Session ${quoted(id)} is at work. ${hearing(setting)}`;
     } catch (error) {
       if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });
@@ -206,7 +210,7 @@ const answer = (setting: Setting): Tool => tool({
   title: "Answer a Mitt session for the user",
   description: "Answers what a session waits for, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
   annotations: WORKS,
-  takes: { session, approval: z.string().min(1).describe("Its id, as mitt_wait gave it"), decision: z.enum(["approve", "deny"]) },
+  takes: { session, approval: z.string().min(1).describe("Its id, as you were told it"), decision: z.enum(["approve", "deny"]) },
   async run({ session: id, approval, decision }, { mitt }) {
     const { status, already } = await mitt.session(id).answer(approval, decision);
     return already ? `It needed no answer any more: it was ${status} before yours came. ${hearing(setting)}` : `It is ${status}, and the session goes on. ${hearing(setting)}`;
@@ -220,13 +224,26 @@ const output = ({ folders }: Setting): Tool => tool({
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   takes: {
     session,
-    result: z.string().min(1).describe("Its name, as you were told it"),
-    version: z.number().int().min(1).optional().describe("Default: the latest"),
+    result,
+    version,
     folder: z.string().min(1).optional().describe("A folder on this computer to save it in"),
   },
-  async run({ session: id, result, version, folder }, { mitt, signal }) {
+  async run({ session: id, result: name, version: which, folder }, { mitt, signal }) {
     const of = mitt.session(id);
-    return giveOutput(of, await of.output(result, signal), folders, folder, { version, signal });
+    return giveOutput(of, await of.output(name, signal), folders, folder, { version: which, signal });
+  },
+});
+
+/** For a driver that passes results on in its messages, and may want to know what is in one. */
+const peruse = tool({
+  name: "mitt_output",
+  title: "Read what a Mitt session handed over",
+  description: "What is in one result of a session, if it is a text. To give your user a result, whatever it is, name it in files of send_message instead.",
+  annotations: LOOKS,
+  takes: { session, result, version },
+  async run({ session: id, result: name, version: which }, { mitt, signal }) {
+    const of = mitt.session(id);
+    return readOutput(of, await of.output(name, signal), { version: which, signal });
   },
 });
 

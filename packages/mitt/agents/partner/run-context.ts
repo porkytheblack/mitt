@@ -8,13 +8,17 @@ import { Mitt } from "../../src/client/mitt.js";
 import { rootHere } from "../../src/client/roots.js";
 import { Folders } from "../../src/mcp/folders.js";
 import type { Roots } from "../../src/mcp/roots.js";
+import type { Listener } from "../../src/mcp/say.js";
 import type { Setting } from "../../src/mcp/tools.js";
 import { demoContext } from "../../src/models/demo.js";
 import { preferencesOf, type PartnerPreferences } from "../../src/partner/preferences.js";
 import { readUserConfig, type MittConfig } from "../../src/project/config.js";
 import { PARTNER, type Workplace } from "../../src/protocol.js";
-import { scratchDir } from "../../src/state/paths.js";
+import { scratchDir, uploadsDir } from "../../src/state/paths.js";
 import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
+
+/** It answers for the person what they would want, and asks them the rest. What only they may allow, the daemon keeps for them. */
+export const OWN_AGENT: Listener = { approve: true };
 
 /** One run of the person's agent: what it reaches, and whether the person waits for a word from it. */
 export interface PartnerContext {
@@ -68,13 +72,13 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
   const scratch = scratchDir(ctx.conversationId);
   await mkdir(scratch, { recursive: true });
   const roots = knownProjects();
-  const driver = driverOf({ name: ctx.agentInstance.name, thread: ctx.conversationId, context: demoContext(ctx.request.context) });
+  const driver = driverOf({ name: ctx.agentInstance.name, approve: OWN_AGENT.approve, thread: ctx.conversationId, context: demoContext(ctx.request.context) });
   return {
     config,
     daemon: client,
     mitt: new Mitt(link, driver, roots.choose),
     roots,
-    setting: { approve: false, where: "this computer", folders: await Folders.from(scratch, [scratch]), workplace: await workplace(client), makesFolders: true, isTold: true },
+    setting: { ...OWN_AGENT, mode: "auto", where: "this computer", folders: await Folders.from(scratch, [scratch], uploadsDir(ctx.conversationId)), workplace: await workplace(client), makesFolders: true, isTold: true },
     schedules: ownSchedules(ctx),
     due: dueNow(ctx),
     async preferences() {

@@ -5,10 +5,11 @@
  * demo-scripts.ts). Run with `pnpm test`.
  */
 import assert from "node:assert/strict";
-import { access, readFile } from "node:fs/promises";
+import { access, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { ThreadState } from "mitt-daemon/client";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
 import { PARTNER, SEND_MESSAGE_TOOL, asPerson, type SentMessage } from "../src/protocol.js";
 import { stage } from "./fixtures/stage.js";
@@ -18,10 +19,11 @@ const { project, scratch, check } = on;
 
 const { DaemonClient, daemonPaths } = await import("mitt-daemon/client");
 const { runDaemon } = await import("../src/daemon/launch.js");
+const { openOutput } = await import("../src/client/save.js");
 const { daemonHome } = await import("../src/state/paths.js");
 
-// What the sessions do that it starts: two commands that ask, then a word on how they went.
-process.env.MITT_DEMO_SCRIPT = "waits";
+// What the sessions do that it starts, in auto mode: a command that is let through, one left to whoever may answer, and an edit only the person may allow.
+process.env.MITT_DEMO_SCRIPT = "auto";
 const cleanups: Array<() => unknown> = [];
 const host = await FolderHost.open({ after: (cleanup: () => unknown) => void cleanups.push(cleanup) } as unknown as TestContext);
 await host.repository("acme/shop");
@@ -67,7 +69,8 @@ async function after(count: number, body: () => Promise<unknown>): Promise<Heard
     return more.length >= count && more;
   });
 }
-const say = (text: string) => client.foundry.send(PARTNER, threadId, text);
+/** Writes to it. A session it starts for this plays the script `demo`. */
+const say = (text: string, demo?: string) => client.foundry.send(PARTNER, threadId, text, demo ? { context: { demo } } : {});
 const texts = (all: ReadonlyArray<Heard>) => all.map(({ text }) => text);
 const idle = () => until("it to be done", async () => !(await client.standing())[0]!.running);
 const brief = async () => (await daemon.runtime.listActivations(`standing-${PARTNER}`)).find(({ scheduleName }) => scheduleName === "morning-brief");
@@ -98,20 +101,57 @@ try {
     await client.open(project);
   });
 
-  await check("it gives a session work, and hears when it needs the person and when it is done", async () => {
+  await check("it gives a session work, answers what it may, asks the person the rest, and hears when it is done", async () => {
     const [first, asks] = await after(2, () => say(`in ${project}: Publish the numbers.`));
     assert.equal(first!.text, "On it. I'll tell you when it's done.");
     assert.equal(asks!.text, "It wants to do something that needs your yes.");
     const { id, projectId, title } = asks!.session!;
     const thread = await client.thread(projectId, id);
-    assert.deepEqual([title, thread.workspace.kind, thread.settings.mode, thread.settings.from], ["Publish the numbers.", "worktree", "build", { name: "Mitt" }]);
+    assert.deepEqual([title, thread.workspace.kind, thread.settings.mode, thread.settings.from], ["Publish the numbers.", "worktree", "auto", { name: "Mitt" }]);
+    // The push that auto mode left open, it has answered itself by then.
+    const [{ id: approval, tool, reserved }] = (await client.state(id)).approvals as [ThreadState["approvals"][number]];
+    assert.deepEqual([tool, reserved, asks!.asks?.map((ask) => ask.id)], ["write_file", true, [approval]]);
+    await access(join(thread.workspace.root, "notes.txt"));
 
-    const [again] = await after(1, () => allow(asks!));
-    assert.equal(again!.text, "It wants to do something that needs your yes.");
-    const [done] = await after(1, () => allow(again!));
-    assert.deepEqual([done!.text, done!.session?.id], ["It's done. Have a look.", id]);
+    const [done] = await after(1, () => allow(asks!));
+    assert.deepEqual([done!.text, done!.session?.id, done!.asks], ["It's done. Have a look.", id, undefined]);
     await idle();
-    await access(join(thread.workspace.root, "waited.txt"));
+    assert.equal(await readFile(join(thread.workspace.root, "mitt.json"), "utf8"), "{}\n");
+  });
+
+  await check("it sends what a session handed over, and what it only left in its folder", async () => {
+    const send = async (name: string) => {
+      const [letter] = await after(1, () => say(`send me ${name}`));
+      await idle();
+      return letter!;
+    };
+    const [, done] = await after(2, () => say("Make a note of the lines", "deliver"));
+    await idle();
+    const { id, projectId } = done!.session!;
+    const given = await send("lines.svg");
+    assert.deepEqual([given.session?.id, given.files?.map(({ name, title }) => [name, title])], [id, [["lines.svg", "Lines by folder"]]], given.text);
+
+    const { root } = await client.instance(projectId);
+    await writeFile(join(root, "watch-list.md"), "# To watch\n");
+    await writeFile(join(root, ".env"), "KEY=1\n");
+    const { files } = await send("watch-list.md");
+    const [list] = files!;
+    assert.equal(list!.name, "watch-list.md");
+    assert.equal(await (await openOutput(client, id, list!)).text(), "# To watch\n");
+    // A file that isn't there, may hold credentials or is elsewhere isn't sent: the first answer it can give is why.
+    for (const [name, why] of [["nothing.md", /handed over nothing called/], [".env", /may hold credentials/], [join(project, "package.json"), /only those in its folder/]] as const) {
+      const letter = await send(name);
+      assert.match(letter.text, why);
+      assert.equal(letter.files, undefined);
+    }
+  });
+
+  await check("a file the person sends it can go on to a session", async () => {
+    const { path } = await client.upload<{ path: string }>("uploads.put", { threadId, name: "map.txt" }, "Two steps north.");
+    const [, done] = await after(2, () => say(`Pass this on\n\n<attachment name="map.txt" path="${path}" bytes="16" />`, "attached"));
+    await idle();
+    const { reply } = await client.state(done!.session!.id);
+    assert.match(reply ?? "", /Two steps north/);
   });
 
   await check("it goes on hearing of a session when the daemon has started again", async () => {

@@ -148,11 +148,12 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
 
 /**
  * The person's own agent. It does what they say in so many words: gives work
- * to a session, reminds them, changes what it goes by. It passes on what it
- * hears of its sessions, and has nothing for a brief unless something waits.
+ * to a session, with the files that came with it, sends them what one made,
+ * reminds them, changes what it goes by. It answers what a session asks when
+ * it may, asks the person the rest, and has nothing for a brief.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
-  const send = (message: string, session?: string) => call("send_message", { text: message, ...(session ? { session } : {}) });
+  const send = (message: string, session?: string, files?: ReadonlyArray<string>) => call("send_message", { text: message, ...(session ? { session } : {}), ...(files ? { files } : {}) });
   const id = /Session \\*"([\w-]+)/.exec([text, ...results].join("\n"))?.[1];
   const steps = ((): ReadonlyArray<DemoStep> => {
     const work = /^(?:in|on) (\S+?)(?: in its own folder)?: (.+)/is.exec(text);
@@ -166,6 +167,12 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
         call("mitt_start", { project: root, message, ...(/ in its own folder:/.test(text) ? { workspace: "project" } : {}) }),
       ];
     }
+    const files = [...text.matchAll(/<attachment [^>]*\bpath="([^"]+)"/g)].map(([, path]) => path!);
+    if (/^pass this on/i.test(text)) return [send("On it."), call("mitt_start", { message: "Look at these files.", files })];
+    const wanted = /^send me (\S+)/i.exec(text)?.[1];
+    // The latest session is named first.
+    const latest = /The latest sessions:[\s\S]*?\\*"([\w-]+)/.exec(results.join("\n"))?.[1];
+    if (wanted) return [call("mitt_projects", {}), send("Here it is.", latest, [wanted]), ...(lastResult.includes('"status":"error"') ? [send(`I can't: ${lastResult}`)] : [])];
     const anew = /^make (.+)/is.exec(text);
     if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
@@ -180,6 +187,8 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     const due = /<mitt-note kind="reminder">\n.*\nTell them to (.+)\./.exec(text)?.[1];
     if (due) return [send(`Time to ${due}.`)];
     if (/its turn is done/.test(text)) return [send("It's done. Have a look.", id)];
+    const mayAnswer = /You may answer this[\s\S]*?approval \\*"([\w-]+)/.exec(text)?.[1];
+    if (mayAnswer) return [call("mitt_answer", { session: id, approval: mayAnswer, decision: "approve" })];
     if (/it waits for/.test(text)) return [send("It wants to do something that needs your yes.", id)];
     if (/its turn failed|it was stopped/.test(text)) return [send("It didn't get to the end.", id)];
     if (/kind="brief"/.test(text)) return [];

@@ -1,10 +1,9 @@
-import type { AgentEvent, EventFormatter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mitt-daemon/client";
-import { isPerson, mittEventFormatter } from "../../src/events.js";
+import { Readings, isPerson } from "../../src/events.js";
 import { tellState } from "../../src/mcp/say.js";
 import { PREFERENCES_SOURCE } from "../../src/protocol.js";
-import { contextOf, hostDaemon } from "./run-context.js";
+import { OWN_AGENT, contextOf, hostDaemon } from "./run-context.js";
 
 /*
  * What reaches the agent besides the message that began its turn: how the
@@ -20,9 +19,11 @@ export async function sessionNews({ threadId, state: then, approvals }: ThreadNe
   });
   // The person has answered meanwhile, or deleted it.
   if (!now || (then === "waiting" && !now.approvals.some(({ id }) => approvals.includes(id)))) return undefined;
-  const told = tellState(now, { approve: false });
+  const told = tellState(now, OWN_AGENT);
   return then !== "waiting" && now.state === "working" ? `${told}\n\nThe turn you gave it is over: this is another one, begun since.` : told;
 }
+
+const readings = new Readings();
 
 export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId }) => {
   if (event.source === PREFERENCES_SOURCE) {
@@ -39,11 +40,8 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     const run = await contextOf(runId);
     if (run) run.owes = true;
   }
-  return { say: wordsOf(event) };
+  return readings.say(event, event.content);
 };
 
-const wordsOf = ({ content }: AgentEvent): string =>
-  typeof content === "string" ? content : content.flatMap(({ text }) => (text ? [text] : [])).join("\n");
-
 /** The person's messages read as their own words; anything else as something that happened. */
-export const eventFormatter: EventFormatter = mittEventFormatter;
+export const eventFormatter = readings.formatter;

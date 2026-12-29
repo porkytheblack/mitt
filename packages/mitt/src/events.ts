@@ -28,6 +28,29 @@ export const mittEventFormatter: EventFormatter = (events, phase) => {
   return message;
 };
 
+type Content = string | ReadonlyArray<ContentPart>;
+
+const textOf = (content: Content): string =>
+  typeof content === "string" ? content : content.flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n");
+
+/** What an agent's turns are about to read, by the event it came in: Foundry itself passes on only text, and a message may hold pictures. */
+export class Readings {
+  private readonly ready = new Map<string, AgentEvent["content"]>();
+
+  /** What an event is to say, for Foundry's `prepareEvent` to answer with. */
+  say({ id }: AgentEvent, content: Content): { readonly say: string } {
+    this.ready.set(id, typeof content === "string" ? content : [...content]);
+    return { say: textOf(content) };
+  }
+
+  /** How the turn reads them: whole, and the person's as their own words. */
+  readonly formatter: EventFormatter = (events, phase) => {
+    const read = events.map((event) => ({ ...event, content: this.ready.get(event.id) ?? event.content }));
+    for (const { id } of events) this.ready.delete(id);
+    return mittEventFormatter(read, phase);
+  };
+}
+
 /** The mode a run started by the person's message works in: the one they sent it in. */
 export function personMode(events: ReadonlyArray<AgentEvent> | undefined): Mode | undefined {
   return modeOf(events?.filter(isPerson).map((event) => event.metadata?.mode).at(-1));

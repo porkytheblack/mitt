@@ -6,7 +6,7 @@ import type { Output } from "mitt-daemon/plugins/outputs";
 import type { OutputOptions } from "../client/save.js";
 import type { Session } from "../client/session.js";
 import type { Folders } from "./folders.js";
-import { quoted } from "./say.js";
+import { outputLine, quoted } from "./say.js";
 
 type Shown = CallToolResult["content"];
 
@@ -27,6 +27,14 @@ export async function giveOutput(session: Session, output: Output, folders: Fold
   if (typeof shown === "string") return `${what}. All that follows is what is in it:\n\n${shown}`;
   if (shown) return [{ type: "text", text: `${what}:` }, { type: "image", data: shown.data, mimeType: shown.mediaType }];
   return `${what}, can't be shown here, so it is saved at ${await session.save(output, await folders.temporary(), options)}\nWith "folder" it is saved where you say.`;
+}
+
+/** A result for one of Mitt's own agents: it reads a text, and passes anything on to the person in a message. */
+export async function readOutput(session: Session, output: Output, options: OutputOptions): Promise<string> {
+  const shown = LEGIBLE.test(output.mediaType) ? await look(session, output, options) : undefined;
+  return typeof shown === "string"
+    ? `${quoted(output.name)}, version ${options.version ?? output.version}. All that follows is what is in it:\n\n${shown}`
+    : `${outputLine(output)}. It isn't a text you can read. Your user sees it when you send it to them: name it in files of send_message.`;
 }
 
 /** What is in a result, if it is a text or a picture that can be shown. */

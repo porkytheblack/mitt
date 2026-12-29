@@ -28,6 +28,9 @@ export interface Listener {
 /** What one of Mitt's own agents does instead of waiting. */
 export const TOLD = "You are told when it is done or needs something.";
 
+/** How it asks the person what a session waits for. */
+const ASKED = "With this session's id in send_message, the question goes with your words, with buttons to allow or deny it. The session goes on by itself once they have.";
+
 /** The most of an agent's last words in one answer. */
 const MOST_WORDS = 20_000;
 /** The most of a call's input: enough to judge it by, or to tell the person what waits. */
@@ -67,7 +70,7 @@ export function tellState(state: ThreadState, listener: Listener): string {
     [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${machine ? `a sandbox of ${quoted(machine.projectRoot, 500)}` : quoted(root, 500)}: ${standing(state)}`, ...next(state, listener)],
     machine ? workOf(machine) : [],
     notices.length ? ["To know of this turn:", ...list(notices.map((notice) => quoted(notice, 1_000)))] : [],
-    outputs.length ? ["It has handed over (mitt_output shows or saves one):", ...list(outputs.map(outputLine))] : [],
+    outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}):`, ...list(outputs.map(outputLine))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
     untrusted.length
       ? [
@@ -124,7 +127,9 @@ function next({ state, approvals }: ThreadState, listener: Listener): string[] {
     case "waiting":
       return waiting(approvals, listener);
     case "done":
-      return ["mitt_send gives it more to do, or the answer to what it asks."];
+      return listener.page === undefined
+        ? ["Give your user what came of it, and take the next step they would want, or offer it. mitt_send gives it more to do, or the answer to what it asks."]
+        : ["mitt_send gives it more to do, or the answer to what it asks."];
     case "failed":
     case "stopped":
       return ["What it did until then is kept. mitt_send has it go on from there."];
@@ -136,14 +141,18 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
   const theirs = approvals.filter((approval) => !yours.includes(approval));
   return [
     ...(yours.length
-      ? ["You may answer this for your user, with mitt_answer. Allow only what they want done, and nothing you can't see all of:", ...list(yours.map((approval) => approvalLine(approval, MOST_TO_JUDGE)))]
+      ? [
+          "You may answer this for your user, with mitt_answer. Allow only what they want done, and nothing you can't see all of:",
+          ...list(yours.map((approval) => approvalLine(approval, MOST_TO_JUDGE))),
+          ...(page === undefined ? [`If you can't tell whether they want it, ask them. ${ASKED}`] : []),
+        ]
       : []),
     ...(theirs.length
       ? [
           `Only your user can allow this${approve ? "; you may deny it" : ""}:`,
           ...list(theirs.map((approval) => approvalLine(approval, MOST_TO_TELL))),
           ...(page === undefined
-            ? ["Tell them what it wants to do, with this session's id in send_message: that links to the session, where they answer. It goes on by itself once they have."]
+            ? [`Ask them, saying in a line what it wants to do and what for. ${ASKED}`]
             : [`Tell them. They answer on Mitt's page, which this opens: ${page}`, "Then call mitt_wait again: the session goes on by itself once they have."]),
         ]
       : []),
@@ -153,7 +162,7 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
 const approvalLine = ({ id, tool, input, reason, since: at }: WaitingApproval, most: number): string =>
   `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${shown(input, most)}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}`;
 
-function outputLine({ name, kind, bytes, version, title, note, value }: Output): string {
+export function outputLine({ name, kind, bytes, version, title, note, value }: Output): string {
   const about = [kind === "json" ? "JSON" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");
   return `${quoted(name)}: ${about}${title ? `, ${quoted(title)}` : ""}${note ? `, with the note ${quoted(note, 500)}` : ""}${value === undefined ? "" : `, ${shown(value, 500)}`}`;
 }

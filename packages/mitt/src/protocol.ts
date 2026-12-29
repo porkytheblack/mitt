@@ -1,4 +1,6 @@
 /** What Mitt's daemon calls the app it hosts. */
+import type { Output } from "mitt-daemon/plugins/outputs";
+
 export const APP_NAME = "Mitt";
 
 /** The event auto mode's reviewer emits for each call it decides, for the CLI and the web front. */
@@ -56,6 +58,16 @@ export const PREFERENCES_SOURCE = "mitt:preferences";
 export interface SentMessage {
   /** The session it is about, for a link to it. */
   readonly session?: { readonly projectId: string; readonly id: string; readonly title?: string };
+  /** What that session made and the person gets with the message: its results, as they were then. */
+  readonly files?: ReadonlyArray<Output>;
+  /** What that session waited for then, for the person to allow or deny with the message. */
+  readonly asks?: ReadonlyArray<SentQuestion>;
+}
+
+/** An approval, and why it is asked for. */
+export interface SentQuestion {
+  readonly id: string;
+  readonly reason?: string;
 }
 
 /**

@@ -42,7 +42,7 @@ export default defineAgent({
     return mittModel(config, undefined, { model: id, thinking, info });
   },
   systemPrompt: (_agent, { agentInstance }) => partnerPrompt(preferencesIn(agentInstance)),
-  tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx)),
+  tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx.runId),
   // A run may only do what it has the tools for. The model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),

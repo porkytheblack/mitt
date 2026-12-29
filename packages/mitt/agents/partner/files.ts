@@ -1,0 +1,50 @@
+import { stat } from "node:fs/promises";
+import { basename, relative, resolve } from "node:path";
+import { counted, type ThreadState } from "mitt-daemon/client";
+import { brief, type Delivered, type Output, type ResultList } from "mitt-daemon/plugins/outputs";
+import { quoted } from "../../src/mcp/say.js";
+import { expandHome, inside, realOfNearest } from "../../src/project/paths.js";
+import { isSecretPath } from "../../src/project/permissions.js";
+import type { PartnerContext } from "./run-context.js";
+
+/*
+ * What a session made, on its way to the person: a message of this agent's
+ * names it, and the person gets the thing itself.
+ */
+
+/** What of a session's goes with a message: its results, by name, and files it only left in its folder, by path. */
+export async function filesOf(session: ThreadState, names: ReadonlyArray<string>, { daemon }: Pick<PartnerContext, "daemon">, runId: string): Promise<Output[]> {
+  const { outputs } = await daemon.call<ResultList>("outputs.list", { threadId: session.threadId });
+  const found: Output[] = [];
+  for (const name of new Set(names)) found.push(sent(resultCalled(name, outputs) ?? (await handOver(name, session, outputs, daemon, runId))));
+  return found;
+}
+
+/** As the message keeps it: that version, whatever comes after it. */
+const sent = (output: Output): Output => ({ ...brief(output), versions: undefined });
+
+/** By its name or id, else by what else it may be called: its title, or its name without the folder. */
+function resultCalled(called: string, outputs: ReadonlyArray<Output>): Output | undefined {
+  const wanted = called.toLowerCase();
+  return outputs.find(({ name, id }) => name === called || id === called) ?? outputs.find(({ name, title }) => [name, title, basename(name)].some((one) => one?.toLowerCase() === wanted));
+}
+
+/** A file in the session's folder becomes one of its results, so the person gets it as it is now. */
+async function handOver(path: string, { threadId, root, machine }: ThreadState, outputs: ReadonlyArray<Output>, daemon: PartnerContext["daemon"], runId: string): Promise<Output> {
+  if (machine) throw new Error(`${missing(path, outputs)} Its folder is in a sandbox: ask it with mitt_send to hand the file over.`);
+  const folder = realOfNearest(root);
+  const file = realOfNearest(resolve(folder, expandHome(path)));
+  if (!inside(file, folder)) throw new Error(`${missing(path, outputs)} Of files, only those in its folder can be sent: ${root}.`);
+  const source = relative(folder, file);
+  if (isSecretPath(resolve(folder, expandHome(path))) || isSecretPath(file)) throw new Error(`${quoted(path)} isn't sent: it may hold credentials.`);
+  const info = await stat(file).catch(() => undefined);
+  if (!info) throw new Error(`${missing(path, outputs)} Nor is there such a file in ${root}.`);
+  if (!info.isFile()) throw new Error(`${quoted(path)} is a folder. Ask the session with mitt_send to hand it over: it goes as a zip then.`);
+  const answer = await daemon.call<Delivered>("outputs.deliver", { threadId, runId, file, source });
+  return answer.output;
+}
+
+const missing = (name: string, outputs: ReadonlyArray<Output>): string => {
+  const there = outputs.slice(0, 20).map((output) => quoted(output.name)).join(", ");
+  return `That session handed over nothing called ${quoted(name)}. ${outputs.length ? `It has handed over ${counted(outputs.length, "result")}: ${there}.` : "It has handed over nothing yet."}`;
+};
