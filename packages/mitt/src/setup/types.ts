@@ -101,6 +101,8 @@ export interface ServerView extends Placed {
   /** The names of the variables and headers it is given, never a value. */
   readonly env?: ReadonlyArray<string>;
   readonly headers?: ReadonlyArray<string>;
+  /** Other plugins that bring the same server. */
+  readonly alsoFrom?: ReadonlyArray<string>;
   /** False for one of the project's own that waits for the person. */
   readonly allowed: boolean;
   /** What allowing it takes, when it isn't allowed: a key for `/daemon/instances/:id/trust`. */

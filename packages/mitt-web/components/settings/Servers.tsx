@@ -13,7 +13,7 @@ import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Switch } from "../ui/Switch";
 import { useTray } from "../ui/Tray";
-import { DecisionChoice, Group, Line, Nothing, Problem, useSaving } from "./parts";
+import { DecisionChoice, Group, Line, listed, Nothing, Problem, useSaving } from "./parts";
 import { ServerTray } from "./ServerTray";
 
 const targetOf = (server: ServerView) => server.url ?? joinCommand([server.command ?? "", ...(server.args ?? [])].map(homePath));
@@ -21,6 +21,7 @@ const targetOf = (server: ServerView) => server.url ?? joinCommand([server.comma
 function StateOf({ server, busy }: { server: ServerView; busy: boolean }) {
   const tools = server.tools ? `${plural(server.tools.filter((tool) => tool.decision !== "deny").length, "tool")}` : undefined;
   if (!server.on) return <span className="pill">{server.offIn === "project" ? "Off here" : "Off"}</span>;
+  if (server.shadowed) return <span className="pill" title="Mitt uses another of the same name">Not used</span>;
   if (busy) return <span className="pill">Connecting…</span>;
   switch (server.state) {
     case "waiting":
@@ -98,6 +99,8 @@ function Tools({ server, onPermit }: { server: ServerView; onPermit: (tool: stri
 
 interface ServerActions {
   readonly kitTitle: (id: string) => string;
+  /** The one that is used of those with this name. */
+  readonly usedFor: (name: string) => ServerView | undefined;
   readonly put: (setup: Setup) => void;
   /** One server as it now is. */
   readonly putServer: (server: ServerView) => void;
@@ -115,7 +118,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
   const toggleOpen = () => {
     onOpen(!open);
     // Its tools are known once it has been connected.
-    if (!open && server.on && server.allowed && !server.tools && server.state !== "failed" && server.state !== "sign-in" && server.state !== "lacking" && !connecting) connect();
+    if (!open && server.on && !server.shadowed && server.allowed && !server.tools && server.state !== "failed" && server.state !== "sign-in" && server.state !== "lacking" && !connecting) connect();
   };
   const permit = (tool: string | undefined, decision: Decision | null) => void run(async () => actions.putServer(await api.permitTool(projectId, server.name, tool, decision)));
   const allow = () =>
@@ -124,7 +127,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       actions.reload();
     });
   const items: MenuItem[] = [
-    ...(server.on && server.allowed && server.state !== "lacking" ? [{ label: server.tools ? "Connect again" : "Connect now", icon: "refresh", run: connect } as const] : []),
+    ...(server.on && !server.shadowed && server.allowed && server.state !== "lacking" ? [{ label: server.tools ? "Connect again" : "Connect now", icon: "refresh", run: connect } as const] : []),
     ...(server.editable
       ? ([
           { label: "Change it", icon: "pencil", run: () => actions.edit(server) },
@@ -133,6 +136,8 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       : []),
   ];
   const names = server.env ?? server.headers ?? [];
+  const plugins = [...(server.plugin ? [server.plugin] : []), ...(server.alsoFrom ?? [])];
+  const instead = server.shadowed ? actions.usedFor(server.name) : undefined;
   return (
     <li className="thing" data-row={server.id} data-open={open ? "" : undefined} data-off={server.on ? undefined : ""}>
       <div className="thing-line">
@@ -153,8 +158,12 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       <Problem>{problem}</Problem>
       <Unfold open={open}>
         <div className="thing-more">
-          {server.shadowed ? <p className="set-empty">You have a server called {server.name} too, and yours is the one Mitt uses.</p> : null}
-          {!server.on ? (
+          {server.shadowed ? (
+            <p className="set-empty">
+              Mitt uses another server called {server.name}
+              {instead?.editable ? ", your own" : instead?.plugin ? `, from the plugin ${instead.plugin}` : ""}. To use this one as well, add it as a server of your own with another name.
+            </p>
+          ) : !server.on ? (
             <p className="set-empty">It is switched off{server.offIn === "project" ? " in this project" : ""}: Mitt doesn&apos;t start it.</p>
           ) : !server.allowed ? (
             <div className="thing-ask">
@@ -188,7 +197,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
             <Tools server={server} onPermit={permit} />
           ) : null}
           <p className="thing-from">
-            {server.plugin ? `From the plugin ${server.plugin}. ` : server.kit ? `From the ${actions.kitTitle(server.kit)} kit. ` : ""}
+            {plugins.length ? `From the ${plugins.length === 1 ? "plugin" : "plugins"} ${listed(plugins)}. ` : server.kit ? `From the ${actions.kitTitle(server.kit)} kit. ` : ""}
             Defined in <code>{homePath(server.path)}</code>
             {names.length ? <>, with {names.join(", ")}</> : null}.
           </p>
@@ -208,6 +217,7 @@ export function ServersSection({ state, projectId, project }: { state: SetupStat
   const servers = setup?.servers ?? [];
   const actions: ServerActions = {
     kitTitle: titleOf,
+    usedFor: (name) => servers.find((server) => server.name === name && server.on && !server.shadowed),
     put,
     putServer: (server) => setup && put({ ...setup, servers: setup.servers.map((item) => (item.id === server.id ? server : item)) }),
     edit: (server, from) => {

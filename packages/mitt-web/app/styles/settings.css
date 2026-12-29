@@ -93,6 +93,39 @@
   padding-top: 8px;
 }
 
+.unusable {
+  padding: 8px 10px 14px 18px;
+  border-radius: 19px;
+  background: var(--clay-wash);
+  color: var(--clay-text);
+  font-size: 13.5px;
+}
+
+.unusable header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.unusable strong {
+  font-weight: 600;
+}
+
+.unusable .icon-button {
+  color: inherit;
+}
+
+.unusable ul {
+  display: grid;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding-right: 8px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .set-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

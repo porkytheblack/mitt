@@ -25,6 +25,7 @@ import { SandboxesSection } from "./Sandboxes";
 import { SECTION } from "./sections";
 import { ServersSection } from "./Servers";
 import { SkillsSection } from "./Skills";
+import { Unusable } from "./Unusable";
 
 /** Everywhere, or in one project: what the section on show is about. */
 function Scope({ project, projects, onChoose }: { project: Project | undefined; projects: ReadonlyArray<Project>; onChoose: (projectId: string | null) => void }) {
@@ -162,13 +163,7 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
         </header>
         <div className="set-body" key={`${section} ${scoped ? projectId ?? "" : ""}`} data-from={direction}>
           {/* The kits say themselves what is wrong with them. */}
-          {scoped && section !== "kits"
-            ? setup.setup?.problems.map((problem) => (
-                <p className="problem" key={problem}>
-                  {problem}
-                </p>
-              ))
-            : null}
+          {scoped && section !== "kits" ? <Unusable problems={setup.setup?.problems ?? []} /> : null}
           {show()}
         </div>
       </div>

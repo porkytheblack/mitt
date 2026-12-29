@@ -108,38 +108,53 @@ export function openTheme(change: () => void, from: { readonly x: number; readon
   );
 }
 
-const PINNED = "mitt:pinned";
+const NONE: ReadonlySet<string> = new Set();
 
-/** The sessions the person pinned to the top of the list, by id: kept in this browser only. */
-export function usePinned(): [ReadonlySet<string>, (id: string) => void] {
-  const [pinned, setPinned] = useState<ReadonlySet<string>>(new Set());
+/** Words the page remembers for the person, in this browser only. Undefined until they are read. */
+function useKept(key: string): [ReadonlySet<string> | undefined, (change: (kept: Set<string>) => void) => void] {
+  const [kept, setKept] = useState<ReadonlySet<string>>();
 
   useEffect(() => {
     const read = () => {
       try {
-        const stored: unknown = JSON.parse(localStorage.getItem(PINNED) ?? "[]");
-        setPinned(new Set(Array.isArray(stored) ? stored.filter((id): id is string => typeof id === "string") : []));
+        const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+        setKept(new Set(Array.isArray(stored) ? stored.filter((word): word is string => typeof word === "string") : []));
       } catch {
-        setPinned(new Set());
+        setKept(new Set());
       }
     };
     read();
-    // Another tab pinned or unpinned one.
+    // Another tab changed them.
     const onStorage = (event: StorageEvent) => {
-      if (event.key === PINNED) read();
+      if (event.key === key) read();
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [key]);
 
-  const toggle = useCallback((id: string) => {
-    setPinned((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      localStorage.setItem(PINNED, JSON.stringify([...next]));
-      return next;
-    });
-  }, []);
+  const change = useCallback(
+    (make: (kept: Set<string>) => void) =>
+      setKept((current) => {
+        const next = new Set(current);
+        make(next);
+        localStorage.setItem(key, JSON.stringify([...next]));
+        return next;
+      }),
+    [key],
+  );
 
-  return [pinned, toggle];
+  return [kept, change];
+}
+
+/** The sessions the person pinned to the top of the list, by id. */
+export function usePinned(): [ReadonlySet<string>, (id: string) => void] {
+  const [pinned, change] = useKept("mitt:pinned");
+  const toggle = useCallback((id: string) => change((kept) => void (kept.delete(id) || kept.add(id))), [change]);
+  return [pinned ?? NONE, toggle];
+}
+
+/** Of these, the ones the person hasn't put away, and what puts them away. */
+export function useNotPutAway(words: ReadonlyArray<string>): [ReadonlyArray<string>, () => void] {
+  const [away, change] = useKept("mitt:put-away");
+  return [away ? words.filter((word) => !away.has(word)) : [], () => change((kept) => words.forEach((word) => kept.add(word)))];
 }

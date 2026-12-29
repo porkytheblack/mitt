@@ -91,6 +91,8 @@ export interface ServerView extends Placed {
   /** Names only: a value never leaves the daemon. */
   readonly env?: ReadonlyArray<string>;
   readonly headers?: ReadonlyArray<string>;
+  /** Other plugins that bring the same server. */
+  readonly alsoFrom?: ReadonlyArray<string>;
   /** false: the project's own, waiting for the person. */
   readonly allowed: boolean;
   readonly trustKey?: string;

@@ -59,6 +59,42 @@ describe("setup.get", () => {
     }
   });
 
+  test("a server that several plugins bring is one, and says who brings it", async (t) => {
+    const at = (url: string) => ({ type: "http", url });
+    const plugin = (name: string, mcpServers: object) => ({
+      [`plugins/${name}/.claude-plugin/plugin.json`]: JSON.stringify({ name }),
+      [`plugins/${name}/.mcp.json`]: JSON.stringify({ mcpServers }),
+    });
+    const chat = at("https://chat.test/mcp");
+    const { api } = await scene(t, {
+      mine: {
+        ...plugin("design", { chat, notes: at("https://notes.test/mcp"), mail: at("") }),
+        ...plugin("engineering", { chat, notes: at("https://other.test/mcp"), mail: at("https://mail.test/mcp") }),
+        ...plugin("writing", { chat, mail: at("") }),
+      },
+    });
+    const servers = (setup: Setup) => setup.servers.map(({ name, plugin, alsoFrom, on, shadowed }) => [name, plugin, alsoFrom, on, shadowed]);
+    const setup = await api.call<Setup>("setup.get");
+    assert.deepEqual(servers(setup), [
+      ["chat", "design", ["engineering", "writing"], true, undefined],
+      ["notes", "design", undefined, true, undefined],
+      ["notes", "engineering", undefined, true, true],
+      // The one with an address is used, whoever comes first.
+      ["mail", "engineering", undefined, true, undefined],
+      ["mail", "design", ["writing"], true, true],
+    ]);
+    assert.deepEqual(setup.problems, []);
+    assert.deepEqual(setup.plugins.map(({ name, has }) => [name, has.servers]), [["design", 3], ["engineering", 3], ["writing", 2]]);
+    const without = await api.call<Setup>("setup.toggle", { id: "plugin/user/design", on: false });
+    assert.deepEqual(servers(without).filter(([name]) => name !== "mail"), [
+      ["notes", "design", undefined, false, undefined],
+      ["chat", "engineering", ["writing"], true, undefined],
+      ["notes", "engineering", undefined, true, undefined],
+    ]);
+    const off = await api.call<Setup>("setup.toggle", { id: "server/user/chat", on: false });
+    assert.deepEqual(servers(off).filter(([name]) => name === "chat"), [["chat", "design", ["engineering", "writing"], false, undefined]]);
+  });
+
   test("with one it is both, each under an id of its own, and says which of a name is used", async (t) => {
     const { api, root, mine } = await scene(t, things);
     const setup = await api.call<Setup>("setup.get", { projectId: "shop" });

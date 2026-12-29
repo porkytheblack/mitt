@@ -1,15 +1,13 @@
 import { NotFoundError } from "mitt-daemon";
-import type { Found, Inventory } from "../project/plugins/inventory.js";
+import type { Inventory } from "../project/plugins/inventory.js";
 
 /** What has an id, and the list that holds it: in an inventory, in an answer, and of what is switched off. */
 export const LISTS = { skill: "skills", command: "commands", agent: "agents", plugin: "plugins", server: "servers" } as const;
 export type Kind = keyof typeof LISTS;
 
+type FoundOf<K extends Kind> = Inventory[(typeof LISTS)[K]][number];
 /** Something found, under the id clients name it by. */
-export interface Item<K extends Kind> extends Found<Inventory[(typeof LISTS)[K]][number]["part"]> {
-  readonly kind: K;
-  readonly id: string;
-}
+export type Item<K extends Kind> = FoundOf<K> & { readonly kind: K; readonly id: string };
 export type AnyItem = { [K in Kind]: Item<K> }[Kind];
 
 /**
@@ -18,7 +16,7 @@ export type AnyItem = { [K in Kind]: Item<K> }[Kind];
  * others a number after it.
  */
 export function itemsOf<K extends Kind>(inventory: Inventory, kind: K): Item<K>[] {
-  const found = inventory[LISTS[kind]] as ReadonlyArray<Found<Item<K>["part"]>>;
+  const found = inventory[LISTS[kind]] as ReadonlyArray<FoundOf<K>>;
   // The first server of a name wins, and the last of anything else (see plugins/inventory.ts).
   const byWeight = (kind === "server" ? [...found] : [...found].reverse()).sort((a, b) => Number(a.shadowed) - Number(b.shadowed));
   const counts = new Map<string, number>();

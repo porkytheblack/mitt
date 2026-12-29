@@ -232,7 +232,7 @@ describe("plugins from a marketplace", () => {
     const setup = await api.call<Setup>("plugins.add", { from: look.from, name: "sales", commit: sales.at.commit });
     const added = setup.plugins.find(({ name }) => name === "sales")!;
     assert.deepEqual([added.path, added.source!.marketplace, added.source!.path], [join(mine, "plugins/sales"), "acme-work", "sales"]);
-    assert.deepEqual(setup.servers.map(({ name, state }) => [name, state]), [["crm", "idle"], ["chat", "sign-in"], ["calendar", "lacking"], ["viewer", "idle"]]);
+    assert.deepEqual(setup.servers.map(({ name, state }) => [name, state]), [["crm", "idle"], ["chat", "sign-in"], ["viewer", "idle"], ["calendar", "lacking"]]);
     assert.match((await api.call<PluginDetails>("plugins.open", { from: look.from, name: "sales" })).problem!, /already have a plugin called sales/);
 
     // Its commands and skills work from `/`, by the whole name and by the short one.

@@ -18,6 +18,11 @@ export interface Found<T> {
   readonly shadowed: boolean;
 }
 
+/** A server, and who else brings the very same one. */
+export interface FoundServer extends Found<McpServer> {
+  readonly copies: ReadonlyArray<Found<McpServer>>;
+}
+
 /** Everything the kit in use and the person's and the project's folders and configs hold, used or not. */
 export interface Inventory {
   /** The kit it was read with. */
@@ -26,7 +31,8 @@ export interface Inventory {
   readonly skills: ReadonlyArray<Found<Skill>>;
   readonly commands: ReadonlyArray<Found<Command>>;
   readonly agents: ReadonlyArray<Found<AgentFile>>;
-  readonly servers: ReadonlyArray<Found<McpServer>>;
+  /** Of several under one name the others say themselves that they are hidden: that is no problem to report. */
+  readonly servers: ReadonlyArray<FoundServer>;
   /** Files Mitt could not use, and why. */
   readonly problems: ReadonlyArray<string>;
 }
@@ -48,8 +54,24 @@ function settled<T extends { readonly name: string }>(parts: ReadonlyArray<T>, w
   return found.map(({ part, offIn }) => ({ part, ...(offIn ? { offIn } : {}), shadowed: !offIn && winners.get(part.name) !== part }));
 }
 
-/** Whose a server is, for a clash of names: the person's, the kit's they use, then the project's. */
-const claim = ({ origin, kit }: Pick<McpServer, "origin" | "kit">): number => (origin === "project" ? 2 : kit === undefined ? 0 : 1);
+/** Whose a server is, for a clash of names: the person's, the kit's they use, then the project's. Of one owner's, one that lacks something comes last. */
+const claim = ({ origin, kit, lacks }: Pick<McpServer, "origin" | "kit" | "lacks">): number => (origin === "project" ? 4 : kit === undefined ? 0 : 2) + (lacks === undefined ? 0 : 1);
+
+/** One server however many bring it, as plugins do with the services many of them use. The one in use stands for the rest, or else the first that is on. */
+function together(servers: ReadonlyArray<Found<McpServer>>): FoundServer[] {
+  const weight = ({ offIn, shadowed }: Found<McpServer>) => (offIn ? 2 : shadowed ? 1 : 0);
+  const same = new Map<string, Found<McpServer>[]>();
+  for (const server of servers) {
+    const { name, stdio, http } = server.part;
+    const key = JSON.stringify([name, stdio, http]);
+    same.set(key, [...(same.get(key) ?? []), server]);
+  }
+  const kept = new Map([...same.values()].map((group) => {
+    const one = group.reduce((best, server) => (weight(server) < weight(best) ? server : best));
+    return [one, group.filter((server) => server !== one)] as const;
+  }));
+  return servers.flatMap((server) => (kept.has(server) ? [{ ...server, copies: kept.get(server)! }] : []));
+}
 
 /**
  * Reads everything: the kit's, the person's own, and the project's when there
@@ -75,11 +97,7 @@ export async function takeInventory(root: string | undefined, config: MittConfig
     const where = [offIn(places, kind, part.name), part.plugin === undefined ? undefined : offIn(places, "plugins", part.plugin)];
     return where.includes("user") ? "user" : where.find((origin) => origin !== undefined);
   };
-  const servers = settled([...personalServers(config, project, problems), ...brought.sort((a, b) => claim(a) - claim(b)), ...own], "first", offOf("servers"));
-  for (const { part, shadowed } of servers) {
-    // Setting one up for this project in place of the one for every project is no problem.
-    if (shadowed && !part.editable) problems.push(`${part.source}: another MCP server is already named "${part.name}"; this one is skipped`);
-  }
+  const servers = together(settled([...personalServers(config, project, problems), ...brought.sort((a, b) => claim(a) - claim(b)), ...own], "first", offOf("servers")));
   return {
     ...(inUse ? { kit: inUse } : {}),
     // Two plugins of one name both bring what they have, so neither hides the other.

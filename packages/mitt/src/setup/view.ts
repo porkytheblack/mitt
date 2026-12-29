@@ -78,8 +78,9 @@ function pluginViews({ inventory }: Scope, hooks: HookSet): PluginView[] {
   const all = [...hooks.hooks, ...(hooks.off ?? [])];
   return itemsOf(inventory, "plugin").map((item) => {
     const { name, origin, root, version, author } = item.part;
-    const count = (found: ReadonlyArray<{ readonly part: { readonly origin: Origin; readonly plugin?: string } }>) =>
-      found.filter(({ part }) => part.origin === origin && part.plugin === name).length;
+    type Brought = { readonly part: { readonly origin: Origin; readonly plugin?: string } };
+    const count = (found: ReadonlyArray<Brought & { readonly copies?: ReadonlyArray<Brought> }>) =>
+      found.filter((one) => [one, ...(one.copies ?? [])].some(({ part }) => part.origin === origin && part.plugin === name)).length;
     return {
       ...placed(item),
       ...(version ? { version } : {}),
@@ -150,12 +151,15 @@ export function serverView(scope: Scope, item: Item<"server">, known: Partial<Mc
   // One says of itself that it wants a sign-in; most only say so when they are asked.
   const signIn = known.signInAt !== undefined || (server.signsIn === true && !known.tools);
   // One can run and still not say what it offers: that is a failure too, until it does.
+  // A plugin that is off doesn't bring one that is on.
+  const alsoFrom = [...new Set(item.copies.flatMap(({ part: { plugin }, offIn }) => (plugin && plugin !== server.plugin && (item.offIn || !offIn) ? [plugin] : [])))];
   const state: ServerState = item.offIn ? "off" : server.lacks ? "lacking" : !allowed ? "waiting" : signIn ? "sign-in" : known.problem ? "failed" : known.connected ? "connected" : "idle";
   return {
     ...placed(item),
     ...(stdio
       ? { transport: "stdio", command: maskedLine(stdio.command), args: maskedArgs(stdio.args), ...(stdio.cwd ? { cwd: stdio.cwd } : {}), env: Object.keys(stdio.env) }
       : { transport: "http", url: maskedUrl(http!.url), headers: Object.keys(http!.headers) }),
+    ...(alsoFrom.length ? { alsoFrom } : {}),
     allowed,
     ...(allowed ? {} : { trustKey: server.key }),
     state,
