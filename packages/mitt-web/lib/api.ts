@@ -136,6 +136,8 @@ export const api = {
   // ── The person's own agent (lib/partner.ts) ──────────────────────────────
   partner: () => app<PartnerView>("partner.get"),
   setPartner: (change: PartnerChange) => app<PartnerView>("partner.set", { ...change }),
+  /** Goes to another conversation with it: a new one, unless told which. */
+  openPartner: (threadId?: string) => app<PartnerView>("partner.open", threadId ? { threadId } : {}),
   /** What it remembers of the person, the latest first. */
   partnerMemory: () => app<Remembered[]>("partner.memory"),
   /** Answers with what is left. */

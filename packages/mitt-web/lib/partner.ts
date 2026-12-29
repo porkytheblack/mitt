@@ -1,22 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api } from "./api";
+import { api, titleFrom } from "./api";
 import type { Attachment } from "./attachments";
 import { useConversation } from "./chat";
 import type { ConversationState, Unsent } from "./conversation";
-import { driverOf } from "./drivers";
+import { driverOf, startedIn } from "./drivers";
 import type { EventHub } from "./hub";
+import { useUnread, type Unread } from "./partner-unread";
 import type { Output } from "./results";
 import type { Place } from "./routes";
 import type { SuggestedServer } from "./setup";
 import { suggestedBy } from "./suggested-server";
 import { terminalFetch } from "./terminals";
-import { isWaiting, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
-import type { ListedSession, Thinking } from "./types";
+import { fromTranscript, isWaiting, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
+import { isTurnNews, type ListedSession, type Thinking } from "./types";
 
-// The person's own agent. It has one conversation, of which the page shows
-// what the two of them say to each other: the person's messages, what the agent
-// sent them, and what it opened for them. When a turn had neither of these, its
-// last words are its message. The rest is that it is busy.
+// The person's own agent. Of a conversation with it the page shows what the two
+// of them say to each other: the person's messages, what the agent sent them,
+// and what it opened for them. When a turn had neither of these, its last words
+// are its message. The rest is that it is busy. The person can begin a new
+// conversation; what it remembers, its reminders and its sessions are the same
+// in all of them.
 
 /** What it is called in the daemon (mitt/src/protocol.ts). */
 const AGENT = "partner";
@@ -28,8 +31,22 @@ const NOTHING_TO_TELL = /^\(?nothing\)?\.?$/i;
 const UNANSWERED = "unanswered";
 const DEAD_LINK = "dead-link";
 
+/** One of the conversations with it. */
+export interface PartnerThread {
+  readonly id: string;
+  /** What the person said first in it. */
+  readonly title?: string;
+  readonly createdAt: string;
+  /** When its latest turn began. */
+  readonly updatedAt: string;
+  readonly running: boolean;
+}
+
 export interface PartnerView {
+  /** The conversation the person was in last. */
   readonly threadId: string;
+  /** All of them, the latest first. An older daemon has one, and doesn't tell. */
+  readonly threads?: ReadonlyArray<PartnerThread>;
   readonly name: string;
   /** What it calls the person. */
   readonly person?: string;
@@ -58,6 +75,8 @@ export interface Remembered {
   readonly content: string;
   readonly updatedAt: string;
 }
+
+const NO_THREADS: ReadonlyArray<PartnerThread> = [];
 
 /** `null` goes back to the default. */
 export interface PartnerChange {
@@ -167,7 +186,7 @@ function lastWordsOf(items: ReadonlyArray<Item>, running: boolean): ReadonlySet<
 
 const saidBy = ({ key, text, streaming }: TextItem): Letter => ({ kind: "sent", key, text, files: [], asks: [], untrusted: [], live: streaming !== undefined });
 
-type FromIt = Extract<Letter, { kind: "sent" | "terminal" | "server" }>;
+export type FromIt = Extract<Letter, { kind: "sent" | "terminal" | "server" }>;
 /** Whether it is from the agent, for the person to see. */
 export const isFromIt = (letter: Letter): letter is FromIt => letter.kind === "sent" || letter.kind === "terminal" || letter.kind === "server";
 
@@ -221,46 +240,53 @@ export function doingOf(items: ReadonlyArray<Item>): string {
   return (last?.kind === "tool" && !last.result && DOING[last.name]) || "Thinking";
 }
 
-/** The sessions at work for it, but for those its messages show since the person last wrote. */
-export function workingFor(name: string, sessions: ReadonlyArray<ListedSession>, letters: ReadonlyArray<Letter>): ListedSession[] {
+/** Whether it started a session, in this conversation if one is named. Sessions from before there were several only have its name. */
+export function isItsSession({ settings }: Pick<ListedSession, "settings">, { name, threads = NO_THREADS }: Pick<PartnerView, "name" | "threads">, threadId?: string): boolean {
+  const from = startedIn(settings);
+  if (from === undefined) return driverOf(settings) === name;
+  return threadId === undefined ? threads.some(({ id }) => id === from) : from === threadId;
+}
+
+/** The sessions at work for a conversation, but for those its messages show since the person last wrote. */
+export function workingFor(its: Pick<PartnerView, "name" | "threads">, threadId: string, sessions: ReadonlyArray<ListedSession>, letters: ReadonlyArray<Letter>): ListedSession[] {
   const latest = letters.slice(letters.findLastIndex(({ kind }) => kind === "said") + 1);
   const shown = new Set(latest.map((letter) => (letter.kind === "sent" ? letter.session?.id : undefined)));
-  return sessions.filter(({ id, running, settings }) => running && driverOf(settings) === name && !shown.has(id));
+  return sessions.filter((session) => session.running && !shown.has(session.id) && isItsSession(session, its, threadId));
 }
 
-const SEEN = "mitt:partner-seen";
+/** Nothing was ever said in it. */
+const isUnused = ({ createdAt, updatedAt }: PartnerThread): boolean => createdAt === updatedAt;
 
-/** How many of its messages came since the person last looked, on this browser. */
-function useUnread(sent: number, { ready, isOpen }: { readonly ready: boolean; readonly isOpen: boolean }): number {
-  const [seen, setSeen] = useState<number>();
-  useEffect(() => {
-    if (!ready) return;
-    const look = () => {
-      const kept = localStorage.getItem(SEEN);
-      // On a browser that never showed them, what there is already isn't news.
-      const looking = kept === null || (isOpen && document.visibilityState === "visible");
-      if (looking && kept !== String(sent)) localStorage.setItem(SEEN, String(sent));
-      setSeen(looking ? sent : Number(kept));
-    };
-    look();
-    document.addEventListener("visibilitychange", look);
-    window.addEventListener("storage", look);
-    return () => {
-      document.removeEventListener("visibilitychange", look);
-      window.removeEventListener("storage", look);
-    };
-  }, [sent, ready, isOpen]);
-  return seen === undefined ? 0 : Math.max(0, sent - seen);
+/** The conversations to choose from: those that something was said in, and the one on the page. */
+export const conversationsIn = (threads: ReadonlyArray<PartnerThread>, shownId: string): PartnerThread[] => threads.filter((thread) => thread.id === shownId || !isUnused(thread));
+
+/** What a conversation goes by. The one on the page has its first words before the daemon tells of them. */
+export function titleIn(thread: PartnerThread | undefined, letters?: ReadonlyArray<Letter>): string {
+  const first = letters?.find((letter) => letter.kind === "said");
+  const said = first?.item.text || first?.item.attachments?.map(({ name }) => name).join(", ");
+  if (thread?.title) return thread.title;
+  if (said) return titleFrom(said);
+  return letters?.length || (thread && !isUnused(thread)) ? "Untitled conversation" : "New conversation";
 }
+
+/** Its messages in a conversation that isn't on the page. */
+const readFromIt = async (threadId: string): Promise<FromIt[]> => lettersOf(fromTranscript((await api.transcript(AGENT, threadId)).messages)).filter(isFromIt);
+
+/** Run events come in bursts; what it has is read once per burst. */
+const SETTLE_MS = 250;
 
 export interface Partner {
   /** Undefined until the daemon answered; null for a daemon that has none. */
   readonly view: PartnerView | null | undefined;
+  /** The conversation on the page. */
+  readonly threadId: string | undefined;
   readonly letters: ReadonlyArray<Letter>;
   readonly state: ConversationState;
   readonly loading: boolean;
-  /** How many of its messages the person hasn't seen. */
-  readonly unread: number;
+  /** Its messages that the person hasn't seen. */
+  readonly unread: Unread;
+  /** Goes to another conversation: a new one, unless told which. */
+  readonly open: (threadId?: string) => void;
   readonly send: (text: string, attachments: ReadonlyArray<Attachment>) => void;
   readonly stop: () => void;
   /** How what it opened is read and answered. */
@@ -268,39 +294,73 @@ export interface Partner {
   readonly change: (change: PartnerChange) => Promise<void>;
 }
 
-/** The conversation with it, followed all the time the page is open. */
+/** The person's own agent, and the conversation with it that they are in, followed all the time the page is open. */
 export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpen: boolean; readonly onUnsent: (message: Unsent) => void }): Partner {
   const [view, setView] = useState<PartnerView | null>();
+  // Where this page is. In another tab the person may have gone elsewhere since.
+  const [threadId, setThreadId] = useState<string>();
   const known = useRef(false);
   const read = useCallback(() => {
     api.partner().then(
       (next) => {
         known.current = true;
         setView(next);
+        setThreadId((at) => at ?? next.threadId);
       },
       // One that was there is still there when the daemon doesn't answer for a moment.
       () => !known.current && setView(null),
     );
   }, []);
+  // A turn may have changed what it goes by, when it was asked to, and moves its conversation up the list.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     read();
-    return hub.onReset(read);
+    const offEvents = hub.subscribe((event) => {
+      // A thread's time moves on a moment after its turn ends.
+      if (event.data.agentId !== AGENT || !(isTurnNews(event.type) || event.type === "conversation.updated")) return;
+      clearTimeout(timer);
+      timer = setTimeout(read, SETTLE_MS);
+    });
+    const offReset = hub.onReset(read);
+    return () => {
+      clearTimeout(timer);
+      offEvents();
+      offReset();
+    };
   }, [read, hub]);
 
-  const threadId = view?.threadId;
+  /** Counts the times the person went somewhere: an answer that comes after the next one is late. */
+  const went = useRef(0);
+  const open = useCallback((to?: string) => {
+    const time = ++went.current;
+    if (to) setThreadId(to);
+    api.openPartner(to).then(
+      (next) => {
+        if (time !== went.current) return;
+        setView(next);
+        setThreadId(next.threadId);
+      },
+      // Without the daemon there is no new one; the page says that it is away.
+      () => undefined,
+    );
+  }, []);
+
   const place = useMemo<Place>(() => (threadId ? { kind: "session", projectId: AGENT, sessionId: threadId } : { kind: "home" }), [threadId]);
-  // It may have changed what it goes by, when it was asked to.
-  const { state, controller } = useConversation(place, hub, { onCreated: () => undefined, onSettled: read, onUnsent });
+  const { state, controller } = useConversation(place, hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent });
   const letters = useMemo(() => lettersOf(state.items, state.running), [state.items, state.running]);
-  const ready = state.id !== null && !state.loading;
-  const unread = useUnread(useMemo(() => letters.filter(isFromIt).length, [letters]), { ready, isOpen });
+  // Just after the person went to another, the last one is still here.
+  const ready = threadId !== undefined && state.id === threadId && !state.loading;
+  const sent = useMemo(() => letters.filter(isFromIt).length, [letters]);
+  const unread = useUnread(view?.threads ?? NO_THREADS, { id: threadId, sent, ready, isOpen }, readFromIt);
 
   return {
     view,
+    threadId,
     letters,
     state,
     loading: !ready,
     unread,
+    open,
     send: useCallback((text, attachments) => {
       // Without its thread a message would begin a session.
       if (controller.current?.id) void controller.current.send(text, "build", { attachments, keep: true });

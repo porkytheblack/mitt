@@ -539,3 +539,5 @@ export const nextMode = (mode: Mode): Mode => MODES[(MODES.indexOf(mode) + 1) % 
 
 export const ACTIVE: ReadonlySet<RunStatus> = new Set(["pending", "running"]);
 export const TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run.completed", "run.failed", "run.cancelled", "run.timeout", "run.skipped"]);
+/** Whether something may have started or stopped working with an event of this type, or moved up its list. */
+export const isTurnNews = (type: string): boolean => type === "run.dispatched" || type === "run.started" || TERMINAL_EVENTS.has(type) || type === "daemon.turn.ended";

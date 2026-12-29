@@ -46,13 +46,128 @@
 }
 
 /* The computer the page is about, when it isn't this one. */
-.side-head .computer {
+.sidebar > .computer {
   display: block;
-  flex-shrink: 1;
-  min-width: 0;
-  margin: 0 auto 0 8px;
+  flex-shrink: 0;
+  align-self: start;
+  max-width: 100%;
+  margin: 0 0 10px 6px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── The two sides: the person's agent, and their sessions ────────────────── */
+
+.sides {
+  flex-shrink: 0;
+}
+
+.side-head .sides {
+  width: calc(100% + 8px);
+  margin-left: -8px;
+}
+
+.sides .segment {
+  min-width: 0;
+  min-height: 40px;
+  gap: 8px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.sides .segment[data-chosen] {
+  color: var(--text);
+}
+
+.side-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.side-face {
+  display: grid;
+  flex-shrink: 0;
+}
+
+.sides .segment:hover .side-face {
+  animation: hop 0.5s var(--bounce);
+}
+
+.side-face[data-busy] {
+  animation: hop 1.1s var(--bounce) infinite paused;
+}
+
+.side-asks {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--sun);
+  animation: pop 0.4s var(--bounce);
+}
+
+.unread {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--sun);
+  color: var(--on-sun);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  animation: pop 0.4s var(--bounce);
+}
+
+/* In the bar over the work it stands in for the sidebar while that is away. */
+.sides.compact {
+  display: none;
+  margin: 0 4px;
+}
+
+[data-sidebar="closed"]:not([data-zen="on"]) .sides.compact {
+  display: inline-flex;
+}
+
+.sides.compact .segment {
+  min-height: 28px;
+  padding: 0 10px;
+}
+
+.sides.compact .unread {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  font-size: 10.5px;
+}
+
+.side-new {
+  margin-bottom: 8px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.side-new:hover {
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-float);
+}
+
+.side-new kbd {
+  margin-left: auto;
+}
+
+.side-title {
+  flex-shrink: 0;
+  padding: 8px 10px 4px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .side-search {
@@ -108,8 +223,8 @@
   color: var(--text-3);
 }
 
-/* What was put away, folded up at the end of the list. */
-.archive {
+/* What agents started and what was put away, folded up at the end of the list. */
+.fold {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -124,12 +239,12 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 
-.archive:hover {
+.fold:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-2);
 }
 
-.archive-count {
+.fold-count {
   flex: 1;
   text-align: left;
   font-variant-numeric: tabular-nums;

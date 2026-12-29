@@ -273,6 +273,7 @@
 .menu-list {
   padding: 5px;
   border-radius: 14px;
+  overflow-y: auto;
 }
 
 .menu-item {
@@ -291,8 +292,23 @@
   color: var(--text-3);
 }
 
-.menu-item > span {
+.menu-item > span:not(.unread) {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-item > time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* Where the person is, in a list of places. */
+.menu-item[aria-current] {
+  font-weight: 600;
 }
 
 .menu-item:hover,

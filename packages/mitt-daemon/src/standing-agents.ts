@@ -1,7 +1,8 @@
-import type { AgentInstance, Conversation, FoundryRun, FoundryRuntime } from "glove-foundry";
+import type { AgentInstance, Conversation, FoundryEvent, FoundryRun, FoundryRuntime } from "glove-foundry";
 import { NotFoundError } from "./errors.js";
 import { InTurn } from "./in-turn.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
+import { ENDINGS } from "./turns.js";
 
 /** An agent of the app that belongs to no project: there is one of it, whose threads go on for as long as the daemon's data does. */
 export interface StandingAgent {
@@ -20,7 +21,7 @@ export interface StandingThread {
   readonly id: string;
   readonly title?: string;
   readonly createdAt: string;
-  /** When something last began in it. */
+  /** When somebody last wrote in it, or a turn in it last ended. */
   readonly updatedAt: string;
   /** A run in it is queued, working, or waiting on the person. */
   readonly running: boolean;
@@ -72,10 +73,14 @@ const isUnderWay = ({ status }: Pick<FoundryRun, "status">): boolean => status =
 /** The app's agents without a project. Each is a Foundry instance in a workspace of its own, made the first time the daemon starts with it. */
 export class StandingAgents {
   private readonly changes = new InTurn();
+  /** The threads whose time is being moved on. */
+  private readonly moving = new Set<Promise<unknown>>();
+  private unsubscribe?: () => void;
 
   constructor(
     private readonly runtime: FoundryRuntime,
     private readonly agents: ReadonlyArray<StandingAgent>,
+    private readonly log: (message: string) => void,
   ) {}
 
   /** Makes those that aren't there yet, with a thread each. */
@@ -86,6 +91,30 @@ export class StandingAgents {
       const threads = await this.runtime.listConversations(id);
       if (!threads.some((thread) => thread.id === firstOf(id))) await this.runtime.createConversation(id, { id: firstOf(id) });
     }
+  }
+
+  /**
+   * Moves a thread's time on with the end of every turn. The runtime does so
+   * for a message only, not for news or the clock, and by its time clients
+   * tell that there is something new in a thread.
+   */
+  watch(): void {
+    this.unsubscribe = this.runtime.observability.subscribe(({ type, data }: FoundryEvent) => {
+      if (!(type in ENDINGS)) return;
+      const { agentId, conversationId } = data as { agentId?: unknown; conversationId?: unknown };
+      if (typeof agentId !== "string" || typeof conversationId !== "string" || !this.agents.some(({ id }) => id === agentId)) return;
+      const moved = this.runtime
+        .updateConversation(agentId, conversationId, {})
+        .catch((error: unknown) => this.log(`The time of thread ${conversationId} stays as it was: ${String(error)}`))
+        .finally(() => this.moving.delete(moved));
+      this.moving.add(moved);
+    });
+  }
+
+  /** Follows no more turns, and waits for what it was writing. */
+  async stop(): Promise<void> {
+    this.unsubscribe?.();
+    await Promise.all(this.moving);
   }
 
   async list(): Promise<StandingState[]> {

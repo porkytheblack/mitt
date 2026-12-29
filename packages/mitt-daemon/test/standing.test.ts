@@ -170,6 +170,14 @@ describe("the threads of an agent without a project", () => {
     await open("helper-thread");
   });
 
+  test("news moves its time on, as a message does", async () => {
+    const timeOf = async () => (await helper()).threads.find(({ id }) => id === "helper-thread")!.updatedAt;
+    const before = await timeOf();
+    await client.callApp("helper.tell", { id: "news-late", source: "times", content: "say it is late", threadId: "helper-thread" });
+    await until("its time to move on", async () => (await timeOf()) > before);
+    assert.equal((await helper()).running, false, "with the end of the turn");
+  });
+
   test("only the one at work says so, and it is stopped by itself", async () => {
     const { threadId } = await open();
     await client.foundry.send("helper", threadId, `hold ${join(base, "never")}`);

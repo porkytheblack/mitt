@@ -149,7 +149,7 @@ export const MODEL_SETTING = "model";
 export const THINKING_SETTING = "thinking";
 /** The kit in use, by its id: on a project, the person's choice for it; on a session, the one it began with, which its first run keeps there. */
 export const KIT_SETTING = "kit";
-/** On a session a program or another agent started: `{ name }`, what that calls itself. */
+/** On a session a program or another agent started: `{ name, thread? }`, what that calls itself, and for one of Mitt's own agents the thread it did so in. */
 export const FROM_SETTING = "from";
 /** On a session the person put away: the lists leave it out until a message goes into it. */
 export const ARCHIVED_SETTING = "archived";

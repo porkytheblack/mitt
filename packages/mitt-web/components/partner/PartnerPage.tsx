@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFollow } from "@/lib/follow";
 import type { HubStatus } from "@/lib/hub";
 import { useMoments, useMood } from "@/lib/moments";
@@ -16,6 +16,7 @@ import { ResultWhole } from "../panel/ResultsApp";
 import { Nothing } from "../settings/parts";
 import { Icon } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
+import { Conversations, NewConversation } from "./Conversations";
 import { LetterBox, type LetterBoxHandle } from "./LetterBox";
 import { LetterView, type LetterSessions } from "./LetterView";
 import { SessionCard } from "./SessionCard";
@@ -25,6 +26,8 @@ const STARTERS = ["What is still open in my projects?", "Remind me tomorrow at 9
 
 interface PartnerPageProps extends LetterSessions {
   readonly partner: Partner;
+  /** The way to the sessions, for while the sidebar is away. */
+  readonly sides: ReactNode;
   readonly box: RefObject<LetterBoxHandle | null>;
   /** What its messages ask the person to allow in a project. */
   readonly trust: LetterTrust;
@@ -44,10 +47,10 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, box, trust, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
-  const { letters, state, loading, send, stop, terminals } = partner;
+function Conversation({ partner, view, sides, box, trust, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+  const { threadId = "", letters, state, loading, open, send, stop, terminals } = partner;
   const { running, items, error } = state;
-  const follow = useFollow("partner");
+  const follow = useFollow(threadId);
   const dock = useRef<HTMLDivElement>(null);
   const sentFrom = useRef<DOMRect>(undefined);
 
@@ -73,7 +76,7 @@ function Conversation({ partner, view, box, trust, hub, glove, anyFile, onMenu, 
   });
 
   // Kept while they fold away.
-  const working = workingFor(view.name, sessions.sessions ?? [], letters);
+  const working = workingFor(view, threadId, sessions.sessions ?? [], letters);
   const [lastWorking, setLastWorking] = useState(working);
   if (working.length && (working.length !== lastWorking.length || working.some((session, index) => session !== lastWorking[index]))) setLastWorking(working);
 
@@ -98,12 +101,22 @@ function Conversation({ partner, view, box, trust, hub, glove, anyFile, onMenu, 
         <button type="button" className="icon-button" onClick={onMenu} title="Sessions (⌘B)" aria-label="Show or hide sessions">
           <Icon name="sidebar" />
         </button>
-        <h1 className="title">{view.name}</h1>
+        {sides}
+        <Conversations partner={partner} view={view} />
         <span className="spacer" />
         {hub === "retrying" ? (
           <span className="pill" data-tone="sun" role="status">
             Reconnecting…
           </span>
+        ) : null}
+        {/* One in which nothing was said yet is as new as it gets. An older daemon has no others. */}
+        {view.threads && letters.length > 0 ? (
+          <NewConversation
+            onNew={() => {
+              open();
+              box.current?.focus();
+            }}
+          />
         ) : null}
         <button type="button" className="icon-button" aria-label={`Settings for ${view.name}`} title="How it works for you, and what it remembers" onClick={onSettings}>
           <Icon name="sliders" />
@@ -152,6 +165,7 @@ function Conversation({ partner, view, box, trust, hub, glove, anyFile, onMenu, 
             {glove ? <MittStage ref={mitt} mood={asking && !running && !writing ? "ask" : mood} scale={mittScale(MITT_IN_SESSION)} thread={undefined} /> : null}
             <LetterBox
               ref={box}
+              draft={threadId}
               name={view.name}
               busy={running}
               anyFile={anyFile}

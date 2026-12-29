@@ -2,16 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
 import type { EventHub } from "./hub";
 import { ARCHIVED_SETTING, isAway } from "./session-list";
-import { TERMINAL_EVENTS, type Approval, type ListedSession, type Session } from "./types";
+import { isTurnNews, type Approval, type ListedSession, type Session } from "./types";
 
 /** As many as the sidebar lists; older ones are a search away in their project. */
 const LISTED = 200;
 /** Run events come in bursts; the list is read once per burst. */
 const SETTLE_MS = 250;
-
-/** Events after which a session may have started or stopped working, or moved up the list. */
-const CHANGES = (type: string) =>
-  type === "run.dispatched" || type === "run.started" || TERMINAL_EVENTS.has(type) || type === "daemon.turn.ended";
 
 export interface SessionsState {
   /** Every project's sessions, newest first; undefined until read. */
@@ -62,7 +58,7 @@ export function useSessions(hub: EventHub): SessionsState {
     api.sessions(LISTED).then(setSessions, () => setSessions([]));
     api.pendingApprovals().then((approvals) => setAsks((map) => new Map([...byId(approvals), ...map])), () => undefined);
     const offEvents = hub.subscribe((event) => {
-      if (CHANGES(event.type)) refresh();
+      if (isTurnNews(event.type)) refresh();
       if (event.type === "thread.removed" && typeof event.data.conversationId === "string") {
         const { conversationId } = event.data;
         setDeleted((ids) => new Set(ids).add(conversationId));

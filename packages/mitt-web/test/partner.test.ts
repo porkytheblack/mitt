@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
-import { doingOf, isFromIt, lettersOf, wordsOf, workingFor, type Letter } from "../lib/partner";
+import { conversationsIn, doingOf, isFromIt, isItsSession, lettersOf, titleIn, wordsOf, workingFor, type Letter, type PartnerThread } from "../lib/partner";
+import { countsFrom, dueIn, unreadIn, withRead, withShown } from "../lib/partner-unread";
 import { wantedIn } from "../lib/trust";
 import { isCover, placeOf, urlOf } from "../lib/routes";
 import { fromTranscript } from "../lib/timeline";
@@ -148,5 +149,55 @@ test("a session at work for it is shown until a message about it is", () => {
   const sessions = [session("new", "Mitt"), session("told", "Mitt"), session("before", "Mitt"), session("done", "Mitt", false), session("other", "Codex")];
   const about = (call: string, id: string) => [calls(call, "send_message", { text: "Look", session: id }), answers(call, { status: "success", data: { session: { projectId: "p", id } } })];
   const letters = lettersOf(fromTranscript([user("Do it"), ...about("1", "before"), user("And that"), ...about("2", "told")]));
-  assert.deepEqual(workingFor("Mitt", sessions, letters).map(({ id }) => id), ["new", "before"]);
+  assert.deepEqual(workingFor({ name: "Mitt" }, "one", sessions, letters).map(({ id }) => id), ["new", "before"]);
+});
+
+const thread = (id: string, more: Partial<PartnerThread> = {}): PartnerThread => ({ id, createdAt: "2026-12-29T08:00:00.000Z", updatedAt: "2026-12-29T09:00:00.000Z", running: false, ...more });
+const EMPTY = { updatedAt: "2026-12-29T08:00:00.000Z" };
+
+test("a session belongs to the conversation it was started in, whatever the agent is called by now", () => {
+  const from = (from: object) => ({ settings: { from } }) as unknown as ListedSession;
+  const its = { name: "Ada", threads: [thread("one"), thread("two")] };
+  const inOne = from({ name: "Mitt", thread: "one" });
+  assert.deepEqual([isItsSession(inOne, its), isItsSession(inOne, its, "one"), isItsSession(inOne, its, "two")], [true, true, false]);
+  assert.equal(isItsSession(from({ name: "Ada", thread: "of another agent" }), its), false);
+  // From before a session said so.
+  assert.deepEqual([isItsSession(from({ name: "Ada" }), its, "two"), isItsSession(from({ name: "Codex" }), its)], [true, false]);
+  assert.equal(isItsSession({ settings: {} } as ListedSession, its), false);
+});
+
+test("a conversation goes by its first words, and an empty one is only offered while the person is in it", () => {
+  const threads = [thread("one", { title: "Fix the sum" }), thread("empty", EMPTY), thread("told")];
+  assert.deepEqual(conversationsIn(threads, "one").map(({ id }) => id), ["one", "told"]);
+  assert.deepEqual(conversationsIn(threads, "empty").map(({ id }) => id), ["one", "empty", "told"]);
+  assert.deepEqual(threads.map((one) => titleIn(one)), ["Fix the sum", "New conversation", "Untitled conversation"]);
+  const said = lettersOf(fromTranscript([user("Water the plants\nand the tree")]));
+  assert.equal(titleIn(thread("empty", EMPTY), said), "Water the plants");
+  assert.equal(titleIn(undefined, []), "New conversation");
+});
+
+test("what came in another conversation is unread until the person goes there", () => {
+  const [here, there] = [thread("here"), thread("there")];
+  // A browser that shows them for the first time takes what is there as seen.
+  let counts = withShown(countsFrom(null), "here", 2, true);
+  assert.equal(dueIn(counts, [here, there], "here"), there);
+  counts = withRead(counts, "there", there.updatedAt, 3);
+  assert.equal(unreadIn(counts, "there"), 0);
+  assert.equal(dueIn(counts, [here, there], "here"), undefined, "nothing happened there since");
+
+  const later = thread("there", { updatedAt: "2026-12-29T10:00:00.000Z" });
+  assert.equal(dueIn(counts, [here, { ...later, running: true }], "here"), undefined, "its turn isn't over");
+  assert.equal(dueIn(counts, [here, later], "here"), later);
+  counts = withRead(counts, "there", later.updatedAt, 5);
+  assert.equal(unreadIn(counts, "there"), 2);
+
+  assert.equal(unreadIn(withShown(counts, "there", 5, false), "there"), 2, "it is on the page, and nobody looks");
+  counts = withShown(counts, "there", 5, true);
+  assert.equal(unreadIn(counts, "there"), 0);
+  assert.equal(withShown(counts, "there", 5, true), counts, "nothing to keep");
+});
+
+test("what was seen when there was one conversation is still seen", () => {
+  assert.equal(unreadIn(withShown(countsFrom("4"), "partner-thread", 6, false), "partner-thread"), 2);
+  for (const odd of ["", "[1]", "null", "{"]) assert.deepEqual(countsFrom(odd), {});
 });

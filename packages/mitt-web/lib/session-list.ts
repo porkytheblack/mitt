@@ -33,16 +33,43 @@ export interface SessionGroup {
   readonly sessions: ReadonlyArray<ListedSession>;
 }
 
+/** What one other agent started. */
+export interface StartedGroup {
+  readonly by: string;
+  readonly sessions: ReadonlyArray<ListedSession>;
+}
+
 export interface GroupedSessions {
-  /** Those with something in them: the pinned ones, then by when each session last changed. */
+  /** The person's own and the pinned ones, under their headings. */
   readonly groups: ReadonlyArray<SessionGroup>;
+  /** What the person's own agent has under way for them. */
+  readonly background: ReadonlyArray<ListedSession>;
+  /** The rest, by who started them. */
+  readonly started: ReadonlyArray<StartedGroup>;
   readonly archived: ReadonlyArray<ListedSession>;
 }
 
-/** The sessions that have every word of `query` in their title, project or who started them, under their headings. */
+/** Sessions under their headings, of which each has something under it: the pinned ones, then by when each last changed. */
+export function byTime(sessions: ReadonlyArray<ListedSession>, pinned: ReadonlySet<string>, now: number): SessionGroup[] {
+  const headingOf = (session: ListedSession): Heading => (pinned.has(session.id) ? "Pinned" : whenOf(session.updatedAt, now));
+  const under = Map.groupBy(sessions, headingOf);
+  return HEADINGS.map((heading) => ({ heading, sessions: under.get(heading) ?? [] })).filter((group) => group.sessions.length > 0);
+}
+
+/** The person's own sessions, apart from what other agents started. */
+export const isOwn = ({ settings }: Pick<Session, "settings">): boolean => driverOf(settings) === undefined;
+
+/** The sessions that have every word of `query` in their title, project or who started them. */
 export function groupSessions(
   sessions: ReadonlyArray<ListedSession>,
-  { pinned, waiting, query, now }: { readonly pinned: ReadonlySet<string>; readonly waiting: ReadonlySet<string>; readonly query: string; readonly now: number },
+  { pinned, waiting, query, now, isBackground = () => false }: {
+    readonly pinned: ReadonlySet<string>;
+    readonly waiting: ReadonlySet<string>;
+    readonly query: string;
+    readonly now: number;
+    /** Whether the person's own agent started it. */
+    readonly isBackground?: (session: ListedSession) => boolean;
+  },
 ): GroupedSessions {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const found = sessions.filter((session) => {
@@ -50,9 +77,13 @@ export function groupSessions(
     return words.every((word) => text.includes(word));
   });
   const listed = found.filter((session) => !isAway(session, waiting));
-  const headingOf = (session: ListedSession): Heading => (pinned.has(session.id) ? "Pinned" : whenOf(session.updatedAt, now));
+  const isHere = (session: ListedSession) => isOwn(session) || pinned.has(session.id);
+  const others = listed.filter((session) => !isHere(session));
+  const started = Map.groupBy(others.filter((session) => !isBackground(session)), ({ settings }) => driverOf(settings) ?? "");
   return {
-    groups: HEADINGS.map((heading) => ({ heading, sessions: listed.filter((session) => headingOf(session) === heading) })).filter((group) => group.sessions.length > 0),
+    groups: byTime(listed.filter(isHere), pinned, now),
+    background: others.filter(isBackground),
+    started: [...started].map(([by, sessions]) => ({ by, sessions })),
     archived: found.filter((session) => isAway(session, waiting)),
   };
 }

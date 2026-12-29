@@ -63,11 +63,19 @@ const CALLED: ReadonlyArray<readonly [starts: RegExp, name: string]> = [
   [/^cursor/i, "Cursor"],
 ];
 
+const fromOf = (settings: Settings | undefined) => settings?.["from"] as { readonly name?: unknown; readonly thread?: unknown } | null | undefined;
+
 /** The agent that started a session, if it wasn't the person. */
 export function driverOf(settings: Settings | undefined): string | undefined {
-  const from = settings?.["from"] as { readonly name?: unknown } | null | undefined;
+  const from = fromOf(settings);
   const name = typeof from?.name === "string" ? from.name.trim() : "";
   return name ? CALLED.find(([starts]) => starts.test(name))?.[1] ?? name : undefined;
+}
+
+/** The conversation in which the person's own agent started a session. Those from before it could have several don't say. */
+export function startedIn(settings: Settings | undefined): string | undefined {
+  const thread = fromOf(settings)?.thread;
+  return typeof thread === "string" ? thread : undefined;
 }
 
 /** An address whose token anyone on the way could read. */

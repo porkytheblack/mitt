@@ -81,7 +81,8 @@ export class Mitt {
   /** Starts a session with its work. What can be looked at is, before anything is made. */
   async start({ project, create, message, files, expects, mode = "build", kit, title, workspace, signal }: Work): Promise<Session> {
     const { driver, link } = this;
-    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: { name: driver.name }, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
+    const from = { name: driver.name, ...(driver.thread ? { thread: driver.thread } : {}) };
+    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: from, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { driverOf } from "./drivers";
 import { pictureOf } from "./mitt/canvas";
 import { usePreference } from "./preferences";
-import { isFromIt, wordsOf, type Partner } from "./partner";
+import { isFromIt, wordsOf, type FromIt, type Partner } from "./partner";
 import type { ListedSession } from "./types";
 
 /*
@@ -119,19 +119,30 @@ export function useAlerts({
 }
 
 /** Tells of what the person's own agent sends while the page is out of sight. `on`: they want to hear of such things. */
-export function usePartnerAlerts({ view, letters, loading }: Partner, { on, computer, onOpen }: { on: boolean; computer: string | undefined; onOpen: () => void }): void {
+export function usePartnerAlerts(
+  { view, threadId, letters, loading, unread: { news } }: Partner,
+  { on, computer, onOpen }: { on: boolean; computer: string | undefined; onOpen: (threadId: string) => void },
+): void {
   const open = useRef(onOpen);
   open.current = onOpen;
+  const name = view?.name;
+  const tellOf = (letter: FromIt, threadId: string, index: number) =>
+    name && tell({ title: who(name, computer), body: wordsOf(letter), mood: letter.kind === "sent" ? "done" : "ask", tag: `partner ${threadId} ${index}` }, () => open.current(threadId));
+
+  // In the conversation on the page: what there is when the person comes to one isn't news.
   const sent = letters.filter(isFromIt);
-  const last = useRef<number>(undefined);
+  const last = useRef<{ readonly threadId: string; readonly sent: number }>(undefined);
   useEffect(() => {
-    if (!view || loading) return;
-    const before = last.current ?? sent.length;
-    last.current = sent.length;
-    if (!on || isLooking()) return;
-    for (const [index, letter] of sent.entries()) {
-      if (index < before) continue;
-      tell({ title: who(view.name, computer), body: wordsOf(letter), mood: letter.kind === "sent" ? "done" : "ask", tag: `partner ${index}` }, () => open.current());
-    }
+    if (!threadId || loading) return;
+    const before = last.current?.threadId === threadId ? last.current.sent : sent.length;
+    last.current = { threadId, sent: sent.length };
+    if (on && !isLooking()) sent.slice(before).forEach((letter, index) => tellOf(letter, threadId, before + index));
+  });
+  // And in the others.
+  const told = useRef(0);
+  useEffect(() => {
+    const before = told.current;
+    told.current = news.length;
+    if (on && !isLooking()) for (const { letter, threadId, index } of news.slice(before)) tellOf(letter, threadId, index);
   });
 }

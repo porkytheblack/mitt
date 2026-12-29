@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { HubStatus } from "@/lib/hub";
 import { money, shortTokens } from "@/lib/models";
 import type { SessionInfo } from "@/lib/types";
@@ -72,6 +72,8 @@ function Spend({ context, usage }: { context: Context | undefined; usage: Sessio
 }
 
 export interface TopBarProps {
+  /** The way to the agent, for while the sidebar is away. */
+  readonly sides: ReactNode;
   /** Unset on home, whose own words are the heading. */
   readonly title: string | undefined;
   /** Unset where there is nothing to rename yet. */
@@ -90,12 +92,13 @@ export interface TopBarProps {
   readonly onPalette: () => void;
 }
 
-export function TopBar({ title, driver, onRename, renameAsked, menu, context, usage, hub, onSidebar, onPanel, onPalette }: TopBarProps) {
+export function TopBar({ sides, title, driver, onRename, renameAsked, menu, context, usage, hub, onSidebar, onPanel, onPalette }: TopBarProps) {
   return (
     <header className="topbar" data-plain={title === undefined ? "" : undefined}>
       <button type="button" className="icon-button" onClick={onSidebar} title="Sessions (⌘B)" aria-label="Show or hide sessions">
         <Icon name="sidebar" />
       </button>
+      {sides}
       {title !== undefined ? <Title title={title} onRename={onRename} asked={renameAsked} /> : null}
       {driver ? (
         <span className="pill from" title={`${driver} started this session and may write in it too`}>

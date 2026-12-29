@@ -112,7 +112,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const instances: Instances = new Instances(runtime, options.app, plugins, options.newFolders ?? (async () => join(paths.home, "folders")));
     const threads: Threads = new Threads(runtime, instances, plugins, options.app.route);
     const turns = new Turns(runtime, instances, threads, plugins, emit);
-    const standing = new StandingAgents(runtime, options.app.standing ?? []);
+    const standing = new StandingAgents(runtime, options.app.standing ?? [], log);
     await standing.prepare();
     const driving: Driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins, standing, tellingDir: paths.telling, log });
     const storage = new Storage({ home: paths.home, app: options.app, runtime, instances, threads, plugins, driving, runs, events });
@@ -122,6 +122,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     cleanups.push(() => driving.close());
     turns.watch();
     cleanups.push(() => turns.stop());
+    standing.watch();
+    cleanups.push(() => standing.stop());
 
     const messageBytes = options.messageBodyBytes ?? 32 * 1024 * 1024;
     const foundry = new FoundryServer(runtime, { messageBodyBytes: messageBytes });

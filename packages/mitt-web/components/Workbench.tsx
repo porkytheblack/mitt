@@ -28,7 +28,7 @@ import { SessionResults, useResults } from "@/lib/results";
 import { isCover, type Place, type Section, type StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
 import { useSandbox } from "@/lib/sandbox";
-import { isArchived } from "@/lib/session-list";
+import { isArchived, isOwn } from "@/lib/session-list";
 import { useSessions } from "@/lib/sessions";
 import { useSetup, useSlashCommands } from "@/lib/setup";
 import { useShortcuts } from "@/lib/shortcuts";
@@ -54,12 +54,14 @@ import { Sky } from "./home/Sky";
 import { MITT_IN_SESSION, MITT_ON_HOME, MittStage, mittScale, type MittHandle } from "./mitt/MittStage";
 import type { LetterBoxHandle } from "./partner/LetterBox";
 import { PartnerPage } from "./partner/PartnerPage";
-import { PartnerRow } from "./partner/PartnerRow";
 import { SettingsNav } from "./settings/Nav";
 import { SettingsPage } from "./settings/Settings";
 import { usePageActions, usePalette } from "./shell/actions";
 import { Palette } from "./shell/Palette";
-import { Sidebar } from "./shell/Sidebar";
+import { AgentSessions, CodingSessions } from "./shell/SessionLists";
+import type { SessionRows } from "./shell/SessionRow";
+import { Sidebar, Wordmark } from "./shell/Sidebar";
+import { Sides, type Side, type SidesProps } from "./shell/Sides";
 import { SidePanel } from "./shell/SidePanel";
 import { TopBar } from "./shell/TopBar";
 import { ExpectTray } from "./trays/ExpectTray";
@@ -244,11 +246,20 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     [navigate, closeOnNarrow],
   );
   const alerts = useAlerts({ sessions: sessions.sessions, waiting: sessions.waiting, computer, onOpen: open });
-  const openPartner = useCallback(() => {
-    navigate({ kind: "partner" });
-    closeOnNarrow();
-    requestAnimationFrame(() => letterBox.current?.focus());
-  }, [navigate, closeOnNarrow]);
+  const { open: openConversation } = partner;
+  const openPartner = useCallback(
+    (threadId?: string) => {
+      if (threadId) openConversation(threadId);
+      navigate({ kind: "partner" });
+      closeOnNarrow();
+      requestAnimationFrame(() => letterBox.current?.focus());
+    },
+    [openConversation, navigate, closeOnNarrow],
+  );
+  const newConversation = useCallback(() => {
+    openConversation();
+    openPartner();
+  }, [openConversation, openPartner]);
   usePartnerAlerts(partner, { on: alerts.on, computer, onOpen: openPartner });
   // An older daemon has none.
   useEffect(() => {
@@ -260,6 +271,12 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     start.setKit(undefined);
     closeOnNarrow();
   }, [navigate, renew, start, closeOnNarrow]);
+  /** To the sessions, as the person left them, or home from there. The sidebar stays, to choose one in. */
+  const goCoding = useCallback(() => {
+    if (!atPartner) return goHome();
+    navigate(stage.kind === "session" && sessions.deleted.has(stage.sessionId) ? { kind: "home" } : stage);
+  }, [atPartner, goHome, navigate, stage, sessions.deleted]);
+  const goTo = useCallback((side: Side) => (side === "agent" ? openPartner() : goCoding()), [openPartner, goCoding]);
   const newSession = useCallback(() => {
     navigate({ kind: "new", projectId: null });
     if (renew()) start.setExpects([]);
@@ -381,6 +398,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     mode,
     setMode,
     newSession,
+    agent: useMemo(() => (partner.view && !atPartner ? () => openPartner() : undefined), [partner.view, atPartner, openPartner]),
+    newConversation: partner.view?.threads ? newConversation : undefined,
     chooseModel: useCallback(() => modelTray.show(), [modelTray]),
     chooseKit: useMemo(() => (kit && (sessionId || start.choice || start.inNewFolder) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, start.inNewFolder, kitTray]),
     choosePlace: useMemo(() => (atHome ? () => placeTray.show() : undefined), [atHome, placeTray]),
@@ -439,6 +458,33 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       { label: "What this project may run", icon: "shield", run: () => trustTray.show() },
     ];
   }, [sessionId, session, isPinned, togglePin, askRename, running, archived, archive, trustTray]);
+  // ── The sidebar, and the way between its two sides ─────────────────────
+  const rows: SessionRows = {
+    currentId: covered ? null : sessionId,
+    pinned,
+    waiting: sessions.waiting,
+    commands: commandsLeft,
+    onOpen: open,
+    onPin: togglePin,
+    onRename: (listed) => {
+      open(listed);
+      askRename();
+    },
+    onArchive: (listed, away) => {
+      sessions.archive(listed, away);
+      if (away && listed.id === sessionId) goHome();
+    },
+  };
+  const sides: SidesProps = {
+    side: atPartner ? "agent" : "coding",
+    onSide: goTo,
+    name: partner.view?.name ?? "Mitt",
+    unread: partner.unread.total,
+    busy: partner.state.running || (partner.view?.threads ?? []).some((thread) => thread.running),
+    waiting: sessions.listed.some(({ id }) => sessions.waiting.has(id)),
+  };
+  // Home carries on with the person's own work.
+  const recents = useMemo(() => (stage.kind === "home" ? sessions.listed.filter(isOwn) : []), [stage.kind, sessions.listed]);
   const summary = project?.agent.context.summary;
   const contextTokens = state.tokenCount ?? model.info?.contextTokens;
   const modelChip = { choice: model, tray: modelTray, onKeys: () => openSettings("model") };
@@ -447,42 +493,32 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   return (
     <KnownNames.Provider value={known}>
       <div className="shell" data-panel-there={inSession && session && !covered ? (app ? "open" : "rail") : undefined}>
-        <aside className="sidebar" aria-label={settings ? "Settings" : "Sessions"}>
+        <aside className="sidebar" aria-label={settings ? "Settings" : "Your agent and sessions"}>
           {settings ? (
             <SettingsNav place={settings} setup={setup.setup} onGo={navigate} onBack={closeSettings} />
           ) : (
             <Sidebar
-              sessions={sessions.sessions}
-              partner={<PartnerRow partner={partner} current={atPartner} onOpen={openPartner} />}
-              currentId={covered ? null : sessionId}
-              pinned={pinned}
-              waiting={sessions.waiting}
-              commands={commandsLeft}
+              head={partner.view === null ? <Wordmark onHome={goHome} /> : <Sides {...sides} />}
               daemon={daemon}
               hub={hubStatus}
-              onHome={goHome}
-              onNew={newSession}
-              onOpen={open}
-              onPin={togglePin}
-              onRename={(listed) => {
-                open(listed);
-                askRename();
-              }}
               theme={theme}
-              onArchive={(listed, away) => {
-                sessions.archive(listed, away);
-                if (away && listed.id === sessionId) goHome();
-              }}
               onTheme={setTheme}
               onSettings={() => openSettings("model")}
               onDaemon={() => openSettings("daemon")}
-            />
+            >
+              {atPartner && partner.view ? (
+                <AgentSessions sessions={sessions.sessions} agent={partner.view} rows={rows} />
+              ) : (
+                <CodingSessions sessions={sessions.sessions} agent={partner.view} rows={rows} isNew={atHome} onNew={newSession} />
+              )}
+            </Sidebar>
           )}
         </aside>
         <div className="scrim" onClick={toggleSidebar} aria-hidden />
         <main className="main">
           <div className="bench" hidden={covered}>
             <TopBar
+              sides={partner.view ? <Sides {...sides} compact /> : null}
               title={atHome ? undefined : title}
               driver={driverOf(session?.settings)}
               onRename={session ? (value) => void rename(value) : undefined}
@@ -569,7 +605,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               {atHome ? (
                 <div className="below">
                   {unsent && !start.arrival ? <p className="problem">{unsent}</p> : null}
-                  <HomeBelow starters={asksAboutCode ? undefined : kit?.starters} anew={start.inNewFolder} recents={stage.kind === "home" ? sessions.listed : []} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
+                  <HomeBelow starters={asksAboutCode ? undefined : kit?.starters} anew={start.inNewFolder} recents={recents} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
                 </div>
               ) : null}
             </div>
@@ -577,6 +613,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
           {atPartner ? (
             <PartnerPage
               partner={partner}
+              sides={<Sides {...sides} compact />}
               box={letterBox}
               trust={letterTrust}
               hub={hubStatus}

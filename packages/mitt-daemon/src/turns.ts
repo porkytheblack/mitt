@@ -8,7 +8,8 @@ import type { Threads } from "./threads.js";
 /** The event clients get when a turn ends, with what each plugin said about it. */
 export const TURN_ENDED = "daemon.turn.ended";
 
-const ENDINGS: Readonly<Record<string, TurnStatus>> = {
+/** The runtime's events that end a run, with how it ended. */
+export const ENDINGS: Readonly<Record<string, TurnStatus>> = {
   "run.completed": "completed",
   "run.failed": "failed",
   "run.timeout": "failed",

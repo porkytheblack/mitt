@@ -166,6 +166,8 @@ describe("files handed in", () => {
     await assert.rejects(mitt.start({ ...work, files: [{ name: "a", data: "b" }] }), /^Error: Session session was made, but it has no message yet: Too large\.$/);
     assert.equal((started[0] as { message?: string }).message, undefined);
     assert.deepEqual((started[0] as { settings: unknown }).settings, { mode: "build", from: { name: "a script" } });
+    await assert.rejects(new Mitt(linkTo(daemon), driverOf({ name: "Mitt", thread: "conversation" })).start({ ...work, files: [{ name: "a", data: "b" }] }));
+    assert.deepEqual((started[1] as { settings: { from: unknown } }).settings.from, { name: "Mitt", thread: "conversation" }, "one of its own agents says which conversation it was");
   });
 });
 

@@ -19,6 +19,8 @@ export interface LetterBoxHandle {
 
 interface LetterBoxProps {
   readonly ref: Ref<LetterBoxHandle>;
+  /** What was begun in this conversation is kept under its name. */
+  readonly draft: string;
   readonly name: string;
   readonly busy: boolean;
   /** The daemon can take any file as it is. */
@@ -30,8 +32,8 @@ interface LetterBoxProps {
 }
 
 /** Where the person writes to their own agent: words and files, and nothing to set. */
-export function LetterBox({ ref, name, busy, anyFile, onSend, onStop, onWriting }: LetterBoxProps) {
-  const { area, text, now, typed, write } = useWriting("partner");
+export function LetterBox({ ref, draft, name, busy, anyFile, onSend, onStop, onWriting }: LetterBoxProps) {
+  const { area, text, now, typed, write } = useWriting(draft);
   const attachments = useAttachments(anyFile);
   const files = useRef<HTMLInputElement>(null);
   const written = text.trim() !== "" || attachments.list.length > 0;
