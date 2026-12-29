@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { draw } from "@/lib/mitt/canvas";
 import { BODY_BOX, FRAME, REST, type Pose } from "@/lib/mitt/draw";
 import { samePose } from "@/lib/mitt/life";
-import { MITT, wayOf, type Glove } from "@/lib/mitt/gloves";
+import { wayOf, type Glove } from "@/lib/mitt/gloves";
 import { lengthOf, poseAt, stillOf, type Mood } from "@/lib/mitt/moods";
 import { useReducedMotion } from "@/lib/motion";
 import { useGlove } from "@/lib/preferences";
@@ -89,12 +89,13 @@ export function Mitt({ mood, scale = 2, grounded = true, thread, glove, classNam
   );
 }
 
-/** The first glove standing still, cropped to itself: the mark beside the wordmark, whichever glove is about. */
+/** The glove the person chose, standing still and cropped to itself: the mark beside a name. */
 export function MittMark({ scale = 1 }: { scale?: number }) {
+  const glove = useGlove();
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (canvas.current) draw(canvas.current, { ...REST, eyes: "happy", mouth: "smile" }, false, undefined, MITT);
-  }, []);
+    if (canvas.current) draw(canvas.current, { ...REST, eyes: "happy", mouth: "smile" }, false, undefined, glove);
+  }, [glove]);
   return (
     <span className="mitt-mark" style={{ width: BODY_BOX.width * scale, height: BODY_BOX.height * scale }} aria-hidden>
       <canvas
