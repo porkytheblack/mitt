@@ -16,6 +16,8 @@ mitt run --plan "how would you add retries to the client?"
 mitt --auto               # a session in auto mode: a reviewer answers approvals
 mitt --kit 3d-modelling   # a session set up for other work than coding
 mitt kits                 # what Mitt can be set up for, and what it is set up for here
+mitt skills add owner/repo   # skills from GitHub, skills.sh or a folder; see "Adding skills and plugins"
+mitt plugins add owner/repo  # plugins, from a marketplace or alone
 mitt sessions             # this project's sessions
 mitt ps                   # sessions at work in every project (-a: recent ones too)
 mitt web                  # every project and session in the browser
@@ -450,7 +452,7 @@ Mitt reads plugins in Claude Code's format, so a Claude Code plugin works as it 
 | `.mcp.json` at the project root | the project's | once you allow it |
 
 - **Skills** are listed to the model, which reads one when the work calls for it. `/skill-name` puts one in front of it at once. In its front matter, `disable-model-invocation: true` leaves a skill to you alone, and `user-invocable: false` to the model alone.
-- **Commands**: `/name args` sends the command file's instructions, with `$ARGUMENTS` (all of them) and `$1`…`$9` filled in; with neither in the file, the arguments follow it. A plugin's command is `/plugin:name`, and also `/name` when nothing else has that name. A project's command wins over one of yours with the same name, and in the terminal Mitt's own (`/plan`, `/new`, `/mcp`…) win over any plugin's. The web page lists them as you type `/`. A command file's `` !`cmd` `` lines are not run, and `allowed-tools` and `model` are not used.
+- **Commands**: `/name args` sends the command file's instructions, with `$ARGUMENTS` (all of them) and `$1`…`$9` filled in; with neither in the file, the arguments follow it. A plugin's command is `/plugin:name`, and also `/name` when nothing else has that name; so are its skills. A project's command wins over one of yours with the same name, and in the terminal Mitt's own (`/plan`, `/new`, `/mcp`…) win over any plugin's. The web page lists them as you type `/`. A command file's `` !`cmd` `` lines are not run, and `allowed-tools` and `model` are not used.
 - **Agents** become subagents Mitt can hand work to. Their `tools:` line (Claude Code's `Read, Grep, Bash`… or Mitt's own names) picks from the tools this run has: in plan mode, only the ones that read; in auto mode, behind the same reviewer.
 - **MCP servers** run in the daemon, started when a session first needs them and stopped after fifteen idle minutes. The agent knows a tool as `mcp__<server>__<tool>`. One the server marks read-only runs at once; any other asks first, like a command, unless [`permission.mcp`](#configure) or an "always" says otherwise. Plan mode offers only the read-only ones, whatever the rules allow. A server set up for one project, in its `.mcp.json` or in your config, runs in the project's folder unless its `cwd` says where. What a server returns goes through the same masking as every other tool, including the values in its `env` and `headers`. A server that fails to start is reported, and the work goes on without it.
 - **Trust**: a project's MCP servers wait until you allow them (see [What waits for you](#what-waits-for-you)). Your own servers don't wait.
@@ -476,6 +478,29 @@ Mitt reads plugins in Claude Code's format, so a Claude Code plugin works as it 
 A project's `mitt.json` can't set `plugins`, `mcpServers`, `projects` or `off`: its plugins go in `.mitt/plugins/` and its servers in `.mcp.json`, where they wait for you. Mitt never writes to a project's `.mcp.json`. A server you add for one project goes under `"projects"` in your own config, because it may hold keys.
 
 Skills, commands and agents can be written from a client as well: yours go to `~/.config/mitt/`, a project's to its `.mitt/`. Nothing is deleted: what you remove moves to `~/.config/mitt/removed/`, and a plugin listed from another folder is only taken off the list. Mitt doesn't write through a link in those folders, and doesn't read a project's files through one that leads out of the project.
+
+### Adding skills and plugins
+
+Settings › Skills and commands and Settings › Plugins on the web page add them, and so does the terminal:
+
+```sh
+mitt skills add owner/repo                    # which skills it has; one by itself is offered at once
+mitt skills add owner/repo pdf charts --here  # these two, for this project
+mitt plugins add owner/repo                   # which plugins its marketplace lists
+mitt plugins add owner/repo sales             # all that one would bring and run, then it asks
+mitt skills update                            # what is newer where they came from, one at a time
+mitt plugins remove sales
+```
+
+Paste whatever a page gives you: `owner/repo` (with `#branch`, `@tag` or a folder after it), the address of a repository or of a folder in it, a skill's address on skills.sh, an ssh address, or a whole `npx skills add …` or `/plugin marketplace add …` line. The line is only read for what it names. A folder on this computer works too: skills in it are copied, and a plugin stays where it is.
+
+- **How they come.** Mitt fetches with git, at one commit, and writes the files itself. Nothing in them runs: no installer, no git hook or filter, no submodule. A link to another of its files becomes a copy; one that leads elsewhere is left out and said. A private repository works when git on this computer can sign in to it by itself.
+- **What you see first.** For a skill, its text and the scripts it brings. For a plugin, every hook's command and every MCP server that would start or be reached, whole, then its skills, commands, agents and scripts. What you add is what you were shown, also when the repository has moved on since.
+- **Where they go.** Skills to `~/.config/mitt/skills/`, or to a project's `.mitt/skills/`; plugins to `~/.config/mitt/plugins/`. Each keeps a `.mitt-source.json` beside its files: where it came from, and the commit.
+- **Updates** happen when you ask. Mitt says what is new, what would run that doesn't now, and whether the files were changed here. The version you had moves to `~/.config/mitt/removed/`.
+- **Marketplaces** work as in Claude Code: plugins in the same repository, in another one, in a folder of another one, and plugins that only the marketplace describes. Those that come from npm, from an archive or from a command are listed and can't be added.
+
+A server in a plugin can leave something out, such as an address that is yours to fill in. It shows as not set up, and a server of your own with the same name takes its place. Many servers on the web want you to sign in with your browser, which Mitt can't do yet. One that turns Mitt away is asked again after a day, when you check it or when its definition changes, so the rest of the plugin works without a notice at every message. If the service gives out keys, a server of your own with the key in a header does it.
 
 ## Work from programs and other agents
 
@@ -671,7 +696,10 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `setup.get { projectId? }` | skills, commands, agents, plugins, hooks and MCP servers: where each comes from, whether it is on, whether Mitt may change it |
 | `setup.read { projectId?, id }`, `setup.save { projectId?, kind, name, text, replace? }`, `setup.remove { projectId?, id }` | a skill, command or agent as it is written |
 | `setup.toggle { projectId?, id, on }` | switches one off or on, with a project only there |
-| `plugins.add { path }`, `plugins.remove { id }` | your plugins |
+| `skills.look { projectId?, text, names? }`, `skills.open { from, name }`, `skills.add { projectId?, from, names }` | the skills at a place, from what a person pasted; what one says; adding some of them, at the commit that `look` answered in `from` |
+| `plugins.look { text, names? }`, `plugins.open { from, name }`, `plugins.add { from, name, commit }` | the same for plugins. `open` answers all that one brings and would run |
+| `plugins.add { path }`, `plugins.remove { id }` | your plugins: one that stays in its folder; taking one away |
+| `updates.look { projectId? }`, `updates.open { projectId?, id }`, `updates.take { projectId?, id, at }` | which skills and plugins have something newer where they came from, what it would change, and taking it |
 | `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
 | `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |

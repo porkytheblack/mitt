@@ -1,3 +1,4 @@
+import { ADDITIONS_HELP } from "./additions.js";
 import { CONFIG_HELP } from "./config.js";
 import { DAEMON_HELP } from "./daemon.js";
 import { SESSION_HELP } from "./interactive.js";
@@ -22,6 +23,7 @@ Usage
   mitt --kit <id>           set the session up for other work than the project's (see kits)
 ${RUN_HELP}
 ${SESSIONS_HELP}
+${ADDITIONS_HELP}
 ${KITS_HELP}
 ${CONFIG_HELP}
 ${MIGRATE_HELP}

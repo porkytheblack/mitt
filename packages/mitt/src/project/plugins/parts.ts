@@ -1,5 +1,5 @@
-import { basename, extname, join, relative, resolve } from "node:path";
-import { loadContentSkillsFromFs } from "glove-core/content-skills-fs";
+import { basename, extname, join, relative } from "node:path";
+import type { CommandAt } from "./manifest.js";
 import { fillRoot, type Root } from "./roots.js";
 import { NAME, children, inPlace, isDir, mayRead, readText, type Source } from "./sources.js";
 import type { AgentFile, Command, Skill } from "./types.js";
@@ -89,9 +89,8 @@ async function readable(source: Source, files: ReadonlyArray<string>, problems: 
   return kept;
 }
 
-/** Where a source keeps parts of one kind: its folder for them, and any a plugin's manifest adds. */
-const foldersOf = (source: Source, kind: "commands" | "agents" | "skills"): string[] =>
-  [join(source.root, kind), ...(source.manifest?.[kind] ?? []).map((dir) => resolve(source.root, dir))];
+/** The markdown files at a path: the file it is, or those in the folder. */
+const markdownAt = async (path: string): Promise<string[]> => (extname(path) === ".md" && !(await isDir(path)) ? [path] : markdownFiles(path));
 
 const named = (source: Source, name: string) => (source.plugin ? `${source.plugin.name}:${name}` : name);
 
@@ -110,32 +109,36 @@ async function placed(source: Source, file: string): Promise<Pick<Command, "orig
 const broughtBy = (source: Source): Root | undefined => (source.plugin || source.kit !== undefined ? source : undefined);
 
 export async function readCommands(source: Source, problems: string[]): Promise<Command[]> {
-  const commands: Command[] = [];
-  for (const dir of foldersOf(source, "commands")) {
-    for (const path of await readable(source, await markdownFiles(dir), problems)) {
-      const name = basename(path, ".md");
-      if (!NAME.test(name)) {
-        problems.push(`${path}: "/${name}" is not a usable command name`);
-        continue;
-      }
-      const { meta, body } = frontmatter((await readText(path)) ?? "");
-      commands.push({
-        name: named(source, name),
-        description: field(meta, "description") ?? (firstLine(body) || `Runs ${relative(source.root, path)}`),
-        argumentHint: field(meta, "argument-hint"),
-        body: fillRoot(body, broughtBy(source)),
-        path,
-        ...(await placed(source, path)),
-      });
+  const places = source.manifest?.commands ?? [{ path: join(source.root, "commands") }];
+  return (await Promise.all(places.map((at) => commandsAt(source, at, problems)))).flat();
+}
+
+async function commandsAt(source: Source, at: CommandAt, problems: string[]): Promise<Command[]> {
+  const read = async (path: string, name: string, written: string): Promise<Command[]> => {
+    if (!NAME.test(name)) {
+      problems.push(`${path}: "/${name}" is not a usable command name`);
+      return [];
     }
-  }
-  return commands;
+    const { meta, body } = frontmatter(written);
+    return [{
+      name: named(source, name),
+      description: at.description ?? field(meta, "description") ?? (firstLine(body) || `Runs ${relative(source.root, path)}`),
+      argumentHint: at.argumentHint ?? field(meta, "argument-hint"),
+      body: fillRoot(body, broughtBy(source)),
+      path,
+      ...(await placed(source, path)),
+    }];
+  };
+  if (at.path === undefined) return read(at.writtenIn, at.name, at.content);
+  const files = await readable(source, await markdownAt(at.path), problems);
+  // One file under a name of the manifest's, or files that go by their own.
+  return (await Promise.all(files.map(async (path) => read(path, at.name ?? basename(path, ".md"), (await readText(path)) ?? "")))).flat();
 }
 
 export async function readAgents(source: Source, problems: string[]): Promise<AgentFile[]> {
   const agents: AgentFile[] = [];
-  for (const dir of foldersOf(source, "agents")) {
-    for (const path of await readable(source, await markdownFiles(dir), problems)) {
+  for (const place of source.manifest?.agents ?? [join(source.root, "agents")]) {
+    for (const path of await readable(source, await markdownAt(place), problems)) {
       const { meta, body } = frontmatter((await readText(path)) ?? "");
       const name = field(meta, "name") ?? basename(path, ".md");
       if (!NAME.test(name)) {
@@ -161,41 +164,66 @@ const skillText = (text: string, folder: string, source: Source): string =>
   fillRoot(text, broughtBy(source)).replace(/\$\{CLAUDE_SKILL_DIR\}/g, () => folder);
 
 /** What `/name` can bind to: a name of one word, with its plugin's before it. */
-const DIRECTIVE = /^[A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?$/;
+const DIRECTIVE = /^(?:[A-Za-z0-9][\w.-]*:)?[A-Za-z][\w-]*$/;
+
+const isSkill = async (folder: string): Promise<boolean> => (await readText(join(folder, "SKILL.md"))) !== undefined;
+
+/** The skills' own folders at a path: itself, or the ones in it. */
+async function skillsAt(path: string): Promise<string[]> {
+  if (await isSkill(path)) return [path];
+  const folders = (await children(path)).map((name) => join(path, name));
+  const are = await Promise.all(folders.map(isSkill));
+  return folders.filter((_folder, index) => are[index]);
+}
+
+/** Every skill's folder a source has: in `skills/`, and where a plugin's manifest says. A plugin can also be one skill. */
+async function skillFolders({ root, plugin, manifest }: Source): Promise<string[]> {
+  const usual = join(root, "skills");
+  const named = manifest?.skills ?? [];
+  if (plugin && named.length === 0 && !(await isDir(usual))) return (await isSkill(root)) ? [root] : [];
+  const found = await Promise.all([...(manifest?.sharesSkills ? [] : [usual]), ...named].map(skillsAt));
+  return [...new Set(found.flat())];
+}
 
 /**
- * Skills, as glove-core reads them, with the fields of theirs that say who
- * may use them: `disable-model-invocation: true` leaves one to the person,
+ * Skills, with the fields of theirs that say who may use them:
+ * `disable-model-invocation: true` leaves one to the person,
  * `user-invocable: false` to the agent, and `hidden: true` to whoever knows
- * its name. The text says where the skill's folder is, for the files in it.
+ * its name. The markdown files beside a SKILL.md are its sections. The text
+ * says where the skill's folder is, for the files in it.
  */
 export async function readSkills(source: Source, problems: string[]): Promise<Skill[]> {
-  const found = (await Promise.all(foldersOf(source, "skills").map((dir) => loadContentSkillsFromFs(dir)))).flat();
-  const skills = await Promise.all(found.map(async ({ sections: beside, ...skill }): Promise<Skill[]> => {
-    const folder = skill.path!;
-    const file = join(folder, "SKILL.md");
-    if ((await readable(source, [file], problems)).length === 0) return [];
-    const sectionFile = (section: string) => join(folder, `${section}.md`);
-    const files = new Set(await readable(source, Object.keys(beside ?? {}).map(sectionFile), problems));
-    const sections = Object.entries(beside ?? {})
-      .filter(([section]) => files.has(sectionFile(section)))
-      .map(([section, text]) => [section, skillText(text, folder, source)]);
-    const { meta, body } = frontmatter((await readText(file)) ?? "");
-    const name = named(source, skill.name);
-    const argumentHint = field(meta, "argument-hint");
-    return [{
-      ...skill,
-      content: `Base directory for this skill: ${folder}\n\n${skillText(skill.content, folder, source)}`,
-      ...(sections.length ? { sections: Object.fromEntries(sections) } : {}),
-      name,
-      description: field(meta, "description") ?? firstLine(body),
-      path: folder,
-      file,
-      ...(argumentHint ? { argumentHint } : {}),
-      byPerson: !skill.hidden && field(meta, "user-invocable") !== "false" && DIRECTIVE.test(name),
-      byAgent: !skill.hidden && field(meta, "disable-model-invocation") !== "true",
-      ...(await placed(source, file)),
-    }];
-  }));
-  return skills.flat();
+  const skills = await Promise.all((await skillFolders(source)).map((folder) => readSkill(source, folder, problems)));
+  return skills.filter((skill) => skill !== undefined);
+}
+
+async function readSkill(source: Source, folder: string, problems: string[]): Promise<Skill | undefined> {
+  const file = join(folder, "SKILL.md");
+  if ((await readable(source, [file], problems)).length === 0) return undefined;
+  const { meta, body } = frontmatter((await readText(file)) ?? "");
+  const beside = (await children(folder)).filter((name) => name !== "SKILL.md" && extname(name) === ".md").map((name) => join(folder, name));
+  const sections: [string, string][] = [];
+  for (const path of await readable(source, beside, problems)) {
+    const written = await readText(path);
+    if (written !== undefined) sections.push([basename(path, ".md"), skillText(written, folder, source)]);
+  }
+  const own = field(meta, "name") ?? (folder === source.root && source.plugin ? source.plugin.name : basename(folder));
+  const name = named(source, own);
+  const priority = Number(field(meta, "priority") ?? NaN);
+  const argumentHint = field(meta, "argument-hint");
+  const hidden = field(meta, "hidden") === "true";
+  return {
+    name,
+    description: field(meta, "description") ?? firstLine(body),
+    content: `Base directory for this skill: ${folder}\n\n${skillText(body, folder, source)}`,
+    ...(sections.length ? { sections: Object.fromEntries(sections) } : {}),
+    ...(Number.isNaN(priority) ? {} : { priority }),
+    hidden,
+    path: folder,
+    file,
+    ...(argumentHint ? { argumentHint } : {}),
+    byPerson: !hidden && field(meta, "user-invocable") !== "false" && DIRECTIVE.test(name),
+    byAgent: !hidden && field(meta, "disable-model-invocation") !== "true",
+    ...(await placed(source, file)),
+  };
 }

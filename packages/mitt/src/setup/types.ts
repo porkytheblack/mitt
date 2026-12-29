@@ -32,6 +32,8 @@ export interface Placed {
   readonly editable: boolean;
   /** Another of its name is used instead. */
   readonly shadowed?: true;
+  /** Where it was brought from, for a skill or a plugin that was. */
+  readonly source?: SourceView;
 }
 
 export interface SkillView extends Placed {
@@ -86,7 +88,8 @@ export interface ToolView {
   readonly set?: Origin;
 }
 
-export type ServerState = "off" | "waiting" | "idle" | "connected" | "failed";
+/** `lacking`: its definition leaves something to fill in. `sign-in`: it wants whoever uses it to sign in, which Mitt can't do yet. */
+export type ServerState = "off" | "waiting" | "lacking" | "idle" | "connected" | "sign-in" | "failed";
 
 export interface ServerView extends Placed {
   readonly transport: "stdio" | "http";
@@ -173,6 +176,152 @@ export interface KitList {
   readonly set: KitChoice["set"];
   /** Why the one chosen isn't the one in use. */
   readonly problem?: string;
+}
+
+/** A folder of a repository at a commit. */
+export interface SourceView {
+  /** `owner/repo`, with its host unless that is GitHub. */
+  readonly title: string;
+  readonly repository: string;
+  /** The folder in it; empty for the top. */
+  readonly path: string;
+  /** The branch or tag it follows, when one was asked for. */
+  readonly ref?: string;
+  readonly commit: string;
+  /** Its page on the web, where its host has one. */
+  readonly page?: string;
+  /** The marketplace that lists it, by the name it gives itself. */
+  readonly marketplace?: string;
+}
+
+/** Where a client looked: a repository at the commit it was shown, or a folder on the daemon's computer. It is given back to say what of it to add. */
+export type LookedAt = Pick<SourceView, "repository" | "path" | "ref" | "commit"> | { readonly folder: string };
+
+/** A skill that can be added. */
+export interface SkillOffer {
+  readonly name: string;
+  readonly description: string;
+  /** Its folder, where it is now. */
+  readonly path: string;
+  /** Its files that are programs. The agent may run them when it uses the skill. */
+  readonly scripts: ReadonlyArray<string>;
+  /** How many files it has. */
+  readonly files: number;
+  /** Why it can't be added. */
+  readonly problem?: string;
+}
+
+/** The skills there are at a place. */
+export interface SkillLook {
+  readonly from: LookedAt;
+  readonly source?: SourceView;
+  readonly skills: ReadonlyArray<SkillOffer>;
+  /** The ones the person asked for by name. */
+  readonly asked: ReadonlyArray<string>;
+  /** Names they asked for that aren't there. */
+  readonly missing: ReadonlyArray<string>;
+  /** Plugins that are there too, which are added as such. */
+  readonly plugins: number;
+  /** There are more than are listed. */
+  readonly more: number;
+}
+
+/** A plugin that can be added. */
+export interface PluginOffer {
+  readonly name: string;
+  readonly title?: string;
+  readonly description: string;
+  readonly category?: string;
+  readonly version?: string;
+  readonly author?: string;
+  /** The repository it is in, when that is another one. */
+  readonly repository?: string;
+  /** Why it can't be added. */
+  readonly problem?: string;
+}
+
+export interface PluginLook {
+  readonly from: LookedAt;
+  readonly source?: SourceView;
+  /** Absent for a plugin by itself. */
+  readonly marketplace?: { readonly name: string; readonly description?: string; readonly owner?: string };
+  readonly plugins: ReadonlyArray<PluginOffer>;
+  readonly asked: ReadonlyArray<string>;
+  readonly missing: ReadonlyArray<string>;
+}
+
+/** The commits something is taken at: what a person was shown is what they get. */
+export interface TakenAt {
+  readonly commit: string;
+  /** Of the marketplace that lists it. */
+  readonly marketplace?: string;
+}
+
+/** What would run or connect because of a plugin. Nothing in it is filled in: the plugin's folder is `${CLAUDE_PLUGIN_ROOT}`. */
+export interface Runs {
+  readonly hooks: ReadonlyArray<{ readonly event: string; readonly matcher?: string; readonly command: string }>;
+  readonly servers: ReadonlyArray<{
+    readonly name: string;
+    /** The command that starts it, or its address. */
+    readonly runs: string;
+    readonly transport: "stdio" | "http";
+    /** What it lacks as it is written, so that it won't be used. */
+    readonly lacks?: string;
+    /** It wants whoever uses it to sign in: it says so, or is on the web and is given no key. */
+    readonly signsIn?: "yes" | "maybe";
+  }>;
+}
+
+type Named = { readonly name: string; readonly description: string };
+
+/** All that a plugin brings, before it is added. */
+export interface PluginDetails extends Runs {
+  /** What its parts go by: `name:part`. */
+  readonly name: string;
+  readonly description: string;
+  readonly version?: string;
+  readonly author?: string;
+  readonly source: SourceView;
+  readonly at: TakenAt;
+  readonly skills: ReadonlyArray<Named>;
+  readonly commands: ReadonlyArray<Named>;
+  readonly agents: ReadonlyArray<Named>;
+  /** Its files that are programs. */
+  readonly scripts: ReadonlyArray<string>;
+  /** Other plugins it says it needs. */
+  readonly needs: ReadonlyArray<string>;
+  /** Kinds of things it has that Mitt makes no use of. */
+  readonly unused: ReadonlyArray<string>;
+  /** What of it isn't brought or can't be used, and why. */
+  readonly problems: ReadonlyArray<string>;
+  /** Why it can't be added. */
+  readonly problem?: string;
+}
+
+/** Whether there is something newer where a skill or a plugin was brought from. */
+export interface UpdateState {
+  /** Its id in the setup. */
+  readonly id: string;
+  readonly state: "current" | "newer" | "gone" | "unknown";
+  /** Why nobody can tell. */
+  readonly problem?: string;
+}
+
+/** What taking the newer version of something would change. */
+export interface Changes {
+  readonly id: string;
+  readonly at: TakenAt;
+  readonly source: SourceView;
+  readonly version?: string;
+  readonly added: ReadonlyArray<string>;
+  readonly changed: ReadonlyArray<string>;
+  readonly removed: ReadonlyArray<string>;
+  /** What would run or connect that doesn't today. */
+  readonly runs: Runs;
+  /** Its programs that are new or changed. */
+  readonly scripts: ReadonlyArray<string>;
+  /** Someone changed it here since it was brought: that version is put away, not merged. */
+  readonly editedHere: boolean;
 }
 
 /** What shell commands and edits do, and where each rule comes from. */

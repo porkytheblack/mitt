@@ -25,6 +25,10 @@ function StateOf({ server, busy }: { server: ServerView; busy: boolean }) {
   switch (server.state) {
     case "waiting":
       return <span className="pill" data-tone="sun">Waiting for you</span>;
+    case "lacking":
+      return <span className="pill">Not set up</span>;
+    case "sign-in":
+      return <span className="pill" data-tone="sun">Wants a sign-in</span>;
     case "failed":
       return <span className="pill" data-tone="bad">{server.transport === "http" ? "Can't connect" : "Didn't start"}</span>;
     case "connected":
@@ -111,7 +115,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
   const toggleOpen = () => {
     onOpen(!open);
     // Its tools are known once it has been connected.
-    if (!open && server.on && server.allowed && !server.tools && server.state !== "failed" && !connecting) connect();
+    if (!open && server.on && server.allowed && !server.tools && server.state !== "failed" && server.state !== "sign-in" && server.state !== "lacking" && !connecting) connect();
   };
   const permit = (tool: string | undefined, decision: Decision | null) => void run(async () => actions.putServer(await api.permitTool(projectId, server.name, tool, decision)));
   const allow = () =>
@@ -120,7 +124,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       actions.reload();
     });
   const items: MenuItem[] = [
-    ...(server.on && server.allowed ? [{ label: server.tools ? "Connect again" : "Connect now", icon: "refresh", run: connect } as const] : []),
+    ...(server.on && server.allowed && server.state !== "lacking" ? [{ label: server.tools ? "Connect again" : "Connect now", icon: "refresh", run: connect } as const] : []),
     ...(server.editable
       ? ([
           { label: "Change it", icon: "pencil", run: () => actions.edit(server) },
@@ -163,6 +167,15 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
             <div className="thing-wait">
               <Mitt mood="run" scale={2} />
               <span>Starting it to see its tools…</span>
+            </div>
+          ) : server.state === "lacking" ? (
+            <p className="set-empty">{server.problem}{server.editable ? "" : " Add a server of your own with the same name to use it."}</p>
+          ) : server.state === "sign-in" ? (
+            <div className="thing-ask">
+              <p>{server.problem}</p>
+              <button type="button" className="button small" onClick={connect}>
+                Try again
+              </button>
             </div>
           ) : server.state === "failed" ? (
             <div className="thing-ask">

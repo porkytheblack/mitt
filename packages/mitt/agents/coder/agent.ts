@@ -55,6 +55,7 @@ export default defineAgent({
     return mittPrompt(ws, config, mode, {
       kit: { role: kit.role, off: kit.off, needs: await lookForNeeds(kit.needs, ws.computer) },
       waiting,
+      signIns: (await run.mcp()).signIns,
       scratch,
       branch,
       browser: Boolean(await run.browser()),

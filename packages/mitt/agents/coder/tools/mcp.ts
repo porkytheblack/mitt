@@ -1,5 +1,5 @@
 import { bridgeMcpTool, type McpToolCaller, type McpToolDef } from "glove-mcp";
-import { connectMcpServer, type McpServerSpec } from "mitt-daemon/plugins/mcp";
+import { connectMcpServer, wantsSignIn, type McpServerSpec } from "mitt-daemon/plugins/mcp";
 import { mcpToolDecision, type McpToolMarks } from "../../../src/project/mcp-permissions.js";
 import { mcpAllowed, serverSpec, type McpServer } from "../../../src/project/plugins.js";
 import { MCP_FAILED_EVENT, mcpToolName, type Mode } from "../../../src/protocol.js";
@@ -10,6 +10,8 @@ import { redacting, refused, type AnyTool } from "./result.js";
 
 export interface McpTools {
   readonly tools: AnyTool[];
+  /** The servers that turned Mitt away as somebody they don't know: their tools are missing until the person signs in there. */
+  readonly signIns: ReadonlyArray<string>;
   /** Closes the connections this run opened itself (none when the daemon keeps them). */
   close(): Promise<void>;
 }
@@ -32,12 +34,16 @@ export interface McpToolsOptions {
  * and the project's rules say which tools run, ask first or aren't offered at
  * all (see src/project/mcp-permissions.ts); in plan mode only the read-only
  * ones are offered, whatever the rules allow. A server that fails to start is
- * reported and the run goes on without it.
+ * reported and the run goes on without it; one that wants a sign-in is only
+ * named, since every message would say it again.
  */
 export async function mcpTools({ servers, trusted, live, mode, redact, host, emit }: McpToolsOptions): Promise<McpTools> {
   const specs = servers.filter((server) => mcpAllowed(server, trusted)).map(serverSpec);
-  const failed = (name: string, error: unknown) =>
-    emit({ type: MCP_FAILED_EVENT, data: { name, message: redact(error instanceof Error ? error.message : String(error)) } });
+  const signIns: string[] = [];
+  const failed: Failed = (name, error, signIn) => {
+    if (signIn) signIns.push(name);
+    else emit({ type: MCP_FAILED_EVENT, data: { name, message: redact(error instanceof Error ? error.message : String(error)) } });
+  };
 
   const connected = host.keepsMcp ? await viaDaemon(specs, host, failed) : await inRun(specs, failed);
   const rules = (await live.get()).mcp;
@@ -48,7 +54,7 @@ export async function mcpTools({ servers, trusted, live, mode, redact, host, emi
       .filter(({ marks }) => (mode !== "plan" || marks.readOnly) && mcpToolDecision(rules, server, marks).decision !== "deny")
       .map(({ tool, marks }) => redacting(ruled(bridgeMcpTool(connection, tool, false), server, marks, live), redact));
   });
-  return { tools, close: async () => void (await Promise.allSettled(connected.map((server) => server.close?.()))) };
+  return { tools, signIns, close: async () => void (await Promise.allSettled(connected.map((server) => server.close?.()))) };
 }
 
 /** A tool under its full name that does what the rules say at each call: the person may decide otherwise while the run works. */
@@ -66,6 +72,8 @@ function ruled(tool: AnyTool, server: string, marks: McpToolMarks, live: LiveSet
   };
 }
 
+type Failed = (name: string, error: unknown, signIn?: boolean) => void;
+
 interface Connected {
   readonly connection: McpToolCaller;
   readonly tools: ReadonlyArray<McpToolDef>;
@@ -73,7 +81,7 @@ interface Connected {
 }
 
 /** The daemon's connections, through a stand-in that forwards calls, so glove-mcp's bridge works as it does locally. */
-async function viaDaemon(specs: McpServerSpec[], host: Host, failed: (name: string, error: unknown) => void): Promise<Connected[]> {
+async function viaDaemon(specs: McpServerSpec[], host: Host, failed: Failed): Promise<Connected[]> {
   let listed;
   try {
     listed = await host.mcpTools(specs);
@@ -83,7 +91,7 @@ async function viaDaemon(specs: McpServerSpec[], host: Host, failed: (name: stri
   }
   return listed.flatMap((server) => {
     if ("error" in server) {
-      failed(server.name, server.error);
+      failed(server.name, server.error, server.signIn);
       return [];
     }
     const connection: McpToolCaller = {
@@ -94,7 +102,7 @@ async function viaDaemon(specs: McpServerSpec[], host: Host, failed: (name: stri
   });
 }
 
-async function inRun(specs: McpServerSpec[], failed: (name: string, error: unknown) => void): Promise<Connected[]> {
+async function inRun(specs: McpServerSpec[], failed: Failed): Promise<Connected[]> {
   const connected = await Promise.all(
     specs.map(async (spec): Promise<Connected | undefined> => {
       try {
@@ -105,7 +113,7 @@ async function inRun(specs: McpServerSpec[], failed: (name: string, error: unkno
         });
         return { connection, tools, close: () => connection.close() };
       } catch (error) {
-        failed(spec.name, error);
+        failed(spec.name, error, wantsSignIn(error));
         return undefined;
       }
     }),

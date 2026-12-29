@@ -1,12 +1,14 @@
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { parseJson } from "./json.js";
+import { readManifest, type Manifest } from "./plugins/manifest.js";
 import { fillRoot, type Root } from "./plugins/roots.js";
 import type { Origin } from "./plugins/types.js";
 import type { Redactor } from "./redact.js";
 import { commandEnv } from "./computer.js";
+import { shellWord } from "./shell-parse.js";
 import { hash, type TrustItem } from "./trust.js";
 
 /**
@@ -123,6 +125,13 @@ function timeoutOf(value: unknown, event: HookEvent, place: Place, problems: str
   return DEFAULT_TIMEOUT_S;
 }
 
+/** A hook's command as a shell takes it. With `args` it names a program, and each of them reaches that as it is written. */
+function commandLine({ command, args }: Record<string, unknown>, plugin: Place["plugin"]): string {
+  const fill = (text: string) => fillRoot(text, plugin);
+  if (!Array.isArray(args)) return fill(command as string);
+  return [command, ...args].filter((word) => typeof word === "string").map((word) => shellWord(fill(word))).join(" ");
+}
+
 function parseCommand(entry: unknown, event: HookEvent, matcher: string | undefined, place: Place, problems: string[]): Hook[] {
   if (!isRecord(entry) || entry.type !== "command" || typeof entry.command !== "string" || !entry.command.trim()) {
     const type = isRecord(entry) && typeof entry.type === "string" && entry.type !== "command" ? entry.type : undefined;
@@ -134,7 +143,7 @@ function parseCommand(entry: unknown, event: HookEvent, matcher: string | undefi
   return [compact<Hook>({
     event,
     matcher,
-    command: fillRoot(entry.command, place.plugin),
+    command: commandLine(entry, place.plugin),
     timeoutMs: timeoutOf(entry.timeout, event, place, problems) * 1_000,
     origin: place.origin,
     source: place.file,
@@ -221,28 +230,17 @@ async function readSettings(file: string, problems: string[]): Promise<Hook[]> {
   return isRecord(raw) && raw.hooks !== undefined ? parseHooks(raw.hooks, file, "project", problems) : [];
 }
 
-/** What a plugin's manifest says under `"hooks"`: more files, or the hooks themselves. Its other fields are the catalogue's. */
-async function manifestHooks(manifest: string): Promise<unknown> {
-  const text = await readFile(manifest, "utf8").catch(() => undefined);
-  if (text === undefined) return undefined;
-  try {
-    const raw: unknown = JSON.parse(text);
-    return isRecord(raw) ? raw.hooks : undefined;
-  } catch {
-    // The catalogue already reports a manifest that doesn't parse.
-    return undefined;
-  }
-}
+/** The hooks a plugin's manifest names, or its marketplace's entry. What is wrong with either is for the catalogue to say. */
+const manifestHooks = (root: string): Promise<Manifest["hooks"]> => readManifest(root, []).then(({ hooks }) => hooks, () => []);
 
-/** A plugin's hooks: `hooks/hooks.json`, and whatever its manifest's `"hooks"` names (a file, a list of files, or a hooks document). */
+/** A plugin's hooks: `hooks/hooks.json`, and whatever its manifest's `"hooks"` names (files, or the hooks themselves). */
 async function readPluginHooks(plugin: HookPlugin, problems: string[]): Promise<Hook[]> {
-  const manifest = join(plugin.root, ".claude-plugin", "plugin.json");
-  const declared = await manifestHooks(manifest);
-  const paths = typeof declared === "string" ? [declared] : Array.isArray(declared) ? declared.filter((item): item is string => typeof item === "string") : [];
-  const files = new Set([join(plugin.root, "hooks", "hooks.json"), ...paths.map((path) => resolve(plugin.root, path))]);
+  const usual = join(plugin.root, "hooks", "hooks.json");
+  const declared = await manifestHooks(plugin.root);
   const place = (file: string): Place => ({ file, origin: plugin.origin, plugin });
+  const files = new Set([usual, ...declared.flatMap((at) => ("file" in at ? [at.file] : []))]);
   const fromFiles = await Promise.all([...files].map((file) => readHooksFile(place(file), problems)));
-  const inline = isRecord(declared) ? parseDocument(declared, place(manifest), problems) : [];
+  const inline = declared.flatMap((at) => ("table" in at ? parseHooks(at.table, at.writtenIn, plugin.origin, problems, plugin) : []));
   return [...fromFiles.flat(), ...inline];
 }
 

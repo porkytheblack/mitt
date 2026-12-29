@@ -17,6 +17,8 @@ export interface PromptPlaces {
   readonly kit?: { readonly role: string; readonly off: ReadonlyArray<ToolGroup>; readonly needs: ReadonlyArray<FoundNeed> };
   /** MCP servers in the project the person hasn't allowed yet. */
   readonly waiting?: ReadonlyArray<string>;
+  /** MCP servers that turned Mitt away until the person signs in there. */
+  readonly signIns?: ReadonlyArray<string>;
   /** The session's scratch folder, outside the project. */
   readonly scratch?: string;
   /** The browser tools are there: the daemon runs a browser for the session. */
@@ -115,7 +117,7 @@ async function lookingAtPages(ws: Workspace, { kit, browser = false, scratch }: 
  * day, not a time, and git state goes in runtime context instead.
  */
 export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, places: PromptPlaces = {}): Promise<string> {
-  const { kit, waiting = [], scratch } = places;
+  const { kit, waiting = [], signIns = [], scratch } = places;
   const { platform, release } = ws.computer;
   const guides = await projectGuides(ws, config);
   const environment = [
@@ -132,6 +134,9 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
     await lookingAtPages(ws, places),
     waiting.length
       ? `MCP servers in this project the person hasn't allowed yet, so their tools are missing: ${waiting.join(", ")}. If the work needs one, say so: they allow them with /mcp in the terminal, or from the notice on the web page.`
+      : undefined,
+    signIns.length
+      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. Mitt can't sign in to them yet. If the work needs one, say so, and go on with what you have.`
       : undefined,
   ].filter(Boolean).join("\n");
   return [

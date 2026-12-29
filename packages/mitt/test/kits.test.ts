@@ -16,7 +16,7 @@ import { bashDecision, bashFloor, suggestAllowed } from "../src/project/permissi
 import { Places } from "../src/project/places.js";
 import { hookSources, mcpTrustItems, summarise } from "../src/project/plugins.js";
 import { Workspace } from "../src/project/workspace.js";
-import { contentsOf } from "../src/setup/kits.js";
+import { kitContents } from "../src/setup/contents.js";
 import type { KitList, PermissionsView, Setup } from "../src/setup/types.js";
 import { missing, refusal, scene } from "./fixtures/mitt-api.js";
 
@@ -87,7 +87,7 @@ describe("a kit's folder", () => {
     assert.deepEqual(kits.map(({ id }) => id), ["coding", "3d-modelling"]);
     for (const { root } of [...kits, { root: join(builtInKitsDir, "coding", "skills", "make-a-kit", "template") }]) {
       const kit = await usable(root);
-      assert.deepEqual((await contentsOf(kit)).problems, []);
+      assert.deepEqual((await kitContents(kit)).problems, []);
       assert.ok(kit.starters.length > 0 && !kit.role.includes("${"), `${kit.id} has its folder written out`);
     }
   });

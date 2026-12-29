@@ -61,6 +61,10 @@ export interface McpServer extends Placed {
   readonly source: string;
   readonly stdio?: { readonly command: string; readonly args: ReadonlyArray<string>; readonly env: Readonly<Record<string, string>>; readonly cwd?: string };
   readonly http?: { readonly url: string; readonly headers: Readonly<Record<string, string>> };
+  /** What it lacks as it is written, so that it can't be used until someone fills it in. */
+  readonly lacks?: string;
+  /** It says that whoever uses it signs in, in a browser. */
+  readonly signsIn?: true;
   /** A hash of the whole definition: what allowing it records, so a changed definition asks again. */
   readonly key: string;
 }
@@ -80,4 +84,6 @@ export interface PluginFolder {
   readonly description?: string;
   readonly version?: string;
   readonly author?: string;
+  /** Other plugins it says it needs. */
+  readonly needs?: ReadonlyArray<string>;
 }

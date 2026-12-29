@@ -1,6 +1,6 @@
 import type { ContentSkill } from "glove-core";
 import { defineSubagent } from "glove-foundry";
-import { expandCommand, invocableSkills, type AgentFile, type Catalogue } from "../../src/project/plugins.js";
+import { commandNamed, expandCommand, invocableSkills, type AgentFile, type Catalogue } from "../../src/project/plugins.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import type { AnyTool } from "./tools/index.js";
 
@@ -14,14 +14,21 @@ export function slashCommands(catalogue: Catalogue): ReadonlyMap<string, (args: 
     command.name,
     (args: string) => `The person ran /${command.name}${args ? ` ${args}` : ""}. Its instructions:\n\n${expandCommand(command.body, args).trim()}`,
   ] as const);
-  const skills = invocableSkills(catalogue).map((skill) => [
+  const invocable = invocableSkills(catalogue);
+  const skills = invocable.map((skill) => [
     skill.name,
     (args: string) => {
       const more = skill.sections ? `\n\nIt has more sections (${Object.keys(skill.sections).join(", ")}); read them with glove_read_skill when you need them.` : "";
       return `The person asked you to use the ${skill.name} skill${args ? ` for: ${args}` : ""}.\n\n${skill.content}${more}`;
     },
   ] as const);
-  return new Map([...commands, ...skills]);
+  const all = new Map([...commands, ...skills]);
+  // A plugin's skill goes by its short name too, as its commands do.
+  for (const { name } of invocable) {
+    const short = name.slice(name.indexOf(":") + 1);
+    if (!all.has(short) && commandNamed(invocable, short)) all.set(short, all.get(name)!);
+  }
+  return all;
 }
 
 /** The skills the agent can read. It isn't told of those kept for the person, but finds their sections once `/name` has shown it one. */

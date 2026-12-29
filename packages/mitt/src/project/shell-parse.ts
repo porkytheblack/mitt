@@ -9,6 +9,9 @@
 /** A word written so that a shell takes it as it is. */
 export const shellQuote = (word: string): string => `'${word.replace(/'/g, `'\\''`)}'`;
 
+/** The same, left as it is where a shell takes it for one word anyway. */
+export const shellWord = (word: string): string => (/^[\w@%+=:,./-]+$/.test(word) ? word : shellQuote(word));
+
 export interface Word {
   /** The word after quote removal. */
   readonly text: string;

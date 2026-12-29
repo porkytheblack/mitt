@@ -3,7 +3,7 @@ import type { Diff, Project, Thread, TurnRecord } from "../client/project.js";
 import { injectMessage, runTurn, unreadOf, type Mode } from "../client/turn.js";
 import { demoContext } from "../models/demo.js";
 import { Thinking } from "../project/config.js";
-import type { CatalogueSummary } from "../project/plugins.js";
+import { commandNamed, type CatalogueSummary } from "../project/plugins.js";
 import { ARCHIVED_SETTING, isArchived, KIT_SETTING, MODEL_SETTING, THINKING_SETTING } from "../protocol.js";
 import { kitNamed } from "../setup/kit-named.js";
 import type { KitList, ServerState, ServerView } from "../setup/types.js";
@@ -65,8 +65,10 @@ function commandList(items: Commands): string {
 const SERVER_STATE: Readonly<Record<ServerState, string>> = {
   off: dim("switched off"),
   waiting: yellow("waiting for you"),
+  lacking: dim("not set up"),
   idle: dim("starts when a session needs it"),
   connected: green("running"),
+  "sign-in": yellow("wants you to sign in, which Mitt can't do yet"),
   failed: red("failed"),
 };
 
@@ -249,7 +251,7 @@ class InteractiveSession {
     const commands = await this.commands();
     // Mitt's own commands win a clash with a plugin's. What a kit brings
     // that was chosen for a session still to come, the agent knows.
-    if (!BUILTIN.has(command) && (KIT_SETTING in this.pending || commands.some((item) => item.name === command))) return false;
+    if (!BUILTIN.has(command) && (KIT_SETTING in this.pending || commandNamed(commands, command))) return false;
     try {
       switch (command) {
         case "help":

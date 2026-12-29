@@ -1,17 +1,19 @@
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { globalConfigPath, type MittConfig } from "../config.js";
-import { parseJson } from "../json.js";
 import { expandHome, realOfNearest } from "../paths.js";
+import { readManifest, type Manifest } from "./manifest.js";
 import type { Origin, PlacedKit, PluginFolder } from "./types.js";
 
 /*
  * Where skills, commands, agents and MCP servers are read from (see
- * plugins.ts for the list), and what a plugin's manifest says of it.
+ * plugins.ts for the list).
  */
 
-/** Names a person can type, for commands, agents, plugins and what Mitt writes for them. */
+/** Names a person can type, for commands, agents and what Mitt writes for them. */
 export const NAME = /^[A-Za-z][\w-]*$/;
+/** A plugin's may begin with a digit and have dots in it. It names a folder, so not two together. */
+export const PLUGIN_NAME = /^[A-Za-z0-9][\w-]*(?:\.[\w-]+)*$/;
 
 /** One place parts are read from. */
 export interface Source {
@@ -21,23 +23,12 @@ export interface Source {
   readonly plugin?: PluginFolder;
   /** Set for the kit in use: its id. Its parts go by their own names. */
   readonly kit?: string;
-  /** Extra folders and MCP servers a plugin's manifest names. */
+  /** What a plugin says of itself. */
   readonly manifest?: Manifest;
   /** Mitt writes here: the folder its files may not leave, even through a link. */
   readonly bounds?: string;
   /** Set for the project's: its real root (a plugin's or a kit's in it included). Someone else may have written it, so no link in it gets a file from elsewhere read. */
   readonly within?: string;
-}
-
-interface Manifest {
-  readonly name?: string;
-  readonly description?: string;
-  readonly version?: string;
-  readonly author?: string;
-  readonly commands: ReadonlyArray<string>;
-  readonly agents: ReadonlyArray<string>;
-  readonly skills: ReadonlyArray<string>;
-  readonly mcpServers?: string | Record<string, unknown>;
 }
 
 /** The person's Mitt folder: their config, skills, commands, agents and plugins. */
@@ -76,49 +67,30 @@ export async function mayRead({ within }: Pick<Source, "within">, path: string):
   return real !== undefined && real.startsWith(within + sep);
 }
 
-const text = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value.trim() : undefined);
-
-function manifestOf(value: unknown): Manifest {
-  const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
-  // `"author"` is a name, or an object with one.
-  const author = text(raw.author) ?? text((raw.author as { name?: unknown } | null | undefined)?.name);
-  const facts = { name: text(raw.name), description: text(raw.description), version: text(raw.version), author };
-  return {
-    ...Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined)),
-    commands: strings(raw.commands),
-    agents: strings(raw.agents),
-    skills: strings(raw.skills),
-    ...(typeof raw.mcpServers === "string" || (raw.mcpServers && typeof raw.mcpServers === "object") ? { mcpServers: raw.mcpServers as Manifest["mcpServers"] } : {}),
-  };
-}
-
 /** A plugin's folder as a place to read from, or undefined when it can't be one. */
 export async function pluginSource(dir: string, origin: Origin, problems: string[]): Promise<Source | undefined> {
   if (!(await isDir(dir))) {
     problems.push(`${dir}: not a folder`);
     return undefined;
   }
-  let manifest = manifestOf({});
-  const manifestFile = join(dir, ".claude-plugin", "plugin.json");
-  const written = await readText(manifestFile);
-  if (written !== undefined) {
-    try {
-      manifest = manifestOf(parseJson(written, manifestFile));
-    } catch (error) {
-      problems.push(error instanceof Error ? error.message : String(error));
-    }
-  }
-  const name = manifest.name ?? basename(dir);
-  if (!NAME.test(name)) {
-    problems.push(`${dir}: "${name}" is not a usable plugin name (letters, digits, - and _)`);
+  let manifest: Manifest;
+  try {
+    manifest = await readManifest(dir, problems);
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error));
     return undefined;
   }
-  const { description, version, author } = manifest;
+  const name = manifest.name ?? basename(dir);
+  if (!PLUGIN_NAME.test(name)) {
+    problems.push(`${dir}: "${name}" is not a usable plugin name (letters, digits, -, _ and .)`);
+    return undefined;
+  }
+  const { description, version, author, needs } = manifest;
   return {
     root: dir,
     origin,
     manifest,
-    plugin: { name, root: dir, origin, ...(description ? { description } : {}), ...(version ? { version } : {}), ...(author ? { author } : {}) },
+    plugin: { name, root: dir, origin, ...(description ? { description } : {}), ...(version ? { version } : {}), ...(author ? { author } : {}), ...(needs.length ? { needs } : {}) },
   };
 }
 
