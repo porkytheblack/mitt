@@ -112,6 +112,15 @@ describe("starting work", () => {
     assert.deepEqual(state.expects?.map(({ name, met }) => ({ name, met })), [{ name: "model", met: false }]);
   });
 
+  test("work that names no project gets a folder, unless it is to start from what is in one", async () => {
+    const { instance, thread } = await client.start({ message: "say hello, from nowhere" });
+    assert.deepEqual([instance.root, instance.made], [join(home, "folders", "say-hello-from-nowhere"), true]);
+    assert.equal(thread.workspace.root, instance.root);
+    assert.equal((await settled(thread.id)).reply, "hello, from nowhere");
+    await assert.rejects(client.start({ message: "say hello", workspace: "worktree" }), refused(400, /nothing in it that a worktree could start from/));
+    assert.deepEqual(await readdir(join(home, "folders")), ["say-hello-from-nowhere"], "nothing is made for work that is refused");
+  });
+
   test("a thread can be made first, and gets its message once what it needs is handed in", async () => {
     const { thread, run } = await client.start({ root: project, title: "Later" });
     assert.equal(run, undefined);

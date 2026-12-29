@@ -12,8 +12,8 @@ import { Session } from "./session.js";
 
 /** Work for a new session. */
 export interface Work {
-  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). */
-  readonly project: string;
+  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). Without one, a new folder is made for it. */
+  readonly project?: string;
   /** Makes that folder when it isn't there. */
   readonly create?: boolean;
   readonly message: string;
@@ -85,7 +85,7 @@ export class Mitt {
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();
-    const request = { ...(await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
+    const request = { ...(project === undefined ? {} : await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
     const context = { ...driver.context, mode };
     const { thread: tell } = driver;
     if (ready.length === 0) return this.session((await daemon.start({ ...request, message, context, tell })).thread.id);

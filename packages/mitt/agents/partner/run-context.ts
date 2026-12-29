@@ -74,7 +74,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     daemon: client,
     mitt: new Mitt(link, driver, roots.choose),
     roots,
-    setting: { approve: false, where: "this computer", folders: await Folders.from(scratch, [scratch]), workplace: await workplace(client), isTold: true },
+    setting: { approve: false, where: "this computer", folders: await Folders.from(scratch, [scratch]), workplace: await workplace(client), makesFolders: true, isTold: true },
     schedules: ownSchedules(ctx),
     due: dueNow(ctx),
     async preferences() {
@@ -92,7 +92,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
  * can have it read and changed.
  */
 const knownProjects = (): Roots => ({
-  told: 'mitt_start takes the projects Mitt knows and, with "create", a new folder. repositories finds those your user has on GitHub, and open_repository makes one a project. Any other folder your user opens in Mitt themselves.',
+  told: 'mitt_start takes the projects Mitt knows and, without a project, makes a new folder. repositories finds those your user has on GitHub, and open_repository makes one a project. Any other folder your user opens in Mitt themselves.',
   choose: async (daemon, path, create) => ({ root: await rootHere(daemon, path), create, knownOnly: true }),
 });
 

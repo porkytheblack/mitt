@@ -133,6 +133,17 @@ try {
     await idle();
   });
 
+  await check("work that belongs to no project gets a folder of its own", async () => {
+    const [, asks] = await after(2, () => say("Make a page about lamps"));
+    const { id, projectId } = asks!.session!;
+    const { root, made } = await client.instance(projectId);
+    assert.deepEqual([root, made], [join(scratch, "person", "Mitt", "sessions", "make-a-page-about-lamps"), true]);
+    assert.equal((await client.thread(projectId, id)).workspace.kind, "project");
+    await client.stopThread(id);
+    await until("the news", async () => (await sent()).at(-1)?.text === "It didn't get to the end.");
+    await idle();
+  });
+
   await check("what the person says while it works is answered too", async () => {
     const event = { id: "late-1", content: "psst", ...asPerson("build") };
     const [answer] = await after(1, () => client.foundry.emitEvent({ agentId: PARTNER, conversationId: threadId }, event, { whenIdle: "wake" }));

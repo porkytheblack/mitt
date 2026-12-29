@@ -22,8 +22,8 @@ interface Along {
 }
 
 export interface StartRequest extends Along, Opening {
-  /** The project's folder on the daemon's machine: an absolute path, or one from the home there (`~/work/lamp`). */
-  readonly root: string;
+  /** The project's folder on the daemon's machine: an absolute path, or one from the home there (`~/work/lamp`). Without one the daemon makes a folder for the thread, called after its title. */
+  readonly root?: string;
   /** Default: how the message begins. */
   readonly title?: string;
   /** Where the thread works: `project` (the default), or a kind of workspace a plugin makes, such as `worktree`. */
@@ -44,9 +44,9 @@ export interface AnswerRequest {
 type Body = Readonly<Record<string, unknown>>;
 
 export function readStart(body: Body): StartRequest {
-  const [title, workspace] = [optionalTextOf(body, "title"), optionalTextOf(body, "workspace")];
+  const [root, title, workspace] = [optionalTextOf(body, "root"), optionalTextOf(body, "title"), optionalTextOf(body, "workspace")];
   return {
-    root: textOf(body, "root"),
+    ...(root ? { root } : {}),
     ...flagOf(body, "create"),
     ...flagOf(body, "knownOnly"),
     ...(title ? { title } : {}),

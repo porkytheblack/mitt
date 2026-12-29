@@ -298,7 +298,7 @@ A person watches a thread's events. A program, a script or another agent that gi
 
 | Route | |
 | --- | --- |
-| `POST /daemon/start` | `{ root, create?, knownOnly?, title?, workspace?, settings?, expects?, message?, context?, tell? }` → `{ instance, thread, run? }`. Makes a thread in the project and sends it its message. What is asked for is checked before anything is made |
+| `POST /daemon/start` | `{ root?, create?, knownOnly?, title?, workspace?, settings?, expects?, message?, context?, tell? }` → `{ instance, thread, run? }`. Makes a thread in the project and sends it its message. Without `root` it works in a new folder, called after its title. What is asked for is checked before anything is made |
 | `POST /daemon/threads/:id/messages` | `{ message, settings?, expects?, context?, tell? }` → `{ run }`, or `{ joined: true }` when a turn is under way: its agent reads the message at its next step |
 | `GET /daemon/threads/:id/state?wait=45&known=…` | how the thread stands. With `wait`, the answer comes once it stops working or needs someone, or after that many seconds, at most 60 |
 | `POST /daemon/threads/:id/answer` | `{ approvalId, decision: "approve" \| "deny" }` → `{ status, already? }` |

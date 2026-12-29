@@ -99,5 +99,7 @@ describe("the tools it drives sessions with", () => {
     const told = JSON.stringify(toolsFor(setting).map(({ description, takes }) => [description, z.toJSONSchema(z.strictObject(takes))]));
     assert.doesNotMatch(told, /mitt_wait/);
     assert.match(told, /Default: sandbox/);
+    assert.doesNotMatch(told, /new folder of its own/);
+    assert.match(JSON.stringify(toolsFor({ ...setting, makesFolders: true }).map(({ takes }) => z.toJSONSchema(z.strictObject(takes)))), /new folder of its own/);
   });
 });

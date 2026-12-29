@@ -39,6 +39,8 @@ export interface Setting {
   readonly folders: Folders;
   /** Where work is done when the driver names no project. */
   readonly project?: string;
+  /** Work that is given no project gets a new folder of its own. Otherwise the driver must name one. */
+  readonly makesFolders?: boolean;
   /** Where a session works when the driver doesn't say. Default: in the project's own folder. */
   readonly workplace?: Workplace;
   /** The driver is one of Mitt's own agents, which the daemon tells how its sessions get on. */
@@ -95,6 +97,11 @@ const modes = ({ approve }: Setting) => z.enum(approve ? ["build", "plan", "auto
 const about = ({ approve }: Setting): string =>
   `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${approve ? "; auto has a reviewer answer what build would ask, and leaves the rest to you" : ""}`;
 
+const defaultProject = ({ project, makesFolders }: Setting): string => {
+  if (project) return `. Default: ${project}`;
+  return makesFolders ? ". Leave it out for work that belongs to no project: it gets a new folder of its own" : "";
+};
+
 const start = (setting: Setting): Tool => tool({
   name: "mitt_start",
   title: "Start a Mitt session",
@@ -102,7 +109,7 @@ const start = (setting: Setting): Tool => tool({
   annotations: WORKS,
   takes: {
     message: message.describe("What to do, with all its agent needs to know: it sees nothing of your conversation"),
-    project: z.string().min(1).optional().describe(`The folder to work in${setting.project ? `. Default: ${setting.project}` : ""}`),
+    project: z.string().min(1).optional().describe(`The folder to work in${defaultProject(setting)}`),
     create: z.boolean().optional().describe("Makes the folder when it isn't there"),
     kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
     mode: modes(setting).describe(`Default: build. ${about(setting)}`),
@@ -111,10 +118,12 @@ const start = (setting: Setting): Tool => tool({
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
     workspace: z.enum(WORKPLACES).optional().describe(`Where it works. Default: ${setting.workplace ?? "project"}. project: in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. The last two take a git repository: it starts from the last commit, and what it does ends up on a branch of its own`),
   },
-  async run({ project = setting.project, workspace = setting.workplace, files: paths, ...work }, { mitt, roots, signal }) {
-    if (project === undefined) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
+  async run({ project = setting.project, workspace, files: paths, ...work }, { mitt, roots, signal }) {
+    if (project === undefined && !setting.makesFolders) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
+    // There is nothing in it yet that a worktree or a sandbox could start from.
+    const isNew = project === undefined || work.create === true;
     try {
-      const { id } = await mitt.start({ ...work, project, workspace, files: paths?.map((path) => setting.folders.file(path)), signal });
+      const { id } = await mitt.start({ ...work, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
       return `Session ${quoted(id)} is at work. ${hearing(setting)}`;
     } catch (error) {
       if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });

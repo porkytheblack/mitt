@@ -6,7 +6,7 @@ import { recordOf, type RunHistory, type RunRecord } from "../history/index.js";
 import { InTurn } from "../in-turn.js";
 import { mergeSettings } from "../settings.js";
 import type { StandingAgents } from "../standing-agents.js";
-import type { Thread, Threads } from "../threads.js";
+import { PROJECT_WORKSPACE, type Thread, type Threads } from "../threads.js";
 import { describe, noteOn, type Describing } from "./describe.js";
 import { Looks, isLive, type Look } from "./look.js";
 import type { AnswerRequest, MessageRequest, StartRequest } from "./requests.js";
@@ -80,11 +80,15 @@ export class Driving {
   /** Makes a thread in a project and sends it its first message. What is asked for is checked before anything is made. */
   async start({ root, create, knownOnly, title, workspace, settings, expects, message, context, tell }: StartRequest): Promise<Started> {
     const { runtime, instances, threads, plugins } = this.services;
+    const called = title ?? (message && titleOf(message));
+    if (root === undefined && workspace !== undefined && workspace !== PROJECT_WORKSPACE) {
+      throw new InvalidRequestError(`A new folder has nothing in it that a ${workspace} could start from: leave workspace out, or say which project.`);
+    }
     const expecting = expects && plugins.expecting(expects);
     if (settings) mergeSettings({}, settings);
     const listener = tell === undefined ? undefined : await this.listening(tell);
-    const instance = await instances.open(root, { create, knownOnly });
-    const thread = await threads.create(instance, { title: title ?? (message && titleOf(message)), workspace, settings });
+    const instance = root === undefined ? await instances.openNew(called ?? "") : await instances.open(root, { create, knownOnly });
+    const thread = await threads.create(instance, { title: called, workspace, settings });
     await expecting?.(thread.id);
     if (message === undefined) return { instance, thread };
     const run = recordOf(await runtime.send(instance.id, thread.id, message, { context }));

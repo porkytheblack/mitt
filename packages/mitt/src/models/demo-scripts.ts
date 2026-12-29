@@ -166,6 +166,8 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
         call("mitt_start", { project: root, message, ...(/ in its own folder:/.test(text) ? { workspace: "project" } : {}) }),
       ];
     }
+    const anew = /^make (.+)/is.exec(text);
+    if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
     if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
     const name = /^call yourself (\w+)/i.exec(text)?.[1];
