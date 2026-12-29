@@ -32,6 +32,8 @@ export interface Show {
   go(moment: Moment): void;
   /** Paints every cell of the field. `away`: the glove is needed elsewhere, and isn't in the picture. */
   paint(field: Field, away: boolean): void;
+  /** What time of the day it is: 0 is dawn, a little over a half dusk. */
+  readonly day: number;
   /** Where the glove stands, in cells. */
   readonly glove: { readonly x: number; readonly y: number };
   /** The person pressed the glove. */
@@ -50,5 +52,6 @@ export interface Scene<Id extends string = string> {
   readonly about: string;
   /** What the work does in it. */
   readonly work: string;
-  begin(size: Size, glove: Glove, seed: number): Show;
+  /** `day`: what time it is there. Its own time, unless one comes from somewhere. */
+  begin(size: Size, glove: Glove, seed: number, day?: number): Show;
 }

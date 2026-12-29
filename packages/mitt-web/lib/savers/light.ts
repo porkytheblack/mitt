@@ -34,7 +34,10 @@ export function hourAt(day: number): Hour {
   const at = ((day % 1) + 1) % 1;
   const next = Math.max(1, HOURS.findIndex(([from]) => from > at));
   const [[a, one], [b, two]] = [HOURS[next - 1]!, HOURS[next]!];
-  const share = ease(at, a, b);
+  return betweenHours(one, two, ease(at, a, b));
+}
+
+export function betweenHours(one: Hour, two: Hour, share: number): Hour {
   const both = (pick: (hour: Hour) => Paint) => mix(pick(one), pick(two), share);
   return {
     sky: [both((hour) => hour.sky[0]), both((hour) => hour.sky[1]), both((hour) => hour.sky[2])],

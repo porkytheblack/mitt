@@ -107,27 +107,31 @@ They are kept rare on purpose, since a surprise that comes every time is a loadi
 
 Work that takes hours needn't be watched as text. An agent saver gives the whole screen to a scene the glove is about in, and the work changes the scene.
 
+It is one journey without an end. No scene begins again: what comes next is made when the glove gets there, and forgotten when it is well behind. After four to seven minutes somewhere the glove travels on, and one sees it go: by rocket, by lift, in a balloon, in a bubble, under an umbrella, on a cart down a mine. The time of the day goes along.
+
 | Scene | What is to be seen | What the work does |
 | --- | --- | --- |
-| **The long way round** | A steam train through seven countries, from one evening to the next | The whistle goes for every step |
-| **Rain on the roofs** | A city at night, and somebody who sells noodles up there | Somebody puts a lamp on for every step |
-| **Down there** | A yellow submarine, from the reef to where the fish bring their own lamps | A light more swims along for every step |
-| **The long build** | A tower up through the clouds and out of the sky | Every file changed is another floor |
-| **Small worlds** | Seven little planets, each with somebody living on it | Something grows for every file changed |
-| **The works** | A machine for marbles across a whole wall, playing along | Every step lets a marble go |
+| **The long way round** | A steam train through fifteen countries, over viaducts, through tunnels cut open, up into the clouds | The whistle goes for every step |
+| **Rain on the roofs** | A walk over the roofs of a city that has no edge, through rain, snow and clear nights | Somebody puts a lamp on for every step |
+| **Down there** | A yellow submarine over reefs, wrecks and towns, under ice, and where the fish bring their own lamps | A light more swims along for every step |
+| **The long build** | A tower up through storms, islands, stars and a sea that hangs in the air, and no roof in sight | Every file changed is another floor |
+| **Small worlds** | One little planet after the other, of books, of cheese, of clocks, each with somebody living on it | Something grows for every file changed |
+| **The works** | A house full of machines for marbles, hall after hall, playing along | Every step lets a marble go |
 
 - **It comes when nobody is there.** After 3 minutes without a touch while the agent works, or at once with `/saver`. Started by hand it also takes the browser's full screen and keeps the display awake.
 - **A question comes to the middle.** The scene goes dim, the glove leaves it to stand on the card, and <kbd>Y</kbd>, <kbd>N</kbd> and <kbd>A</kbd> answer as they do over the message box. A question of any other session comes up too, with its name.
 - **It ends when the work does**, once it has said how that went. <kbd>Esc</kbd> ends it before, and never stops the work or answers a question. With no question up, any other key does the same.
-- **Arrows change the scene, <kbd>M</kbd> the music.** Moving the pointer shows what the work is at. The glove can be pressed.
+- **Arrows go on to another scene, or back, <kbd>M</kbd> is for the music.** Moving the pointer shows what the work is at. The glove can be pressed.
 
-Settings → Appearance says when one comes on, which, and when it plays.
+Settings → Appearance says when one comes on, whether it stays in one scene or goes on through all of them, and when it plays.
 
-A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
+A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/pieces.ts` makes what is ahead from its number, so that nothing is kept and nothing comes round, and `lib/savers/passage.ts` with `between.ts` is what lies between two scenes. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
 
 ### What is heard
 
-The music is written while it plays, so there is no loop to get tired of and no file to load. `lib/sound/tunes.ts` writes it bar by bar: chords that go where chords like to go, a small tune thought of for each part and then turned over, answered or left out, and players that come and go. More of them play while much is being done. `lib/sound/band.ts` plays it with what the browser has, and each scene has a key, a tempo, instruments and air of its own (`MANNERS`).
+The music is written while it plays, so there is no loop to get tired of and no file to load. It is one piece, and has no parts either: nothing in it changes all at once. `lib/sound/tunes.ts` writes it bar by bar. Players come in and go out one at a time, and there are more and fewer of them like a tide, over minutes. The chords go round, and now and then one is exchanged for another. The key wanders, by way of the chords that lead there. A small tune is turned over, answered by a second voice, left, and remembered a quarter of an hour later. More of them play while much is being done, and fewer at night.
+
+On the way to another scene the drums wait and the tempo glides, and what plays there comes in when the glove has arrived. `lib/sound/band.ts` plays it all with what the browser has, and each scene has modes, a tempo, instruments and air of its own (`MANNERS`).
 
 What is seen and what is heard have one clock. The hammer falls on the beat because its reel is played a little faster or slower (`RHYTHM`), marbles land on theirs, and a whistle or a bubble waits for the next sixteenth and takes a note of the chord that sounds. A scene only says what happened (`Noise`), and the band decides how that sounds.
 

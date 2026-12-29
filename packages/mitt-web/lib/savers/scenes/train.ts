@@ -1,218 +1,46 @@
 import { Actor } from "../actor";
-import { clamp, dice, dither, ease, Field, hash, lerp, mix, noise, paint, paints, picture, rough, wrap, type Paint } from "../field";
-import { cloud, hourAt, stars, stopsOf, sunAndMoon } from "../light";
+import { mouth, rockOf, tunnel, type Stretch } from "../between";
+import { clamp, dither, ease, Field, hash, lerp, mix, noise, paint, paints, picture, rough, wrap, type Paint } from "../field";
+import { betweenHours, cloud, hourAt, stars, stopsOf, sunAndMoon, type Hour } from "../light";
+import { kindAt, Pieces } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
 import type { Glove } from "../../mitt/gloves";
 
-// The night train, which goes by day too. The land comes by in pieces, made
-// as they come into sight, each after the country the train is in by then;
-// the glove has the roof to itself, and the engine when it likes.
+import { bridged, hillPiece, HILLS, PIECE, Route, STRETCH, TALL, WINDOW, type Piece } from "./lands";
+import { WAYSIDES, WONDERS, type By, type Wayside } from "./wayside";
 
-type Land = "meadow" | "village" | "forest" | "sea" | "snow" | "canyon" | "city";
-const ROUTE: ReadonlyArray<Land> = ["meadow", "village", "forest", "sea", "meadow", "snow", "forest", "city", "canyon", "sea", "village"];
-/** How long it is in one country, in cells of track. */
-const STRETCH = 1_700;
-const landAt = (way: number): Land => ROUTE[wrap(Math.floor(way / STRETCH), ROUTE.length)]!;
+// The long way round: a train on a line that has no end. The land comes by in
+// pieces, made as they come into sight, each after the country the train is in
+// by then; there is always something along the way. The glove has the roof to
+// itself, and the engine when it likes.
 
-/** What the hills of each are like: how high, and of what. */
-const HILLS: Readonly<Record<Land, { far: number; near: number; light: Paint; body: Paint; shade: Paint; ground: Paint; tuft: Paint }>> = {
-  meadow: { far: 34, near: 24, light: paint("#a9cf6a"), body: paint("#7fb356"), shade: paint("#5b8f49"), ground: paint("#6fa64c"), tuft: paint("#4f8440") },
-  village: { far: 26, near: 20, light: paint("#c4d271"), body: paint("#97b85a"), shade: paint("#6d944b"), ground: paint("#83a851"), tuft: paint("#5c8544") },
-  forest: { far: 46, near: 32, light: paint("#5f9c63"), body: paint("#437c55"), shade: paint("#2f5f49"), ground: paint("#477a4a"), tuft: paint("#2f5c3d") },
-  sea: { far: 4, near: -30, light: paint("#8fb98a"), body: paint("#6e9c7b"), shade: paint("#4f7d6c"), ground: paint("#8a8f86"), tuft: paint("#6c7a66") },
-  snow: { far: 86, near: 36, light: paint("#f4f8ff"), body: paint("#cfdcf0"), shade: paint("#9fb4d6"), ground: paint("#e6eefb"), tuft: paint("#b5c6e2") },
-  canyon: { far: 58, near: 34, light: paint("#f0a765"), body: paint("#cf7647"), shade: paint("#994d3c"), ground: paint("#d38c55"), tuft: paint("#a05f3e") },
-  city: { far: 22, near: 14, light: paint("#93a7b8"), body: paint("#74889c"), shade: paint("#586a80"), ground: paint("#7d858c"), tuft: paint("#5d666f") },
-};
+/** How far it is from one thing along the line to the next, and from one weather to another. */
+const BETWEEN = 1_450;
+const FRONT = 2_300;
+/** How long a piece of the rock over a tunnel is, and how long the clouds are before they come round. */
+const ROCK = 128;
+const LOFT = 512;
 
-const PIECE = 160;
-const TALL = 130;
-
-interface Piece {
-  readonly field: Field;
-  /** What is lit in it after dark. */
-  readonly lamps: ReadonlyArray<readonly [x: number, y: number, colour: Paint]>;
-}
-
-const LAMP = paints("#ffd977", "#ffb84d", "#ffeeb0", "#ff9d5c");
-const TRUNK = paint("#6b4a34");
-
-function pine(field: Field, x: number, y: number, tall: number, body: Paint, light: Paint, snow: boolean): void {
-  field.rect(x, y - 3, 1 + (tall > 18 ? 1 : 0), 4, TRUNK);
-  for (let row = 0; row < tall; row++) {
-    const tier = (row % Math.max(4, tall / 4)) / Math.max(4, tall / 4);
-    const half = (row / tall) * tall * 0.2 + tier * tall * 0.11;
-    field.run(x - half, x + half, y - 3 - tall + row, body);
-    field.run(x - half, x - half * 0.3, y - 3 - tall + row, snow && tier < 0.5 ? paint("#f3f8ff") : light);
-  }
-}
-
-function tree(field: Field, x: number, y: number, r: number, body: Paint, light: Paint, shade: Paint): void {
-  field.rect(x - 1, y - r, 2, r + 1, TRUNK);
-  field.disc(x + 1, y - r * 1.6, r, shade);
-  field.disc(x, y - r * 1.7, r * 0.92, body);
-  field.disc(x - r * 0.32, y - r * 2, r * 0.5, light);
-  for (let index = 0; index < r; index++) field.put(x - r * 0.7 + hash(x, index) * r * 1.4, y - r * 2.3 + hash(x + 1, index) * r * 1.3, index % 2 ? shade : light);
-}
-
-const WALLS = paints("#f2e3c6", "#e8c9a0", "#dcd8cf", "#e7b49a", "#c9d6cf");
-const ROOFS = [paints("#c65a3f", "#9d4231"), paints("#8a5a44", "#69422f"), paints("#5b6c86", "#455268"), paints("#a8743c", "#81552a")];
-const WINDOW = paint("#5a6f8e");
-type Lamps = Array<readonly [number, number, Paint]>;
-
-function house(field: Field, lamps: Lamps, x: number, y: number, seed: number, snow = false): void {
-  const [wide, tall] = [14 + Math.floor(hash(seed, 1) * 14), 9 + Math.floor(hash(seed, 2) * 9)];
-  const wall = WALLS[Math.floor(hash(seed, 3) * WALLS.length)]!;
-  const [roof, under] = ROOFS[Math.floor(hash(seed, 4) * ROOFS.length)]!;
-  const peak = 6 + Math.floor(wide / 4);
-  field.rect(x, y - tall, wide, tall + 2, wall);
-  field.rect(x + wide - 4, y - tall, 4, tall + 2, mix(wall, paint("#5a4a55"), 0.28));
-  if (hash(seed, 5) > 0.4) {
-    field.rect(x + wide - 8, y - tall - peak - 1, 3, peak, under!);
-    field.rect(x + wide - 9, y - tall - peak - 2, 5, 1, roof!);
-  }
-  for (let row = 0; row < peak; row++) {
-    const half = (row / peak) * (wide / 2 + 2) + 1;
-    field.run(x + wide / 2 - half, x + wide / 2 + half, y - tall - peak + row, snow ? paint("#f7fbff") : row % 3 === 2 ? under! : roof!);
-  }
-  field.run(x - 2, x + wide + 1, y - tall, under!);
-  for (let row = 0; row * 7 + 5 < tall + 1; row++) for (let column = 0; column * 7 + 6 < wide; column++) {
-    const [wx, wy] = [x + 3 + column * 7, y - tall + 3 + row * 7];
-    field.rect(wx, wy, 3, 3, WINDOW);
-    field.put(wx, wy, paint("#a9c2dc"));
-    if (hash(seed, 20 + row * 5 + column) > 0.3) for (let dy = 0; dy < 3; dy++) for (let dx = 0; dx < 3; dx++) lamps.push([wx + dx, wy + dy, dx === 1 && dy !== 1 ? LAMP[1]! : LAMP[2]!]);
-  }
-}
-
-function tower(field: Field, lamps: Lamps, x: number, y: number, wide: number, tall: number, seed: number, body: Paint): void {
-  const shade = mix(body, paint("#2a3350"), 0.3);
-  field.rect(x, y - tall, wide, tall + 4, body);
-  field.rect(x + wide - Math.ceil(wide / 3), y - tall, Math.ceil(wide / 3), tall + 4, shade);
-  const top = hash(seed, 1);
-  if (top > 0.7) {
-    field.rect(x + wide / 2 - 3, y - tall - 5, 6, 5, shade);
-    field.rect(x + wide / 2, y - tall - 16, 1, 11, shade);
-    lamps.push([Math.round(x + wide / 2), Math.round(y - tall - 16), paint("#ff5b5b")]);
-  } else if (top > 0.45) {
-    for (let row = 0; row < 7; row++) field.run(x + row, x + wide - 1 - row, y - tall - 1 - row, row % 2 ? body : shade);
-  } else if (top > 0.25) {
-    field.rect(x + 2, y - tall - 6, 6, 5, paint("#8b6248"));
-    field.run(x + 1, x + 8, y - tall - 7, paint("#69472f"));
-  }
-  for (let row = 0; row < (tall - 4) / 5; row++) for (let column = 0; column < (wide - 3) / 4; column++) {
-    const [wx, wy] = [x + 2 + column * 4, y - tall + 3 + row * 5];
-    field.rect(wx, wy, 2, 3, mix(shade, paint("#9fc4e6"), 0.45));
-    if (hash(seed + row * 31, column) > 0.52) for (let dy = 0; dy < 3; dy++) lamps.push([Math.round(wx), Math.round(wy + dy), LAMP[Math.floor(hash(seed, row + column) * 4)]!], [Math.round(wx + 1), Math.round(wy + dy), LAMP[2]!]);
-  }
-}
-
-/** Cattle, sheep, a tractor: what there is to see on the way. */
-function grazing(field: Field, x: number, y: number, seed: number): void {
-  const kind = hash(seed, 77);
-  if (kind > 0.66) {
-    for (let index = 0; index < 4; index++) {
-      const [sx, sy] = [x + index * 9 + hash(seed, index) * 4, y + hash(seed, index + 5) * 4];
-      field.oval(sx, sy - 3, 3, 2, paint("#fbf6ea"));
-      field.rect(sx + 3, sy - 4, 2, 2, paint("#473c3c"));
-      field.put(sx - 1, sy, paint("#473c3c"));
-      field.put(sx + 1, sy, paint("#473c3c"));
-    }
-  } else if (kind > 0.33) {
-    for (let index = 0; index < 2; index++) {
-      const sx = x + index * 16;
-      field.rect(sx, y - 6, 8, 4, paint("#f6efe4"));
-      field.rect(sx + 2, y - 6, 3, 2, paint("#5d3d2f"));
-      field.rect(sx + 8, y - 7, 2, 3, paint("#5d3d2f"));
-      for (const leg of [0, 2, 5, 7]) field.rect(sx + leg, y - 2, 1, 2, paint("#e2d5c4"));
-    }
-  } else {
-    field.rect(x, y - 7, 10, 5, paint("#d8483a"));
-    field.rect(x, y - 12, 5, 5, paint("#b5382d"));
-    field.rect(x + 1, y - 11, 3, 3, paint("#bfe0f0"));
-    field.disc(x + 2, y - 2, 3, paint("#33303a"));
-    field.disc(x + 9, y - 1, 2, paint("#33303a"));
-    field.put(x + 2, y - 2, paint("#ffcf5a"));
-  }
-}
-
-/** A piece of the hills in the middle: `index` along its layer, in this land. */
-function hillPiece(index: number, land: Land, before: Land, after: Land): Piece {
-  const lamps: Lamps = [];
-  const field = picture(PIECE, TALL, (field) => {
-    const style = HILLS[land];
-    const height = (x: number) => {
-      const share = x / PIECE;
-      const near = share < 0.5 ? lerp((HILLS[before].near + style.near) / 2, style.near, share * 2) : lerp(style.near, (HILLS[after].near + style.near) / 2, share * 2 - 1);
-      const bump = rough((index * PIECE + x) / 74, 3);
-      return near + (near > 0 ? (bump - 0.4) * 30 : 0);
-    };
-    for (let x = 0; x < PIECE; x++) {
-      const top = Math.round(TALL - 16 - height(x));
-      const slope = height(x + 3) - height(x - 3);
-      for (let y = Math.max(0, top); y < TALL; y++) {
-        const deep = y - top;
-        const step = land === "canyon" && (Math.floor((y + Math.sin((index * PIECE + x) / 17) * 2) / 5) & 1) === 1;
-        const dots = hash(index * PIECE + x, y);
-        field.put(x, y, deep < 2 ? style.light : step ? style.shade : slope > 1 ? (dots > 0.6 ? style.light : style.body) : dots > 0.86 ? style.shade : deep > 22 && dots > 0.55 ? style.shade : style.body);
+/** The tops of clouds seen from above: a strip that can be laid end to end. */
+const loft = (seed: number): Field =>
+  picture(LOFT, 54, (field) => {
+    for (let x = 0; x < LOFT; x++) {
+      let high = 0;
+      for (const every of [64, 32, 16]) for (let near = -1; near < 2; near++) {
+        const cell = Math.floor(x / every) + near;
+        const r = every * (0.42 + hash(wrap(cell, LOFT / every), seed + every) * 0.34);
+        const dx = x - (cell + 0.5) * every;
+        if (Math.abs(dx) < r) high = Math.max(high, Math.sqrt(r * r - dx * dx) * 0.62);
       }
-      // Fields, furrow by furrow.
-      if ((land === "meadow" || land === "village") && noise((index * PIECE + x) / 40, 21) > 0.62) for (let y = top + 7; y < top + 24; y += 3) field.put(x, y + Math.round(Math.sin(x / 9)), mix(paint("#e3c15e"), style.body, 0.25));
-    }
-    const ground = (x: number) => Math.round(TALL - 16 - height(x));
-    const random = dice(index * 97 + land.length);
-    const count = { meadow: 5, village: 8, forest: 34, sea: 0, snow: 16, canyon: 9, city: 0 }[land];
-    for (let item = 0; item < count; item++) {
-      const x = 6 + random() * (PIECE - 12);
-      const y = ground(x) + 2 + random() * 16;
-      if (land === "forest") pine(field, x, y, 14 + random() * 17, mix(paint("#2c6348"), paint("#4c8a55"), random()), paint("#6fae6a"), false);
-      else if (land === "snow") pine(field, x, y, 11 + random() * 13, paint("#3f6f72"), paint("#6fa0a0"), true);
-      else if (land === "canyon") {
-        const tall = 6 + random() * 8;
-        field.rect(x, y - tall, 3, tall, paint("#5c8a4c"));
-        field.rect(x, y - tall, 1, tall, paint("#86b065"));
-        field.rect(x - 4, y - tall * 0.7, 4, 2, paint("#5c8a4c"));
-        field.rect(x - 4, y - tall * 0.7 - 3, 2, 3, paint("#5c8a4c"));
-        field.rect(x + 3, y - tall * 0.5, 3, 2, paint("#5c8a4c"));
-        field.rect(x + 5, y - tall * 0.5 - 4, 2, 4, paint("#5c8a4c"));
-      } else tree(field, x, y, 4 + random() * 4, paint("#5d9a4e"), paint("#92c763"), paint("#3f7442"));
-    }
-    if (land === "village") {
-      for (let item = 0; item < 5; item++) house(field, lamps, 6 + item * 30 + random() * 6, ground(12 + item * 30) + 5 + random() * 6, index * 11 + item);
-      if (index % 2 === 0) {
-        // The church, and its clock.
-        const [x, y] = [70, ground(74) + 6];
-        field.rect(x, y - 34, 11, 36, paint("#e6dcc8"));
-        field.rect(x + 8, y - 34, 3, 36, paint("#bfae9b"));
-        for (let row = 0; row < 16; row++) field.run(x + 5 - row * 0.4, x + 5 + row * 0.4, y - 50 + row, row % 3 ? paint("#58708c") : paint("#465a73"));
-        field.disc(x + 5, y - 27, 3, paint("#fff7de"));
-        field.line(x + 5, y - 27, x + 5, y - 29, paint("#3b3440"));
-        field.line(x + 5, y - 27, x + 7, y - 27, paint("#3b3440"));
-        lamps.push([x + 5, y - 28, LAMP[2]!], [x + 4, y - 27, LAMP[2]!], [x + 5, y - 15, LAMP[0]!], [x + 5, y - 14, LAMP[0]!]);
-      }
-    } else if (land === "meadow") {
-      grazing(field, 20 + random() * 60, ground(60) + 14, index);
-      if (index % 3 === 0) house(field, lamps, 112, ground(118) + 6, index * 7 + 1);
-    } else if (land === "snow" && index % 2 === 0) house(field, lamps, 62, ground(70) + 8, index * 5, true);
-    else if (land === "city") {
-      let x = -4;
-      while (x < PIECE) {
-        const wide = 12 + Math.floor(random() * 16);
-        tower(field, lamps, x, TALL - 14, wide, 26 + random() * 74, index * 101 + x, mix(paint("#7b8ea6"), paint("#a58d92"), random()));
-        x += wide + (random() > 0.6 ? 3 : 0);
-      }
-    } else if (land === "canyon" && index % 3 === 1) {
-      // An arch the river left behind.
-      const y = ground(90) + 4;
-      field.disc(90, y - 14, 19, paint("#c46d43"));
-      field.disc(88, y - 16, 16, paint("#dd8a52"));
-      field.disc(91, y - 6, 12, 0);
-      for (let row = 0; row < 14; row++) for (let x = 78; x < 104; x++) if (Math.hypot(x - 91, row + y - 6 - (y - 6)) < 12) field.put(x, y - 6 + row, 0);
+      const top = Math.round(28 - high);
+      for (let y = Math.max(0, top); y < 54; y++) field.put(x, y, y - top < 2 ? paint("#ffffff") : dither(x, y) < (y - top) / 26 ? paint("#c4c2e0") : paint("#ecebf8"));
     }
   });
-  return { field, lamps };
-}
 
+const GREY = paint("#7f8aa0");
 const WATER = paints("#2f79b8", "#4b97cf", "#7cc0e4", "#1f5c98");
+
+const FLOWERS = paints("#e8483c", "#ffd23c", "#ff8ab4", "#fff4e6", "#9a5ad0", "#ff8a2c");
 
 const COACH = { long: 118, tall: 34 };
 const LIVERY = [paints("#b8402f", "#d9614a", "#8c2c26", "#f2d9a4"), paints("#2f6b5c", "#458c78", "#214d45", "#f2d9a4"), paints("#2f5597", "#4a78bf", "#223d70", "#f5e2b0"), paints("#8a5a2b", "#ad7a42", "#66401f", "#fbe6b8")];
@@ -339,8 +167,14 @@ class Train implements Show {
   private t = 0;
   private way: number;
   private speed = 30;
-  private day: number;
-  private readonly pieces = new Map<number, Piece>();
+  day: number;
+  private readonly route: Route;
+  private readonly pieces: Pieces<Piece>;
+  private readonly rocks = new Map<string, Field>();
+  private readonly lofts: ReadonlyArray<Field>;
+  private beat = 0;
+  private wet = 0;
+  private nextSay = 4;
   private readonly coaches = [0, 1, 2, 3, 4, 5].map(coach);
   private readonly actor: Actor;
   private readonly puffs: Puff[] = [];
@@ -359,13 +193,19 @@ class Train implements Show {
     private readonly size: Size,
     glove: Glove,
     private readonly seed: number,
+    day?: number,
   ) {
     const { width, height } = size;
     this.nose = Math.round(width > 330 ? width * 0.86 : width + 26);
     this.rail = height - 30;
     this.horizon = Math.round(height * 0.6);
-    this.day = 0.5 + hash(seed, 1) * 0.12;
-    this.way = hash(seed, 2) * STRETCH * ROUTE.length;
+    this.day = day ?? 0.5 + hash(seed, 1) * 0.12;
+    this.way = (3 + Math.floor(hash(seed, 2) * 200) + 0.3) * STRETCH;
+    this.route = new Route(seed);
+    // Each is of the land the train is in when it comes into sight.
+    const land = (index: number) => this.route.at((index * PIECE - width * 0.5) / 0.3);
+    this.pieces = new Pieces((index) => hillPiece(index, land(index), land(index - 1), land(index + 1)), Math.ceil(width / PIECE) + 6);
+    this.lofts = [0, 1, 2].map((one) => loft(seed + one));
     const [from, to] = [24, Math.max(60, this.nose - ENGINE - 20)];
     const along = () => from + hash(seed, Math.floor(this.t)) * (to - from);
     const night = () => hourAt(this.day).night > 0.6;
@@ -412,6 +252,7 @@ class Train implements Show {
   go(moment: Moment): void {
     const { dt, work, say } = moment;
     this.t = moment.t;
+    this.beat = moment.beat;
     this.day += dt / 420;
     this.speed += ((this.driving && this.actor.mood === "drive" ? 52 : 34) - this.speed) * dt * 0.4;
     this.way += this.speed * dt;
@@ -441,6 +282,14 @@ class Train implements Show {
       puff.y -= dt * (puff.white ? 26 : 13 / (1 + puff.age * 0.5));
       puff.r += dt * (puff.white ? 5 : 3.4);
     }
+    // The ground is wet a while after, and the sun comes out over it.
+    this.wet = this.falling === "rain" && this.front > 0.7 ? 1 : Math.max(0, this.wet - dt / 34);
+    this.nextSay -= dt;
+    if (this.nextSay < 0) {
+      this.nextSay = 5 + hash(this.seed, Math.floor(this.t)) * 6;
+      const one = this.along().find(([{ long }, x]) => x < this.size.width * 0.7 && x + long > this.size.width * 0.2);
+      if (one) say(one[0].noise, { loud: 0.4, side: clamp((one[1] + one[0].long / 2) / this.size.width - 0.5, -0.6, 0.6), step: Math.floor(this.t) % 5 });
+    }
     while (this.puffs.length && this.puffs[0]!.age > 6) this.puffs.shift();
     if (!this.birds && hash(this.seed, Math.floor(this.t / 3)) > 0.93) {
       this.birds = { x: this.size.width + 20, y: 30 + hash(this.seed, Math.floor(this.t)) * 50, from: this.t };
@@ -448,52 +297,131 @@ class Train implements Show {
     }
     if (this.birds && this.t - this.birds.from > this.size.width / 26 + 4) this.birds = undefined;
     this.balloon -= dt * 3.2;
-    if (this.balloon < -this.size.width * 1.4) this.balloon = this.size.width * 0.6;
+    if (this.balloon < -this.size.width * 2.4) this.balloon = this.size.width * 0.6;
   }
 
-  private piece(index: number, layer: number): Piece {
-    let piece = this.pieces.get(index);
-    if (!piece) {
-      // The land it is in when this comes into sight.
-      const land = (at: number) => landAt((at * PIECE - this.size.width * 0.5) / layer);
-      this.pieces.set(index, (piece = hillPiece(index, land(index), land(index - 1), land(index + 1))));
-      for (const old of this.pieces.keys()) if (old < index - 8) this.pieces.delete(old);
+  /** What is along the line in sight: which, where it begins on the screen, and its number. */
+  private along(): Array<readonly [wayside: Wayside, x: number, index: number]> {
+    const found: Array<readonly [Wayside, number, number]> = [];
+    const { width } = this.size;
+    for (let index = Math.floor((this.way - 1_600) / BETWEEN); index * BETWEEN < this.way + width; index++) {
+      const from = index * BETWEEN + 260;
+      const land = [0.1, 0.5, 0.9];
+      const first = bridged(this.route.at(from + 450)) && hash(index, this.seed + 8) > 0.4 ? WAYSIDES.findIndex(({ id }) => id === "whale") : kindAt(index, WAYSIDES.length, this.seed + 7);
+      // What doesn't suit the country is left out, and the next that does comes in its place.
+      const wayside = WAYSIDES.map((_, step) => WAYSIDES[(first + step) % WAYSIDES.length]!).find((one) => land.every((share) => one.suits(this.route.at(from + one.long * share - width / 2))));
+      if (wayside && from - this.way < width && from + wayside.long + width > this.way) found.push([wayside, Math.round(from - this.way), index]);
     }
-    return piece;
+    return found;
+  }
+
+  /** How hard it rains or snows, or leaves come down. */
+  private get front(): number {
+    const at = this.way / FRONT;
+    const round = Math.floor(at);
+    const much = Math.min(1, Math.sin((at - round) * Math.PI) * 2.6);
+    const land = this.route.at(this.way);
+    const often = land === "snow" || land === "blossom" || land === "autumn" || land === "mushrooms" ? 1 : land === "jungle" ? 0.7 : land === "desert" || land === "clouds" ? 0 : 0.34;
+    // It is over by the end of a country, whichever it is.
+    const edge = clamp(Math.min(wrap(this.way, STRETCH), STRETCH - wrap(this.way, STRETCH)) / 260);
+    return often === 1 ? edge : hash(round, this.seed + 50) < often ? much * edge : 0;
   }
 
   paint(field: Field, away: boolean): void {
     const { width, height } = field;
     const { t, way, horizon, rail } = this;
-    const hour = hourAt(this.day);
-    field.sky(stopsOf(hour), 0, horizon + 6);
-    stars(field, t, hour.night, { bottom: horizon, seed: this.seed });
-    const light = sunAndMoon(field, this.day, horizon);
-    // Clouds, far ones slower.
-    for (let index = 0; index < 7; index++) {
-      const deep = 0.3 + (index / 7) * 0.7;
-      const span = width + 190;
-      const x = wrap(hash(index, 40) * span - way * 0.022 * (0.5 + deep), span) - 95;
-      const [top, body, under] = [mix(paint("#ffffff"), hour.sky[2], 0.16 + hour.night * 0.6), mix(paint("#ffffff"), hour.sky[1], 0.42 + hour.night * 0.36), mix(hour.sky[1], hour.sky[0], 0.3)];
-      cloud(field, x, 24 + hash(index, 41) * horizon * 0.45, 20 + deep * 26, index + this.seed, top, body, under);
+    const rain = this.falling === "rain" ? this.front : 0;
+    const clear = hourAt(this.day);
+    const hour = rain ? betweenHours(clear, { ...clear, sky: clear.sky.map((colour) => mix(colour, GREY, 0.7 * (1 - clear.night * 0.6))) as [Paint, Paint, Paint], air: mix(clear.air, GREY, 0.6), wash: mix(clear.wash, GREY, 0.5), share: Math.max(clear.share, 0.2) }, rain) : clear;
+    const by: By = { t, seed: 0, hour, rail, speed: this.speed, beat: this.beat, wash: (colour) => mix(colour, hour.wash, hour.share * 0.8) };
+    const along = this.along();
+    const under = along.find(([{ id }, x]) => id === "tunnel" && x <= 0 && x + 1_000 >= width);
+    if (!under) {
+      field.sky(stopsOf(hour), 0, horizon + 6);
+      stars(field, t, hour.night, { bottom: horizon, seed: this.seed });
+      const light = sunAndMoon(field, this.day, horizon);
+      if (this.wet > 0.05 && rain < 0.6 && hour.night < 0.3) this.rainbow(field, this.wet * (1 - rain / 0.6) * (1 - hour.night * 3));
+      // Clouds, far ones slower.
+      for (let index = 0; index < 7; index++) {
+        const deep = 0.3 + (index / 7) * 0.7;
+        const span = width + 190;
+        const gone = hash(index, 40) * span - way * 0.022 * (0.5 + deep);
+        const round = Math.floor(gone / span);
+        const x = wrap(gone, span) - 95;
+        const [top, body, shade] = [mix(paint("#ffffff"), hour.sky[2], 0.16 + hour.night * 0.6), mix(paint("#ffffff"), hour.sky[1], 0.42 + hour.night * 0.36), mix(hour.sky[1], hour.sky[0], 0.3)];
+        cloud(field, x, 24 + hash(index, 41 + round) * horizon * 0.45, 20 + deep * 26, index + this.seed + round * 9, top, body, shade);
+      }
+      this.air(field, hour.night);
+      this.mountains(field, hour);
+      this.water(field, light, hour);
+      // The hills, piece by piece, and what is lit on them.
+      const drift = way * 0.3;
+      const far = { wash: mix(hour.air, hour.wash, 0.55), share: clamp(0.14 + hour.share) };
+      const y = rail - 12 - TALL + 16;
+      const seen = [...this.pieces.between(drift, width, PIECE)];
+      for (const [piece, at, index] of seen) {
+        const x = Math.round(at);
+        if (!bridged(this.route.at((index * PIECE - width * 0.5) / 0.3))) for (let row = 0; row < 16; row++) field.stamp(footOf(piece), x, y + TALL + row, far);
+        field.stamp(piece.field, x, y, far);
+        for (const { x: tx, y: ty, r, blades, colour } of piece.turns) for (let blade = 0; blade < blades; blade++) {
+          const angle = t * (blades === 3 ? 1.1 : 0.6) + index + (blade / blades) * Math.PI * 2;
+          const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
+          const shade = mix(colour, far.wash, far.share);
+          field.line(x + tx, y + ty, x + tx + dx * r, y + ty + dy * r, shade);
+          if (blades === 4) for (let step = 5; step < r; step++) field.rect(x + tx + dx * step - dy * 2, y + ty + dy * step + dx * 2, 2, 2, step % 3 ? shade : mix(shade, paint("#7a6a5a"), 0.5));
+        }
+        if (hour.night > 0.25) for (const [lx, ly, colour] of piece.lamps) if (hash(lx + index, ly >> 2) < hour.night * 1.1) field.put(x + lx, y + ly, colour);
+      }
+      for (let index = Math.floor((drift - 120) / (PIECE * 4)); index * PIECE * 4 < drift + width + 120; index++) {
+        const at = index * PIECE * 4 + 80;
+        const land = this.route.at((at - width * 0.5) / 0.3);
+        if (bridged(land) || land === "city" || land === "village" || at - drift > width + 120) continue;
+        WONDERS[kindAt(index, WONDERS.length, this.seed + 3)]!(field, Math.round(at - drift), y + this.pieces.at(index * 4).top(80) + 3, { t, seed: index, hour });
+      }
+      for (const [{ behind }, x, index] of along) if (behind && ["balloons", "walkers", "airship", "whale"].includes(WAYSIDES.find((one) => one.behind === behind)!.id)) behind(field, x, { ...by, seed: index });
+      this.nearby(field, hour);
+      for (const [{ id, behind }, x, index] of along) if (id === "station" || id === "viaduct" || id === "crossing") behind?.(field, x, { ...by, seed: index });
     }
-    this.air(field, hour.night);
-    this.mountains(field, hour);
-    this.water(field, light, hour);
-    // The hills, piece by piece, and what is lit on them.
-    const drift = way * 0.3;
-    for (let index = Math.floor(drift / PIECE); index * PIECE < drift + width; index++) {
-      const piece = this.piece(index, 0.3);
-      const [x, y] = [Math.round(index * PIECE - drift), rail - 12 - TALL + 16];
-      if (landAt((index * PIECE) / 0.3 - width * 0.5) !== "sea") for (let row = 0; row < 16; row++) field.stamp(footOf(piece), x, y + TALL + row, { wash: mix(hour.air, hour.wash, 0.55), share: clamp(0.14 + hour.share) });
-      field.stamp(piece.field, x, y, { wash: mix(hour.air, hour.wash, 0.55), share: clamp(0.14 + hour.share) });
-      if (hour.night > 0.25) for (const [lx, ly, colour] of piece.lamps) if (hash(lx + index, ly >> 2) < hour.night * 1.1) field.put(x + lx, y + ly, colour);
-    }
-    this.nearby(field, hour);
+    for (const [{ id, long }, x, index] of along) if (id === "tunnel") this.under(field, x, long, index, hour);
     this.track(field, hour);
-    this.train(field, hour, away);
-    this.close(field, hour);
-    if (landAt(way) === "snow") this.snow(field, height);
+    this.train(field, under ? { ...hour, wash: paint("#241c30"), share: 0.24, night: 1 } : hour, away);
+    if (under) return;
+    for (const [{ before }, x, index] of along) before?.(field, x, { ...by, seed: index });
+    if (!along.some(([{ before, id }]) => before || id === "tunnel")) this.close(field, hour);
+    const hill = along.find(([{ id }]) => id === "tunnel");
+    this.falls(field, height, hill ? [hill[1], hill[1] + hill[0].long] : [0, 0]);
+  }
+
+  /** Through the hill: cut open, so that one sees what is in it. */
+  private under(field: Field, x: number, long: number, index: number, hour: Hour): void {
+    if (x > field.width + 40 || x + long < -40) return;
+    const view: Stretch = { from: x, to: x + long, before: undefined, after: undefined, t: this.t, seed: this.seed + index, hour };
+    tunnel(field, view, this.rail);
+    for (let part = 0; part * ROCK < long; part++) {
+      const at = x + part * ROCK;
+      if (at > field.width || at + ROCK < 0) continue;
+      const key = `${index} ${part}`;
+      let rock = this.rocks.get(key);
+      if (!rock) {
+        rock = picture(ROCK, field.height, (into) => rockOf(into, { ...view, from: -part * ROCK, to: long - part * ROCK }, this.rail));
+        this.rocks.set(key, rock);
+        if (this.rocks.size > Math.ceil(this.size.width / ROCK) + 4) this.rocks.delete(this.rocks.keys().next().value!);
+      }
+      field.stamp(rock, at, 0);
+    }
+    mouth(field, x, this.seed + index, 1);
+    mouth(field, x + long, this.seed + index + 1, -1);
+  }
+
+  private rainbow(field: Field, much: number): void {
+    const inks = paints("#ff6a6a", "#ffb04a", "#ffe86a", "#7ae08a", "#6ab8ff", "#a88aff");
+    const [cx, cy, r] = [field.width * 0.62, this.horizon + 30, Math.min(field.width * 0.42, this.horizon * 0.96)];
+    for (let y = 0; y < this.horizon + 8; y++) for (const side of [-1, 1]) for (let ring = 0; ring < 12; ring++) {
+      const out = r - ring;
+      if (Math.abs(cy - y) >= out) continue;
+      const x = Math.round(cx + side * Math.sqrt(out * out - (cy - y) ** 2));
+      if (dither(x, y) < 0.8) field.tint(x, y, inks[ring >> 1]!, 0.42 * clamp(much));
+    }
   }
 
   /** A balloon, and birds on their way south. */
@@ -529,11 +457,11 @@ class Train implements Show {
     }
   }
 
-  private mountains(field: Field, hour: ReturnType<typeof hourAt>): void {
+  private mountains(field: Field, hour: Hour): void {
     for (const [layer, deep] of [[0.035, 0.68], [0.08, 0.46]] as const) {
       const drift = this.way * layer;
       const here = this.way / STRETCH;
-      const [a, b] = [HILLS[landAt(this.way - STRETCH / 2)], HILLS[landAt(this.way + STRETCH / 2)]];
+      const [a, b] = [HILLS[this.route.at(this.way - STRETCH / 2)], HILLS[this.route.at(this.way + STRETCH / 2)]];
       const share = ease(wrap(here + 0.5, 1), 0.2, 0.8);
       const far = lerp(a.far, b.far, share) * (layer < 0.05 ? 1.25 : 0.8);
       const [bright, body, shade] = [mix(a.light, b.light, share), mix(a.body, b.body, share), mix(a.shade, b.shade, share)].map((colour) => mix(mix(colour, hour.wash, hour.share * 0.8), hour.air, deep)) as [Paint, Paint, Paint];
@@ -554,9 +482,18 @@ class Train implements Show {
     }
   }
 
+  /** How far the clouds have come up under the line, 0 to 1: it climbs to them, and down again. */
+  private get above(): number {
+    const [here, next] = [this.route.at(this.way), this.route.at(this.way + 400)];
+    const into = wrap(this.way, STRETCH);
+    if (here === "clouds") return next === "clouds" ? 1 : ease(STRETCH - into, 0, 400);
+    return next === "clouds" ? ease(into, STRETCH - 400, STRETCH) : 0;
+  }
+
   /** The sea, or a lake in the valley: the light lies on it. */
-  private water(field: Field, light: { x: number }, hour: ReturnType<typeof hourAt>): void {
+  private water(field: Field, light: { x: number }, hour: Hour): void {
     const top = this.horizon + 6;
+    const over = this.above;
     const tint = (colour: Paint) => mix(mix(colour, hour.sky[1], 0.35), hour.wash, hour.share * 0.75);
     const [body, bright, glint, deep] = WATER.map(tint) as [Paint, Paint, Paint, Paint];
     field.sky([{ at: 0, paint: mix(bright, hour.sky[2], 0.4) }, { at: 0.35, paint: body }, { at: 1, paint: deep }], top, field.height, 14);
@@ -573,8 +510,17 @@ class Train implements Show {
         field.run(x, x + 1 + near * 5, y, mix(paint("#fff3cf"), glint, 0.2 + hour.night * 0.2));
       }
     }
+    if (over) {
+      const pale = { wash: mix(hour.sky[1], hour.wash, 0.5), share: 0.1 + hour.night * 0.6 + hour.share * 0.5 };
+      for (let layer = 0; layer < 5; layer++) {
+        const y = top - 20 + layer * 21 + (1 - over) * 130;
+        const strip = this.lofts[layer % 3]!;
+        for (let x = -wrap(this.way * (0.06 + layer * 0.1) + layer * 170 + this.t * 2, LOFT); x < field.width; x += LOFT) field.stamp(strip, x, y, { ...pale, share: pale.share * (1 - layer * 0.1) });
+      }
+      if (over > 0.9) field.rect(0, top + 118, field.width, field.height, mix(paint("#dcdaf0"), pale.wash, pale.share));
+    }
     // Sails, and a lighthouse that looks round at night.
-    if (landAt(this.way) !== "sea" && landAt(this.way + 200) !== "sea") return;
+    if (this.route.at(this.way) !== "sea" && this.route.at(this.way + 200) !== "sea") return;
     for (let index = 0; index < 4; index++) {
       const x = wrap(hash(index, 60) * 700 - this.way * (0.1 + index * 0.03), field.width + 80) - 40;
       const y = top + 8 + index * 9;
@@ -599,17 +545,17 @@ class Train implements Show {
   }
 
   /** Bank, fences and poles beside the track; over the water, a bridge. */
-  private nearby(field: Field, hour: ReturnType<typeof hourAt>): void {
+  private nearby(field: Field, hour: Hour): void {
     const drift = Math.floor(this.way);
     const wash = (colour: Paint) => mix(colour, hour.wash, hour.share * 0.9);
     const { rail } = this;
     const stone = paints("#a99c8e", "#c8bba9", "#7e7369").map(wash) as [Paint, Paint, Paint];
     for (let x = 0; x < field.width; x++) {
       const at = x + drift;
-      const here = landAt(at - field.width / 2);
-      const ragged = landAt(at - field.width / 2 + (hash(at, 90) - 0.5) * 22);
-      const land = here === "sea" || ragged === "sea" ? here : ragged;
-      if (land === "sea") {
+      const here = this.route.at(at - field.width / 2);
+      const ragged = this.route.at(at - field.width / 2 + (hash(at, 90) - 0.5) * 22);
+      const land = bridged(here) || bridged(ragged) ? here : ragged;
+      if (bridged(land)) {
         // Arch after arch, with the water showing through.
         const across = wrap(at, 58);
         const arch = Math.sqrt(Math.max(0, 1 - ((across - 29) / 23) ** 2)) * 17;
@@ -622,7 +568,22 @@ class Train implements Show {
       const [ground, tuft, bright] = [wash(style.ground), wash(style.tuft), wash(style.light)];
       for (let y = top; y < field.height; y++) field.put(x, y, y - top < 1 ? bright : hash(at, y) > 0.8 ? tuft : ground);
       if (hash(at, 8) > 0.72) field.rect(x, top - 1 - Math.floor(hash(at, 9) * 3), 1, 3, hash(at, 10) > 0.5 ? bright : tuft);
-      if (land === "meadow" && hash(at, 12) > 0.965) field.rect(x, top - 3, 2, 2, wash([paint("#fff4f0"), paint("#ffd34d"), paint("#e8604a"), paint("#b48af0")][Math.floor(hash(at, 13) * 4)]!));
+      // What grows right by the line.
+      if (land === "tulips" && hash(at, 12) > 0.6) field.rect(x, top - 4 - hash(at, 14) * 3, 2, 3, wash(FLOWERS[Math.floor(at / 31 + hash(Math.floor(at / 31), 3) * 5) % 6]!));
+      if (land === "mushrooms" && hash(at, 12) > 0.95) {
+        field.rect(x, top - 4, 1, 5, wash(paint("#f0e4d0")));
+        field.run(x - 2, x + 2, top - 5, wash(FLOWERS[at % 6]!));
+        field.run(x - 1, x + 1, top - 6, wash(FLOWERS[at % 6]!));
+        if (hour.night > 0.3) field.glow(x, top - 5, 8, FLOWERS[at % 6]!, 0.5);
+      }
+      if (land === "jungle" && hash(at, 12) > 0.9) for (const lean of [-6, -3, 0, 3, 6]) field.line(x, top + 1, x + lean, top - 9 + Math.abs(lean), wash(lean % 2 ? paint("#3f9a52") : paint("#6ac060")));
+      if (land === "autumn" && hash(at, 12) > 0.982) field.oval(x, top - 1, 3, 2, wash(paint("#f08a2c")));
+      if (land === "desert" && hash(at, 12) > 0.988) {
+        field.rect(x, top - 12, 3, 13, wash(paint("#5c8a4c")));
+        field.rect(x - 3, top - 8, 3, 2, wash(paint("#5c8a4c")));
+        field.rect(x - 3, top - 11, 2, 4, wash(paint("#5c8a4c")));
+      }
+      if ((land === "meadow" || land === "blossom") && hash(at, 12) > 0.965) field.rect(x, top - 3, 2, 2, wash([paint("#fff4f0"), paint("#ffd34d"), paint("#e8604a"), paint("#b48af0")][Math.floor(hash(at, 13) * 4)]!));
       if ((land === "meadow" || land === "village") && wrap(at, 12) < 2) field.rect(x, top - 7, 1, 8, wash(paint("#d9c4a0")));
       if ((land === "meadow" || land === "village") && wrap(at, 200) < 150) {
         field.put(x, top - 5, wash(paint("#c3ab86")));
@@ -651,7 +612,7 @@ class Train implements Show {
     }
   }
 
-  private track(field: Field, hour: ReturnType<typeof hourAt>): void {
+  private track(field: Field, hour: Hour): void {
     const { rail } = this;
     const wash = (colour: Paint) => mix(colour, hour.wash, hour.share * 0.85);
     const drift = Math.floor(this.way);
@@ -663,7 +624,7 @@ class Train implements Show {
     field.run(0, field.width, rail + 1, wash(paint("#6b7180")));
   }
 
-  private train(field: Field, hour: ReturnType<typeof hourAt>, away: boolean): void {
+  private train(field: Field, hour: Hour, away: boolean): void {
     const { rail, nose, t, actor } = this;
     const turn = this.way / 5;
     const wash = { wash: hour.wash, share: hour.share * 0.62 };
@@ -720,10 +681,10 @@ class Train implements Show {
   }
 
   /** What goes by right in front of you, too fast to see. */
-  private close(field: Field, hour: ReturnType<typeof hourAt>): void {
+  private close(field: Field, hour: Hour): void {
     const drift = this.way * 1.9;
-    const land = landAt(this.way);
-    if (land === "sea" || land === "city") return;
+    const land = this.route.at(this.way);
+    if (bridged(land) || land === "city") return;
     const [body, bright] = [mix(HILLS[land].shade, hour.wash, clamp(hour.share + 0.25)), mix(HILLS[land].body, hour.wash, clamp(hour.share + 0.15))];
     for (let index = Math.floor(drift / 96); index * 96 < drift + field.width + 60; index++) {
       if (hash(index, 50) < 0.35) continue;
@@ -735,13 +696,37 @@ class Train implements Show {
     }
   }
 
-  private snow(field: Field, height: number): void {
-    for (let index = 0; index < 150; index++) {
+  /** What comes down here when something does. */
+  private get falling(): "snow" | "rain" | "petals" | "leaves" | "lights" {
+    const land = this.route.at(this.way);
+    return land === "snow" ? "snow" : land === "blossom" ? "petals" : land === "autumn" ? "leaves" : land === "mushrooms" ? "lights" : "rain";
+  }
+  private falls(field: Field, height: number, [from, to]: readonly [number, number]): void {
+    const { falling, front, t, way } = this;
+    if (front <= 0) return;
+    const many = Math.round((({ snow: 150, rain: 170, petals: 70, leaves: 54, lights: 46 }[falling] * field.width) / 480) * front);
+    const inks = { snow: paints("#ffffff"), rain: paints("#d6e6ff"), petals: paints("#ffc4d8", "#ffe2ec", "#ff9abc"), leaves: paints("#f08a3c", "#d8503a", "#f0c04a"), lights: paints("#a5ffd0", "#ffe27a", "#8ae4ff") }[falling];
+    for (let index = 0; index < many; index++) {
       const deep = 0.4 + hash(index, 70) * 0.6;
-      const x = wrap(hash(index, 71) * field.width - this.way * deep * 0.9 + Math.sin(this.t + index) * 5, field.width);
-      const y = wrap(hash(index, 72) * height + this.t * 17 * deep, height);
-      field.tint(x, y, paint("#ffffff"), 0.4 + deep * 0.5);
-      if (deep > 0.86) field.tint(x + 1, y, paint("#ffffff"), 0.7);
+      const colour = inks[index % inks.length]!;
+      if (falling === "rain") {
+        const y = wrap(hash(index, 72) * height + t * 260 * deep, height + 20) - 10;
+        const x = wrap(hash(index, 71) * field.width - way * deep * 0.7 - y * 0.3, field.width);
+        if (x < from || x > to) for (let step = 0; step < 4 + deep * 5; step++) field.tint(x - step * 0.34, y + step, colour, 0.2 + deep * 0.22);
+        continue;
+      }
+      const down = { snow: 17, petals: 15, leaves: 24, lights: -7 }[falling];
+      const x = wrap(hash(index, 71) * field.width - way * deep * 0.9 + Math.sin(t * (falling === "snow" ? 1 : 1.7) + index) * (falling === "snow" ? 5 : 11), field.width);
+      const y = wrap(hash(index, 72) * height + t * down * deep, height);
+      if (x > from && x < to) continue;
+      if (falling === "lights") {
+        if (Math.sin(t * 1.3 + index * 2) < -0.3) continue;
+        field.put(x, y, colour);
+        field.glow(x, y, 6, colour, 0.5);
+      } else {
+        field.tint(x, y, colour, 0.4 + deep * 0.5);
+        if (deep > (falling === "snow" ? 0.86 : 0.6)) field.tint(x + 1, y + (falling !== "snow" && Math.sin(t * 5 + index) > 0 ? 1 : 0), colour, 0.75);
+      }
     }
   }
 }
@@ -749,7 +734,7 @@ class Train implements Show {
 export const TRAIN: Scene<"train"> = {
   id: "train",
   name: "The long way round",
-  about: "A steam train through seven countries, from one evening to the next.",
+  about: "A steam train through country after country, over the sea and over the clouds, on a line nobody has reached the end of.",
   work: "The whistle goes for every step that is done.",
-  begin: (size, glove, seed) => new Train(size, glove, seed),
+  begin: (size, glove, seed, day) => new Train(size, glove, seed, day),
 };

@@ -1,11 +1,14 @@
 import { Actor } from "../actor";
 import { clamp, dither, ease, Field, hash, mix, noise, paint, paints, picture, rough, wrap, type Paint } from "../field";
+import { kindAt } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
 import type { Glove } from "../../mitt/gloves";
+import { REGIONS, type Down, type Region } from "./regions";
 
 // The deep. The glove goes along the bottom of the sea in a small yellow
-// submarine, and slowly down: from the reef, where the sun still comes, past
-// the wreck and the drowned town, to where only the living things give light.
+// submarine, and the bottom goes on: a reef, a forest, a street with lights in
+// it, a trench where something opens an eye. Which comes next, and how deep
+// that lies, is another matter every time.
 
 interface Water {
   readonly top: Paint;
@@ -16,8 +19,11 @@ interface Water {
 }
 const water = (top: string, mid: string, low: string, rock: string, sand: string): Water => ({ top: paint(top), mid: paint(mid), low: paint(low), rock: paint(rock), sand: paint(sand) });
 const DEPTHS = [water("#8be8ec", "#35b1d0", "#1c78b0", "#2f7f9c", "#e8d9a0"), water("#2f9ec8", "#1b6fae", "#134b88", "#1d5583", "#9fae9a"), water("#1a5a9c", "#123c7c", "#0d2559", "#142f63", "#4f6a8c"), water("#0f2c63", "#0a1c49", "#070f30", "#0e1a42", "#26345f")];
-/** How long it takes from one to the next, in seconds. It comes up again the same way. */
-const DOWN = 170;
+/** How long a region is, and over how much of it one goes over into the next. */
+const LONG = 1_500;
+const OVER = 420;
+/** How much of the way what stands in it goes by. */
+const NEAR = 0.55;
 
 const SUB = { wide: 86, tall: 44 };
 const sub = picture(SUB.wide + 14, SUB.tall, (field) => {
@@ -56,9 +62,14 @@ interface Swimmer {
 const wide = (depth: number) => clamp(depth, 0, DEPTHS.length - 1);
 
 class Deep implements Show {
+  day: number;
   private t = 0;
   private way: number;
   private depth = 0;
+  /** The region it is in, the one it goes over to, and how far it has. */
+  private here: Region = REGIONS[0]!;
+  private next: Region = REGIONS[0]!;
+  private over = 0;
   private steps: number | undefined;
   private friends: Array<{ readonly seed: number; readonly from: number }> = [];
   private swimmer: Swimmer | undefined;
@@ -72,8 +83,11 @@ class Deep implements Show {
     private readonly size: Size,
     glove: Glove,
     private readonly seed: number,
+    day?: number,
   ) {
-    this.way = hash(seed, 1) * 4_000;
+    this.day = day ?? 0.3 + hash(seed, 77) * 0.1;
+    this.way = (3 + Math.floor(hash(seed, 1) * 400) + 0.2) * LONG;
+    this.sound();
     this.actor = new Actor(
       glove,
       [
@@ -88,6 +102,18 @@ class Deep implements Show {
       { seed },
     );
     this.steer();
+  }
+
+  private regionAt(way: number): Region {
+    return REGIONS[kindAt(Math.floor(way / LONG), REGIONS.length, this.seed)]!;
+  }
+  /** Finds out where it is, and how deep. */
+  private sound(): void {
+    const into = wrap(this.way, LONG);
+    this.here = this.regionAt(this.way);
+    this.next = this.regionAt(this.way + LONG);
+    this.over = ease(into, LONG - OVER, LONG);
+    this.depth = clamp(this.here.depth + (this.next.depth - this.here.depth) * this.over + (rough(this.way / 700, this.seed) - 0.5) * 0.4, 0, DEPTHS.length - 1);
   }
 
   private steer(): void {
@@ -106,9 +132,10 @@ class Deep implements Show {
   go(moment: Moment): void {
     const { t, dt, work, say } = moment;
     this.t = t;
-    this.way += dt * 13;
-    const round = wrap(t / DOWN + 0.12, (DEPTHS.length - 1) * 2);
-    this.depth = round > DEPTHS.length - 1 ? (DEPTHS.length - 1) * 2 - round : round;
+    this.day += dt / 460;
+    // It puts on speed now and then, and slows where there is something to see.
+    this.way += dt * (15 + rough(t / 40, this.seed + 3) * 12);
+    this.sound();
     this.steer();
     this.actor.go(moment);
     // Whatever is done, somebody comes along.
@@ -144,7 +171,8 @@ class Deep implements Show {
     const at = wide(this.depth);
     const [a, b] = [DEPTHS[Math.floor(at)]!, DEPTHS[Math.min(DEPTHS.length - 1, Math.floor(at) + 1)]!];
     const share = at - Math.floor(at);
-    const both = (key: keyof Water) => mix(a[key], b[key], share);
+    const { here, next, over } = this;
+    const both = (key: keyof Water) => mix(mix(mix(a[key], b[key], share), here.tint, here.share * (1 - over)), next.tint, next.share * over);
     return { top: both("top"), mid: both("mid"), low: both("low"), rock: both("rock"), sand: both("sand") };
   }
 
@@ -158,12 +186,12 @@ class Deep implements Show {
     this.sunlight(field, sun);
     // Rocks, far ones first, each layer nearer the colour of the water the further it is.
     this.ridge(field, 0.12, height * 0.52, 62, 0.72, sea, 1);
-    this.ruins(field, sea, depth);
     this.shoal(field, sea, 0);
     this.ridge(field, 0.3, height * 0.7, 48, 0.44, sea, 2);
     if (this.swimmer) this.swim(field, this.swimmer, sea, dark);
+    this.stands(field, sea, dark);
     this.kelp(field, 0.42, 0.42, sea, height * 0.86);
-    this.jellies(field, dark, sun);
+    if (this.here.id !== "ice" && this.here.id !== "trench") this.jellies(field, dark, sun);
     this.shoal(field, sea, 1);
     this.bottom(field, sea, dark);
     this.company(field, dark);
@@ -195,11 +223,6 @@ class Deep implements Show {
         for (let x = Math.floor(x0); x < x0 + thick + y * 0.12; x++) if (dither(x, y) < 0.35 + share * 1.8) field.tint(x, y, paint("#f2fff2"), share);
       }
     }
-    // The underside of the waves.
-    for (let x = 0; x < width; x++) {
-      const deep = 3 + Math.sin(x / 11 + this.t * 1.1) * 2 + Math.sin(x / 5 - this.t * 1.7) * 1.4;
-      for (let y = 0; y < deep; y++) field.tint(x, y, paint("#ffffff"), sun * 0.75);
-    }
   }
 
   private ridge(field: Field, near: number, level: number, tall: number, far: number, sea: Water, seed: number): void {
@@ -217,48 +240,34 @@ class Deep implements Show {
     }
   }
 
-  /** Something that sank: a ship first, further down a town. */
-  private ruins(field: Field, sea: Water, depth: number): void {
-    const drift = this.way * 0.2;
-    const body = mix(sea.rock, sea.mid, 0.38);
-    const light = mix(mix(sea.rock, paint("#d9f0e8"), 0.35), sea.mid, 0.34);
-    const inside = mix(sea.low, paint("#04081c"), 0.35);
-    const floor = field.height * 0.74;
-    for (let index = Math.floor(drift / 260); index * 260 < drift + field.width + 160; index++) {
-      const x = Math.round(index * 260 - drift + hash(index, 30) * 60);
-      if (hash(index, 31) > 0.55) {
-        // The wreck, on its side.
-        field.shape([[x - 52, floor - 34], [x + 58, floor - 20], [x + 42, floor + 16], [x - 36, floor + 16]], body);
-        field.line(x - 52, floor - 34, x + 58, floor - 20, light, 2);
-        for (let plank = 0; plank < 4; plank++) field.line(x - 47 + plank * 4, floor - 25 + plank * 8, x + 54 - plank * 4, floor - 12 + plank * 7, mix(body, inside, 0.4));
-        for (const hole of [-22, 6, 28]) field.oval(x + hole, floor - 9 + hole * 0.1, 6, 5, inside);
-        for (const [mast, tall] of [[-26, 58], [12, 46]] as const) {
-          field.line(x + mast, floor - 28, x + mast + 9, floor - 28 - tall, body, 3);
-          field.line(x + mast - 9, floor - 22 - tall * 0.7, x + mast + 25, floor - 30 - tall * 0.62, body, 2);
-          field.shape([[x + mast + 6, floor - 26 - tall * 0.66], [x + mast + 24, floor - 31 - tall * 0.58], [x + mast + 19 + Math.sin(this.t * 0.7) * 2, floor - 44], [x + mast + 9, floor - 38]], mix(light, sea.mid, 0.4));
-        }
-      } else {
-        // Columns, a gate, and lights in it that nobody lit.
-        for (let column = 0; column < 6; column++) {
-          const [cx, tall] = [x - 46 + column * 18, 34 + hash(index, column) * 34];
-          field.rect(cx, floor + 14 - tall, 7, tall, body);
-          field.rect(cx, floor + 14 - tall, 2, tall, light);
-          field.rect(cx + 4, floor + 14 - tall, 1, tall, mix(body, inside, 0.4));
-          if (hash(index, column + 9) > 0.35) field.rect(cx - 2, floor + 11 - tall, 11, 3, light);
-        }
-        field.rect(x - 50, floor - 32, 60, 6, body);
-        field.shape([[x - 53, floor - 32], [x + 13, floor - 32], [x - 20, floor - 48]], body);
-        field.line(x - 53, floor - 32, x - 20, floor - 48, light);
-        if (depth > 1.3) for (let lamp = 0; lamp < 4; lamp++) field.glow(x - 36 + lamp * 18, floor - 6 + (lamp % 2) * 5, 9, paint("#7dffe0"), 0.6 * (0.7 + 0.3 * Math.sin(this.t * 2 + lamp)));
+  /** What stands about in the region, and what hangs over it. */
+  private stands(field: Field, sea: Water, dark: number): void {
+    const drift = this.way * NEAR;
+    const { t, seed } = this;
+    const down: Down = { t, seed, dark, glass: sea.mid, ink: (hex) => mix(paint(hex), sea.mid, 0.3 + dark * 0.14) };
+    const foot = Math.round(field.height * 0.84);
+    // Whatever is in sight belongs to the region the boat is in when it is beside it.
+    const long = LONG * NEAR;
+    const lead = field.width * 0.42 * NEAR - field.width * 0.42;
+    for (let part = Math.floor((drift + lead - 200) / long); part * long < drift + field.width + lead + 200; part++) {
+      const { every, things } = this.regionAt(part * LONG + 1);
+      for (let index = 0; (index + 0.75) * every < long + 40; index++) {
+        const at = part * long + (index + 0.5) * every - lead;
+        const x = Math.round(at - drift);
+        if (x < -190 || x > field.width + 190) continue;
+        things[kindAt(part * 9 + index, things.length, seed + 2)]!(field, x, foot + Math.round(hash(index, part) * 5), { ...down, seed: part * 31 + index });
       }
     }
+    // It comes down from above, and is drawn up again.
+    for (const [{ above }, share] of [[this.here, 1 - this.over], [this.next, this.over]] as const) if (above && share > 0) for (let x = 0; x < field.width; x++) above(field, x, x + Math.floor(drift), down, share);
   }
 
   private kelp(field: Field, near: number, far: number, sea: Water, foot: number): void {
     const drift = this.way * near;
     const every = near > 1 ? 74 : 31;
     for (let index = Math.floor(drift / every) - 1; index * every < drift + field.width + 40; index++) {
-      if (hash(index, 60 + near) < 0.38) continue;
+      const { life } = this.regionAt((index * every - field.width * 0.42 * near) / near);
+      if (hash(index, 60 + near) > 0.12 + life * 0.6) continue;
       const x = index * every - drift + hash(index, 61) * every;
       const tall = (near > 1 ? 74 : 44) + hash(index, 62) * 66;
       const green = mix(near > 1 ? mix(sea.rock, paint("#04121c"), 0.55) : mix(paint("#3fa06a"), sea.rock, 0.35), sea.mid, far);
@@ -344,6 +353,9 @@ class Deep implements Show {
     for (let index = Math.floor(drift / 23) - 2; index * 23 < drift + width + 40; index++) {
       const at = index * 23 + hash(index, 50) * 20;
       const [x, y, what] = [Math.round(at - drift), Math.round(top(at)), hash(index, 51)];
+      // Not everywhere is a garden.
+      const life = this.regionAt(at - width * 0.42).life;
+      if (what > 0.33 && hash(index, 54) > life) continue;
       const colour = mix(paints("#ff6f7a", "#ff9e4a", "#d070e0", "#ffd34d", "#ff8ac0", "#7ae0c0")[Math.floor(hash(index, 52) * 6)]!, sea.mid, 0.12 + clamp(this.depth / 3) * 0.42);
       const pale = mix(colour, paint("#ffffff"), 0.4);
       if (what > 0.8) {
@@ -575,7 +587,7 @@ class Deep implements Show {
 export const DEEP: Scene<"deep"> = {
   id: "deep",
   name: "Down there",
-  about: "A yellow submarine, from the sunlit reef past what sank to where the fish bring their own lamps.",
+  about: "A yellow submarine, along the bottom of a sea that goes on: reefs, ice, a drowned street, and something that opens an eye.",
   work: "Every step that is done is one more light that swims along.",
-  begin: (size, glove, seed) => new Deep(size, glove, seed),
+  begin: (size, glove, seed, day) => new Deep(size, glove, seed, day),
 };

@@ -1,15 +1,21 @@
 import { Actor } from "../actor";
-import { clamp, cloudy, dice, ease, Field, hash, mix, paint, paints, picture, rough, wrap, type Paint } from "../field";
-import { stars } from "../light";
+import { clamp, cloudy, dice, ease, Field, hash, mix, paint, paints, picture, wrap, type Paint } from "../field";
+import { angler, skyWhale, station } from "../between";
+import { hourAt, stars } from "../light";
+import { kindAt, Pieces } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
 import type { Glove } from "../../mitt/gloves";
+import { giant, GIANTS, LEFT, MORE } from "./planets";
 
 // Small worlds. Each is drawn flat, as a strip of ground with the air over
 // it, and then bent round into a ball: the glove stays on top and walks, and
-// the world goes round under it. After a while it jumps to the next.
+// the world goes round under it. After a while it jumps to the next, and there
+// is always a next: of another kind, size and colour, with other things on it.
 
-type Kind = "green" | "sand" | "ice" | "spores" | "town" | "sea" | "sweets";
-const KINDS: ReadonlyArray<Kind> = ["green", "spores", "sea", "ice", "town", "sand", "sweets"];
+type Kind = "green" | "sand" | "ice" | "spores" | "town" | "sea" | "sweets" | keyof typeof MORE;
+const KINDS: ReadonlyArray<Kind> = ["green", "spores", "sea", "ice", "town", "sand", "sweets", "books", "clocks", "volcano", "music", "garden", "cheese", "toys"];
+/** What grows on those that have nothing of their own. */
+const LIKE: Readonly<Partial<Record<Kind, Kind>>> = { books: "town", clocks: "town", volcano: "ice", music: "sweets", garden: "green", cheese: "spores", toys: "sea" };
 
 interface Look {
   /** Grass, earth, rock, the heart of it. */
@@ -23,6 +29,13 @@ const LOOKS: Readonly<Record<Kind, Look>> = {
   spores: { skin: paints("#7fd8c0", "#3b8f8c", "#4a3f73", "#2a2450") as unknown as Look["skin"], air: paint("#b79cf5") },
   town: { skin: paints("#c9d0d8", "#8d97a6", "#5b6478", "#363c52") as unknown as Look["skin"], air: paint("#ffd58a") },
   sea: { skin: paints("#7fd4ea", "#3a93c9", "#235f9e", "#173c70") as unknown as Look["skin"], air: paint("#a5e4ff") },
+  books: { skin: paints("#d8b48a", "#a8784e", "#74503a", "#4a3430") as unknown as Look["skin"], air: paint("#ffe0a8") },
+  clocks: { skin: paints("#e8c878", "#b08a4a", "#6e5a4e", "#42383e") as unknown as Look["skin"], air: paint("#ffd98a") },
+  volcano: { skin: paints("#8a6a68", "#5f444a", "#46303a", "#2e1f2c") as unknown as Look["skin"], air: paint("#ff9a6a") },
+  music: { skin: paints("#5a5a80", "#40406a", "#30305a", "#20204a") as unknown as Look["skin"], air: paint("#b0a0ff") },
+  garden: { skin: paints("#a87a50", "#7a5236", "#5f3f30", "#42302c") as unknown as Look["skin"], air: paint("#c0f0a8") },
+  cheese: { skin: paints("#ffe98a", "#ffc93c", "#e8a83c", "#b8782c") as unknown as Look["skin"], air: paint("#fff0a8") },
+  toys: { skin: paints("#a5e0d0", "#6ab8b0", "#5a7a9a", "#40507a") as unknown as Look["skin"], air: paint("#ffd0e0") },
   sweets: { skin: paints("#ffd3e2", "#f28fb4", "#a8607c", "#6b3c50") as unknown as Look["skin"], air: paint("#ffc0dc") },
 };
 
@@ -30,6 +43,8 @@ const LOOKS: Readonly<Record<Kind, Look>> = {
 const AIR = 62;
 interface World {
   readonly kind: Kind;
+  /** Its colours, which are never quite those of its kind. */
+  readonly skin: Look["skin"];
   readonly r: number;
   readonly long: number;
   readonly strip: Field;
@@ -77,7 +92,8 @@ function blossom(field: Field, x: number, y: number, seed: number, kind: Kind, g
 
 function worldOf(kind: Kind, r: number, seed: number): World {
   const long = Math.round(r * Math.PI * 2);
-  const { skin } = LOOKS[kind];
+  const hue = paints("#ff8a6a", "#ffe06a", "#6ae0a0", "#6ab0ff", "#c08aff")[Math.floor(hash(seed, 71) * 5)]!;
+  const skin = LOOKS[kind].skin.map((colour) => mix(colour, hue, hash(seed, 72) * 0.26)) as unknown as Look["skin"];
   const lamps: World["lamps"][number][] = [];
   const random = dice(seed * 31 + kind.length * 7);
   const strip = picture(long, AIR + r, (field) => {
@@ -119,7 +135,8 @@ function worldOf(kind: Kind, r: number, seed: number): World {
     const every = (count: number, draw: (x: number, index: number) => void) => {
       for (let index = 0; index < count; index++) draw(Math.round(((index + 0.2 + random() * 0.6) / count) * long), index);
     };
-    if (kind === "green") {
+    if (kind in MORE) MORE[kind as keyof typeof MORE]({ field, lamps, y: y0, long, random, every });
+    else if (kind === "green") {
       every(27, (x, index) => {
         const tall = 9 + random() * 13;
         const big = 5 + random() * 4;
@@ -235,8 +252,11 @@ function worldOf(kind: Kind, r: number, seed: number): World {
       field.disc(x + 12, y0 - 19, 2.5, paint("#e8344f"));
       lamps.push([x + 12, y0 - 5, 12, paint("#ffd0a0")]);
     }
+    // And something that somebody has left there.
+    const first = Math.floor(hash(seed, 73) * LEFT.length);
+    for (let one = 0; one < 2; one++) LEFT[(first + one * 2) % LEFT.length]!({ field, lamps, y: y0, long, random, every }, Math.round(long * (0.13 + one * 0.42 + hash(seed, 74 + one) * 0.12)));
   });
-  return { kind, r, long, strip, lamps, planted: 0 };
+  return { kind, skin, r, long, strip, lamps, planted: 0 };
 }
 
 const pickOf = <T,>(random: () => number, of: ReadonlyArray<T>): T => of[Math.floor(random() * of.length)]!;
@@ -343,10 +363,22 @@ function bendOf(r: number): Bend {
 }
 
 const SHADE = paint("#0b0a2c");
-const STAY = 110;
+const STAY = 70;
+/** How long a piece of the sky is. */
+const PIECE = 96;
+const bends = new Map<number, Bend>();
+const bent = (r: number): Bend => {
+  let bend = bends.get(r);
+  if (!bend) {
+    bends.set(r, (bend = bendOf(r)));
+    if (bends.size > 4) bends.delete(bends.keys().next().value!);
+  }
+  return bend;
+};
 const HOP = 4.4;
 
 class Worlds implements Show {
+  day: number;
   private t = 0;
   private turn = 0;
   private spin = 0;
@@ -356,10 +388,10 @@ class Worlds implements Show {
   private stay = STAY;
   private count: number;
   private edits: number | undefined;
-  private readonly bend: Bend;
   private readonly actor: Actor;
-  private readonly deep: Field;
+  private readonly deep: Pieces<Field>;
   private readonly r: number;
+  /** Where the glove stands. */
   private readonly at: { readonly x: number; readonly y: number };
   private comet = { from: -9, y: 40, side: 1 };
   private sprouts: Array<{ readonly x: number; readonly seed: number; age: number }> = [];
@@ -368,13 +400,14 @@ class Worlds implements Show {
     private readonly size: Size,
     glove: Glove,
     private readonly seed: number,
+    day?: number,
   ) {
+    this.day = day ?? 0.7 + hash(seed, 77) * 0.1;
     const { width, height } = size;
     this.r = Math.round(clamp(Math.min(width * 0.42, height * 0.36), 46, 104));
-    this.at = { x: Math.round(width * 0.5), y: Math.round(height - this.r * 0.62) };
-    this.bend = bendOf(this.r);
-    this.count = Math.floor(hash(seed, 1) * KINDS.length);
-    this.world = worldOf(KINDS[this.count]!, this.r, seed);
+    this.at = { x: Math.round(width * 0.5), y: Math.round(height - this.r * 1.62) };
+    this.count = 5 + Math.floor(hash(seed, 1) * 600);
+    this.world = this.made(this.count);
     this.actor = new Actor(
       glove,
       [
@@ -389,28 +422,38 @@ class Worlds implements Show {
       ],
       { x: this.at.x, seed },
     );
-    this.deep = this.space();
+    this.deep = new Pieces((index) => this.space(index), Math.ceil(width / PIECE) + 4);
   }
 
-  /** What is too far off to move: the dark, and the clouds that shine in it. */
-  private space(): Field {
-    const { width, height } = this.size;
-    return picture(width, height, (field) => {
+  private made(count: number): World {
+    return worldOf(KINDS[kindAt(count, KINDS.length, this.seed)]!, Math.round(this.r * (0.8 + hash(count, this.seed + 2) * 0.32)), this.seed * 7 + count);
+  }
+  /** How far it has come, in worlds. */
+  private get gone(): number {
+    return this.count + (this.hop < 0 ? 0 : ease(this.hop, 0.08, 0.98));
+  }
+
+  /** What is too far off to move much: the dark, and the clouds that shine in it. */
+  private space(index: number): Field {
+    const { height } = this.size;
+    return picture(PIECE, height, (field) => {
       field.sky([{ at: 0, paint: paint("#0b0a26") }, { at: 0.5, paint: paint("#191440") }, { at: 1, paint: paint("#2b1a52") }]);
-      const hues = [paints("#c2478f", "#ff9a7a"), paints("#2f7fc0", "#7de0e8"), paints("#7a46c8", "#e08af0")];
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const hues = [paints("#c2478f", "#ff9a7a"), paints("#2f7fc0", "#7de0e8"), paints("#7a46c8", "#e08af0"), paints("#2f9a7a", "#b0f0a0"), paints("#c07a2f", "#ffe08a")];
+      for (let y = 0; y < height; y++) for (let column = 0; column < PIECE; column++) {
+        const x = column + index * PIECE;
         const lane = cloudy(x / 70, y / 52, this.seed) * 0.62 + cloudy(x / 27, y / 22, this.seed + 1) * 0.27 + cloudy(x / 9, y / 8, this.seed + 2) * 0.11;
-        const which = Math.floor(cloudy(x / 120, y / 100, this.seed + 4) * 2.99);
         const thick = clamp((lane - 0.5) * 3.2);
         const level = Math.floor(thick * 6 + hash(x, y) * 0.9) / 6;
-        if (level > 0) field.tint(x, y, hues[which]![0]!, level * 0.5);
-        if (thick > 0.62 && hash(x + 1, y) < (thick - 0.62) * 1.7) field.tint(x, y, hues[which]![1]!, 0.4);
+        if (level <= 0) continue;
+        const which = Math.floor(clamp(cloudy(x / 150, y / 100, this.seed + 4) + (hash(x, y + 7) - 0.5) * 0.09, 0, 0.999) * 5);
+        field.tint(column, y, hues[which]![0]!, level * 0.5);
+        if (thick > 0.62 && hash(x + 1, y) < (thick - 0.62) * 1.7) field.tint(column, y, hues[which]![1]!, 0.4);
       }
     });
   }
 
   get glove() {
-    return { x: this.at.x, y: this.at.y - this.r };
+    return { x: this.at.x, y: this.at.y };
   }
 
   poke(): void {
@@ -420,11 +463,11 @@ class Worlds implements Show {
   go(moment: Moment): void {
     const { dt, work, say } = moment;
     this.t = moment.t;
+    this.day += dt / 460;
     this.stay -= dt;
     if (this.stay < 0 && this.hop < 0) {
       this.hop = 0;
-      this.count = (this.count + 1) % KINDS.length;
-      this.next = worldOf(KINDS[this.count]!, this.r, this.seed + Math.floor(this.t));
+      this.next = this.made(this.count + 1);
       this.actor.act("stretch");
       say("leap");
     }
@@ -432,11 +475,12 @@ class Worlds implements Show {
       this.hop += dt / HOP;
       if (this.hop >= 1) {
         this.world = this.next!;
+        this.count++;
         this.next = undefined;
         this.sprouts = [];
         this.turn = 0;
         this.hop = -1;
-        this.stay = STAY + hash(this.seed, Math.floor(this.t)) * 50;
+        this.stay = STAY + hash(this.seed, Math.floor(this.t)) * 40;
         this.actor.act("land");
       }
     }
@@ -477,7 +521,7 @@ class Worlds implements Show {
   }
 
   private ball(field: Field, world: World, cx: number, cy: number, turn: number, sprouts: Worlds["sprouts"]): void {
-    const { half, angle, deep, light } = this.bend;
+    const { half, angle, deep, light } = bent(world.r);
     if (cx + half < 0 || cx - half > field.width || cy - half > field.height) return;
     const { long, strip } = world;
     // What grew, and what moves, goes on to a copy of the strip.
@@ -510,7 +554,7 @@ class Worlds implements Show {
     let field = this.scratch.get(world.long);
     if (!field) this.scratch.set(world.long, (field = new Field(world.long, world.strip.height)));
     field.cells.set(world.strip.cells);
-    for (const { x, seed, age } of sprouts) blossom(field, x, AIR, seed, world.kind, ease(age, 0, 1.6));
+    for (const { x, seed, age } of sprouts) blossom(field, x, AIR, seed, LIKE[world.kind] ?? world.kind, ease(age, 0, 1.6));
     const { t } = this;
     if (world.kind === "green") {
       const [x, y] = [Math.round(world.long * 0.78), AIR - 26];
@@ -536,6 +580,31 @@ class Worlds implements Show {
       for (let index = 0; index < 34; index++) field.put(wrap(hash(index, 1) * world.long + Math.sin(t * 0.5 + index) * 8, world.long - 1), AIR - 4 - wrap(hash(index, 2) * 55 + t * 3, 55), [paint("#c9fff0"), paint("#ffd0f0"), paint("#fff0a8")][index % 3]!);
     } else if (world.kind === "ice") {
       for (let index = 0; index < 40; index++) field.put(wrap(hash(index, 1) * world.long + Math.sin(t + index) * 4, world.long - 1), wrap(hash(index, 2) * AIR + t * 8, AIR), paint("#ffffff"));
+    } else if (world.kind === "volcano") {
+      for (const [at, big] of [[0.22, 44], [0.6, 34], [0.84, 26]] as const) for (let spark = 0; spark < 15; spark++) {
+        const age = wrap(t * 0.6 + hash(spark, big), 1);
+        const x = Math.round(world.long * at) + (hash(spark, 2) - 0.5) * age * 44;
+        field.rect(x, AIR - big - Math.sin(age * Math.PI) * 17 * hash(spark, 3) + age * age * 9, 1 + (spark % 3 === 0 ? 1 : 0), 1, age < 0.5 ? paint("#ffe27a") : paint("#ff7a3c"));
+      }
+    } else if (world.kind === "music") {
+      for (let note = 0; note < 12; note++) {
+        const up = wrap(t * 5 + note * 9, 54);
+        const x = wrap(note * 53 + Math.sin(t + note) * 7, world.long - 6);
+        const colour = paints("#6fd0f0", "#ff8ac0", "#a5e07a", "#ffd34d")[note % 4]!;
+        field.rect(x, AIR - 4 - up, 2, 2, colour);
+        field.rect(x + 2, AIR - 9 - up, 1, 6, colour);
+      }
+    } else if (world.kind === "books") {
+      // Those that have been read fly.
+      for (let book = 0; book < 6; book++) {
+        const [x, y] = [wrap(t * 9 + book * 97, world.long - 12) + 4, AIR - 46 + Math.sin(t + book * 2) * 7];
+        const flap = Math.sin(t * 8 + book) * 3;
+        field.line(x, y, x - 5, y - flap, paint("#fff8e6"), 2);
+        field.line(x, y, x + 5, y - flap, paint("#fff8e6"), 2);
+        field.rect(x, y, 1, 2, paint("#c9504a"));
+      }
+    } else if (world.kind === "garden") {
+      for (let index = 0; index < 9; index++) butterfly(field, world.long * 0.1 * index + Math.sin(t * 0.6 + index) * 14 + 30, AIR - 14 - Math.abs(Math.sin(t * 0.9 + index * 2)) * 26, t + index, index);
     } else if (world.kind === "town") {
       for (let car = 0; car < 7; car++) {
         const x = wrap(car * 61 + t * (car % 2 ? 13 : -11), world.long - 8);
@@ -555,17 +624,19 @@ class Worlds implements Show {
 
   paint(field: Field, away: boolean): void {
     const { width, height } = field;
-    const { t, at } = this;
-    field.stamp(this.deep, 0, 0);
-    const drift = -this.turn * 0.05 - Math.max(0, this.hop) * 0.6;
-    stars(field, t, 1, { seed: this.seed, every: 210, drift: drift - this.count * 0.6 });
+    const { t, at, gone } = this;
+    const drift = this.turn * 0.04 + t * 0.0012 + gone * 0.55;
+    for (const [piece, x] of this.deep.between(drift * width * 0.6, width, PIECE)) field.lay(piece, x, 0);
+    stars(field, t, 1, { seed: this.seed, every: 210, drift: -drift });
     this.neighbours(field, drift);
     this.passing(field);
-    if (this.hop < 0) this.ball(field, this.world, at.x, at.y, this.turn, this.sprouts);
+    // Its middle is as far under the glove as it is large.
+    const top = (world: World) => at.y + world.r;
+    if (this.hop < 0) this.ball(field, this.world, at.x, top(this.world), this.turn, this.sprouts);
     else {
       const share = ease(this.hop, 0.12, 0.94);
-      this.ball(field, this.world, Math.round(at.x - share * width * 0.95), Math.round(at.y + share * height * 0.9), this.turn - share * 0.2, this.sprouts);
-      this.ball(field, this.next!, Math.round(at.x + (1 - share) * width * 0.95), Math.round(at.y - (1 - share) * height * 0.75), (1 - share) * 0.2, []);
+      this.ball(field, this.world, Math.round(at.x - share * width * 0.95), Math.round(top(this.world) + share * height * 0.9), this.turn - share * 0.2, this.sprouts);
+      this.ball(field, this.next!, Math.round(at.x + (1 - share) * width * 0.95), Math.round(top(this.next!) - (1 - share) * height * 0.75), (1 - share) * 0.2, []);
       for (let index = 0; index < 26; index++) {
         const speed = Math.sin(clamp(this.hop) * Math.PI);
         const [x, y] = [wrap(hash(index, 90) * width - this.hop * 900, width), wrap(hash(index, 91) * height + this.hop * 500, height)];
@@ -573,51 +644,36 @@ class Worlds implements Show {
       }
     }
     if (away) return;
-    if (this.hop < 0) return this.actor.paint(field, at.y - this.r + 1);
+    if (this.hop < 0) return this.actor.paint(field, at.y + 1);
     // Crouched, off, over and over, and down again.
     const up = clamp((this.hop - 0.16) / 0.78);
     const high = Math.sin(up * Math.PI) * height * 0.27;
     const pose = up <= 0 ? { stand: -7, squash: 3, eyes: "squint" as const } : up >= 1 ? { stand: -6, squash: 3 } : { lift: 1, eyes: "wide" as const, mouth: "o" as const, thumb: "hi" as const, spin: (up > 0.18 && up < 0.82 ? Math.floor(up * 14) % 4 : 0) as 0 | 1 | 2 | 3 };
-    this.actor.paint(field, at.y - this.r + 1 - high, { x: at.x + Math.sin(up * Math.PI) * 14, pose });
+    this.actor.paint(field, at.y + 1 - high, { x: at.x + Math.sin(up * Math.PI) * 14, pose });
   }
 
   /** Others like it, too far to visit yet. */
   private neighbours(field: Field, drift: number): void {
     const { width, height } = field;
-    const { t } = this;
-    // The big one with the ring.
-    const [x, y, r] = [Math.round(wrap(0.2 + drift * 0.5 + this.count * 0.37, 1.5) * width - width * 0.2), Math.round(height * 0.27), Math.round(Math.min(34, width * 0.11))];
-    const ring = (front: boolean) => {
-      for (let step = 0; step < 520; step++) {
-        const angle = (step / 520) * Math.PI * 2;
-        if (Math.sin(angle) > 0 !== front) continue;
-        for (let lane = 0; lane < 9; lane++) {
-          if (lane === 5) continue;
-          const far = r * 1.45 + lane * 1.5;
-          const [dx, dy] = [Math.cos(angle) * far, Math.sin(angle) * far * 0.24];
-          field.tint(x + dx * 0.96 + dy * 0.3, y + dy * 0.96 - dx * 0.26, lane % 3 ? paint("#e8cfa0") : paint("#fff0cf"), 0.62);
-        }
-      }
-    };
-    ring(false);
-    for (let dy = -r; dy <= r; dy++) {
-      const half = Math.sqrt(r * r - dy * dy);
-      for (let dx = -Math.floor(half); dx <= half; dx++) {
-        const band = Math.floor((dy + dx * 0.27 + rough((dx + t * 1.2) / 11, dy >> 2) * 5) / 5);
-        const colour = [paint("#e8a56a"), paint("#d5845a"), paint("#f2c48a"), paint("#c96f52")][wrap(band, 4)]!;
-        field.put(x + dx, y + dy, mix(colour, SHADE, Math.floor(clamp(0.45 + (dx * 0.7 + dy * 0.6) / r) * 5 + hash(dx & 3, dy & 3) * 0.8) / 6.5));
-      }
+    const { t, seed } = this;
+    // The large ones, one after the other.
+    const large = drift * 0.9;
+    for (let index = Math.floor(large - 0.4); index < large + 1.5; index++) {
+      const r = Math.round(Math.min(36, width * 0.12) * (0.7 + hash(index, seed + 9) * 0.5));
+      giant(field, kindAt(index, GIANTS, seed + 8), Math.round((index + 0.3 - large) * width), Math.round(height * (0.2 + hash(index, seed + 10) * 0.16)), r, t, index);
     }
-    ring(true);
-    for (let index = 0; index < 3; index++) {
-      const kind = KINDS[(this.count + 2 + index) % KINDS.length]!;
-      const small = 5 + index * 3;
-      const [px, py] = [Math.round(wrap(hash(index, 5) + 0.35 * index + drift * (0.8 + index * 0.3) + this.count * 0.21, 1.2) * width - width * 0.1), Math.round(height * (0.1 + 0.16 * index + hash(index, 6) * 0.1) + Math.sin(t * 0.3 + index) * 3)];
+    // And smaller ones, nearer.
+    const little = drift * 1.7;
+    for (let one = Math.floor((little - 0.2) * 3); one < (little + 1.2) * 3; one++) {
+      const index = wrap(one, 3);
+      const kind = KINDS[kindAt(one, KINDS.length, seed + 11)]!;
+      const small = 4 + Math.floor(hash(one, 7) * 9);
+      const [px, py] = [Math.round((one / 3 + hash(one, 5) * 0.2 - little) * width), Math.round(height * (0.08 + hash(one, 6) * 0.42) + Math.sin(t * 0.3 + one) * 3)];
       const { skin, air } = LOOKS[kind];
       field.glow(px, py, small + 6, air, 0.35);
       for (let dy = -small; dy <= small; dy++) {
         const half = Math.sqrt(small * small - dy * dy);
-        for (let dx = -Math.floor(half); dx <= half; dx++) field.put(px + dx, py + dy, mix(cloudy((dx + t * 2) / 4 + 60, dy / 3 + 60, index) > 0.5 ? skin[0] : skin[1], SHADE, Math.floor(clamp(0.35 + (dx * 0.7 + dy * 0.6) / small) * 4) / 5.5));
+        for (let dx = -Math.floor(half); dx <= half; dx++) field.put(px + dx, py + dy, mix(cloudy((dx + t * 2) / 4 + 60, dy / 3 + 60, one) > 0.5 ? skin[0] : skin[1], SHADE, Math.floor(clamp(0.35 + (dx * 0.7 + dy * 0.6) / small) * 4) / 5.5));
       }
       if (kind === "green" || kind === "spores") for (let tree = 0; tree < 5; tree++) {
         const angle = -1.4 + tree * 0.55 + t * 0.05;
@@ -642,10 +698,14 @@ class Worlds implements Show {
       field.disc(x, y, 2, paint("#ffffff"));
       field.glow(x, y, 13, paint("#bfefff"), 0.7);
     }
-    // Somebody else is out for a drive.
-    const trip = wrap(t + 20, 95);
-    if (trip < 26) {
-      const [x, y] = [trip * (field.width + 60) / 26 - 30, field.height * 0.2 + Math.sin(t * 1.1) * 9];
+    // Somebody else is out for a drive, or at work, or has caught something.
+    const every = 46;
+    const round = Math.floor((t + 28) / every);
+    const trip = wrap(t + 28, every);
+    if (trip > 30) return;
+    const [x, y] = [(trip / 30) * (field.width + 260) - 130, field.height * (0.16 + hash(round, this.seed) * 0.12) + Math.sin(t * 1.1) * 7];
+    const kind = kindAt(round, 5, this.seed + 12);
+    if (kind === 0) {
       field.oval(x, y - 3, 6, 5, paint("#bff5ff"));
       field.oval(x, y - 3, 2, 3, paint("#7ddf8a"));
       field.put(x - 1, y - 4, paint("#1c2340"));
@@ -653,6 +713,22 @@ class Worlds implements Show {
       field.oval(x, y + 1, 12, 3, paint("#9aa3c4"));
       field.oval(x, y, 10, 1.4, paint("#dfe5fa"));
       for (let lamp = 0; lamp < 5; lamp++) field.put(x - 8 + lamp * 4, y + 2, (lamp + Math.floor(t * 5)) % 3 ? paint("#ffd34d") : paint("#ff6f61"));
+    } else if (kind === 1) station(field, x, y, t);
+    else if (kind === 2) skyWhale(field, x, y, t, hourAt(0.8));
+    else if (kind === 3) angler(field, x, y, t, round);
+    else {
+      // The night express, on no rails at all.
+      for (let coach = 0; coach < 6; coach++) {
+        const [cx, cy] = [x + 50 - coach * 21, y + Math.sin(t * 1.4 - coach * 0.6) * 5];
+        field.rect(cx, cy, 19, 9, coach ? paint("#4a5ac0") : paint("#c9405a"));
+        field.rect(cx, cy, 19, 1, paint("#c0ccff"));
+        for (let pane = 0; pane < 4; pane++) field.rect(cx + 2 + pane * 4, cy + 3, 3, 3, paint("#ffe9a0"));
+        if (!coach) {
+          field.rect(cx + 14, cy - 5, 3, 5, paint("#e8b84a"));
+          field.glow(cx + 20, cy + 5, 14, paint("#fff0b8"), 0.8);
+        }
+        for (let star = 0; star < 3; star++) field.put(cx + hash(star, Math.floor(t * 6)) * 19, cy + 11 + hash(star, 2) * 5, paint("#ffe9a0"));
+      }
     }
   }
 }
@@ -676,7 +752,7 @@ function butterfly(field: Field, x: number, y: number, t: number, seed: number):
 export const WORLDS: Scene<"worlds"> = {
   id: "worlds",
   name: "Small worlds",
-  about: "Seven little planets, one after the other, each with somebody living on it.",
+  about: "One little planet after the other, and none that was there before: of books, of cheese, of clocks, each with somebody living on it.",
   work: "Something grows for every file that is changed.",
-  begin: (size, glove, seed) => new Worlds(size, glove, seed),
+  begin: (size, glove, seed, day) => new Worlds(size, glove, seed, day),
 };

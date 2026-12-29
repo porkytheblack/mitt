@@ -1,6 +1,7 @@
 import { gloveOf, type GloveId } from "../mitt/gloves";
 import { MANNERS, soundFor, type Sound } from "../sound/sound";
 import { clamp, Field } from "./field";
+import { hourAt } from "./light";
 import type { Heard, Noise } from "./noises";
 import { dotFor, Reel, SAVERS, type Saver, type SaverChoice, type SaverId } from "./savers";
 import { NO_WORK, type Work } from "./scene";
@@ -41,6 +42,7 @@ export class Player {
   private field!: Field;
   private image!: ImageData;
   private dot = 1;
+  private sizes = 0;
   private frame: number | undefined;
   private last: number | undefined;
   private cost = 6;
@@ -73,7 +75,7 @@ export class Player {
     const size = { width: Math.ceil(innerWidth / this.dot), height: Math.ceil(innerHeight / this.dot) };
     if (this.field?.width === size.width && this.field.height === size.height) return;
     const { glove, choice, seed } = this.options;
-    this.reel = new Reel(size, gloveOf(glove), choice, seed, this.reel?.saver.id ?? this.options.first);
+    this.reel = new Reel(size, gloveOf(glove), choice, seed + this.sizes++, this.reel?.saver.id ?? this.options.first, this.reel?.day);
     this.field = new Field(size.width, size.height);
     this.image = new ImageData(new Uint8ClampedArray(this.field.cells.buffer as ArrayBuffer), size.width, size.height);
     Object.assign(this.canvas, size);
@@ -105,9 +107,24 @@ export class Player {
     // Never back, when what is heard is a little behind.
     this.beat = this.sound ? Math.max(this.beat, this.sound.beat) : this.beat + dt * pace;
     const { saver } = this;
+    const { bound } = this.reel;
     this.reel.go({ t: 0, dt, work: this.work, beat: this.beat, pace, say: this.say });
-    if (this.saver !== saver) this.changed();
+    this.follow(saver, bound);
     this.listenToWork();
+  }
+
+  /** The music sets out with the scene, and gets there with it. */
+  private follow(saver: Saver, bound: Saver | undefined): void {
+    const { sound, reel } = this;
+    if (this.saver !== saver) {
+      if (bound) sound?.near(this.saver.id);
+      else sound?.goTo(this.saver.id);
+      this.options.onScene(this.saver);
+    }
+    if (reel.bound !== bound) {
+      if (reel.bound) sound?.travel(reel.bound.id);
+      else sound?.goTo(this.saver.id);
+    }
   }
 
   private readonly say = (noise: Noise, how?: Heard): void => {
@@ -126,11 +143,6 @@ export class Player {
     this.show();
   }
 
-  private changed(): void {
-    this.sound?.goTo(this.saver.id);
-    this.options.onScene(this.saver);
-  }
-
   /** The more is being done, the more of the band plays. */
   private listenToWork(): void {
     const now = performance.now();
@@ -138,13 +150,19 @@ export class Player {
     if (latest && now - latest.at < 2_000) return;
     this.steps.push({ at: now, steps: this.work.steps });
     while (this.steps.length > 1 && now - this.steps[0]!.at > 60_000) this.steps.shift();
-    if (this.sound) this.sound.energy = clamp((this.work.steps - this.steps[0]!.steps) / BUSY);
+    if (!this.sound) return;
+    this.sound.energy = clamp((this.work.steps - this.steps[0]!.steps) / BUSY);
+    this.sound.night = hourAt(this.reel.day).night;
   }
 
+  /** On to another scene, or back to the one before: the glove goes there. */
   turn(by: number): void {
-    this.reel.turn(by);
-    this.changed();
-    if (this.options.still) this.stand();
+    const { still } = this.options;
+    const { saver } = this;
+    const { bound } = this.reel;
+    this.reel.turn(by, still);
+    this.follow(saver, bound);
+    if (still) this.stand();
   }
 
   /** Presses the glove, if it is there. Coordinates of the screen. */
@@ -169,6 +187,7 @@ export class Player {
     if (sound && (!this.wanted || this.gone || this.sound)) void sound.stop("left");
     else if (sound) {
       this.sound = sound;
+      if (this.reel.bound) sound.travel(this.reel.bound.id);
       if (this.asks) sound.ask(true);
     }
     return this.sound !== undefined;
@@ -204,9 +223,9 @@ export class Player {
 
 const LAST = "mitt:last-scene";
 
-/** Where to begin when they take turns: with the one after the last that was on. */
+/** Where a journey begins: anywhere but where the last one was when it ended. */
 export function nextScene(): SaverId {
-  const last = SAVERS.findIndex(({ id }) => id === localStorage.getItem(LAST));
-  return SAVERS[(last + 1) % SAVERS.length]!.id;
+  const open = SAVERS.filter(({ id }) => id !== localStorage.getItem(LAST));
+  return open[Math.floor(Math.random() * open.length)]!.id;
 }
 export const keepScene = (id: SaverId): void => localStorage.setItem(LAST, id);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { drumsOf } from "../lib/sound/drums";
+import { drumsOf, stringOf } from "../lib/sound/drums";
 import { MANNERS } from "../lib/sound/sound";
 import { chordOn, Composer, type Bar } from "../lib/sound/tunes";
 
@@ -61,13 +61,60 @@ test("chords are of their key", () => {
   assert.ok(!chordOn(0, "major", 0).tune.includes(5));
 });
 
-test("another scene is come to at the end of a part, with its own tempo", () => {
+test("nothing changes all at once: players come and go one at a time, and somebody always plays", () => {
+  for (const scene of Object.keys(MANNERS) as (keyof typeof MANNERS)[]) {
+    const composer = new Composer(MANNERS[scene], 8);
+    let was = (composer.next(), composer.playing);
+    let [together, least, most] = [0, 9, 0];
+    for (let bar = 0; bar < HOUR; bar++) {
+      const { notes } = composer.next();
+      const now = composer.playing;
+      const other = now.filter((player) => !was.includes(player)).length + was.filter((player) => !now.includes(player)).length;
+      assert.ok(other <= 3, `${scene}, bar ${bar}: ${was.join(" ")} to ${now.join(" ")}`);
+      if (other > 1) together++;
+      assert.ok(notes.length > 0, `${scene}, bar ${bar} is empty`);
+      [least, most, was] = [Math.min(least, now.length), Math.max(most, now.length), now];
+    }
+    assert.ok(together < HOUR * 0.09, `${scene}: ${together} times`);
+    assert.ok(least <= 3 && most >= 7, `${scene}: from ${least} to ${most}`);
+  }
+});
+
+test("the music goes along to another scene: the drums wait, and the tempo glides", () => {
   const composer = new Composer(MANNERS.works, 2);
-  composer.next();
+  composer.energy = 1;
+  for (let bar = 0; bar < 40; bar++) composer.next();
+  const tempos = [composer.tempo];
+  composer.turnTo(MANNERS.deep, true);
+  for (let bar = 0; bar < 12; bar++) {
+    composer.next();
+    tempos.push(composer.tempo);
+  }
+  assert.ok(composer.playing.length > 0 && composer.playing.every((player) => ["pad", "strings", "arp"].includes(player)), composer.playing.join(" "));
   composer.turnTo(MANNERS.deep);
-  const tempos = Array.from({ length: 40 }, () => (composer.next(), composer.tempo));
-  assert.equal(tempos[0], MANNERS.works.tempo);
-  assert.equal(tempos[tempos.length - 1], MANNERS.deep.tempo);
+  for (let bar = 0; bar < 60; bar++) {
+    composer.next();
+    tempos.push(composer.tempo);
+  }
+  tempos.slice(1).forEach((tempo, bar) => assert.ok(Math.abs(tempo - tempos[bar]!) <= 1.5 + 1e-9, `bar ${bar}`));
+  assert.ok(Math.abs(composer.tempo - MANNERS.deep.tempo) < 4, `${composer.tempo}`);
+  assert.ok(composer.playing.length > 2);
+});
+
+test("a string is in tune", () => {
+  const rate = 32_000;
+  for (const hertz of [110, 220, 440]) {
+    const string = stringOf(rate, hertz);
+    // How far on it is most like itself again.
+    const alike = (by: number): number => {
+      let sum = 0;
+      for (let at = 6_000; at < 12_000; at++) sum += string[at]! * (string[at + Math.floor(by)]! * (1 - (by % 1)) + string[at + Math.floor(by) + 1]! * (by % 1));
+      return sum;
+    };
+    const whole = rate / hertz;
+    const best = Array.from({ length: 81 }, (_, index) => whole * (0.96 + index * 0.001)).reduce((one, by) => (alike(by) > alike(one) ? by : one));
+    assert.ok(Math.abs(1_200 * Math.log2(best / whole)) < 9, `${hertz}: ${(rate / best).toFixed(1)}`);
+  }
 });
 
 test("the drums are made of numbers, and none is too loud", () => {
