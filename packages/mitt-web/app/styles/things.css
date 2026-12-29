@@ -63,6 +63,12 @@
   transition: opacity 0.25s ease;
 }
 
+/* Inside its card, which would cut it off. */
+.thing-main:focus-visible {
+  outline-offset: -4px;
+  border-radius: 14px;
+}
+
 .thing-main .set-note {
   display: -webkit-box;
   -webkit-box-orient: vertical;
