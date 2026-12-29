@@ -432,7 +432,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const anyWaiting = sessions.waiting.size > 0;
   useEffect(() => {
     const where = settings ? "Settings" : atPartner ? partner.view?.name ?? "Mitt" : inSession ? title : "New session";
-    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.busy : running) ? "… " : ""}${where} · Mitt${computer ? ` on ${computer}` : ""}`;
+    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.busy : running) ? "… " : ""}${[...new Set([where, "Mitt"])].join(" · ")}${computer ? ` on ${computer}` : ""}`;
   }, [settings, atPartner, partner.view?.name, partner.busy, inSession, title, anyWaiting, running, computer]);
 
   // ── What is on screen ──────────────────────────────────────────────────
