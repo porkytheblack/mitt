@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, stat, writeFile } from "node:fs/promises";
+import { chmod, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { mittApp } from "../src/daemon/app.js";
@@ -9,6 +9,7 @@ import type { PermissionsView } from "../src/setup/types.js";
 import { missing, refusal, scene } from "./fixtures/mitt-api.js";
 
 const SEARCH_KEY = "BSA-search-key-0123456789";
+const X_TOKEN = "x-bearer-token-0123456789";
 const MODEL_KEY = "tp-model-key-0123456789";
 
 describe("permissions", () => {
@@ -113,33 +114,49 @@ describe("config.get and config.set", () => {
     for (const host of ["https://example.com", "example.com:443", "*.", "**", ""]) await assert.rejects(set(api, { sandboxes: { docker: { network: [host] } } }), refusal(new RegExp(`^${JSON.stringify(host).replace(/[*.]/g, "\\$&")} is not a host: write [^→]*$`)), host);
   });
 
-  test("web search: a key is kept until another is given, and never sent back", async (t) => {
-    const { api, config } = await scene(t, { secrets: [SEARCH_KEY] });
-    assert.deepEqual((await api.call<ConfigView>("config.get")).web, { hosts: [] });
-    await assert.rejects(set(api, { web: { search: { provider: "brave" } } }), refusal(/needs apiKey/));
-    const { web } = await set(api, { web: { search: { provider: "brave", apiKey: SEARCH_KEY } } });
-    assert.deepEqual(web, { hosts: [], search: { provider: "brave", keySet: true } });
-    await set(api, { web: { hosts: ["docs.python.org"], search: { provider: "brave" } } });
-    assert.deepEqual((await config()).web, { search: { provider: "brave", apiKey: SEARCH_KEY }, allow: ["docs.python.org"] });
-    // Another provider's key is not this one's.
-    await assert.rejects(set(api, { web: { search: { provider: "tavily" } } }), refusal(/needs apiKey/));
-    assert.deepEqual((await set(api, { web: { search: null } })).web, { hosts: ["docs.python.org"] });
+  test("web services: a key is kept until another is given, and never sent back", async (t) => {
+    const { api, config } = await scene(t, { secrets: [SEARCH_KEY, X_TOKEN] });
+    assert.deepEqual((await api.call<ConfigView>("config.get")).web, { hosts: [], services: [] });
+    await assert.rejects(set(api, { web: { services: { brave: {} } } }), refusal(/needs apiKey/));
+    const { web } = await set(api, { web: { services: { brave: { apiKey: SEARCH_KEY }, x: { apiKey: X_TOKEN, posts: 20 } } } });
+    assert.deepEqual(web, { hosts: [], search: "brave", services: [{ id: "brave", name: "Brave" }, { id: "x", name: "X", posts: 20 }] });
+    await set(api, { web: { hosts: ["docs.python.org"], services: { brave: {}, x: { posts: null } } } });
+    assert.deepEqual((await config()).web, { services: { brave: { apiKey: SEARCH_KEY }, x: { apiKey: X_TOKEN } }, allow: ["docs.python.org"] });
+    assert.deepEqual((await set(api, { web: { services: { brave: null, x: null } } })).web, { hosts: ["docs.python.org"], services: [] });
     assert.deepEqual((await config()).web, { allow: ["docs.python.org"] });
   });
 
   test("SearXNG takes the address of the person's own instance, and no key", async (t) => {
     const { api } = await scene(t);
-    for (const url of [undefined, "", "localhost:8888"]) await assert.rejects(set(api, { web: { search: { provider: "searxng", url } } }), refusal(/searxng search needs url/));
-    const { web } = await set(api, { web: { search: { provider: "searxng", url: "http://localhost:8888" } } });
-    assert.deepEqual(web.search, { provider: "searxng", keySet: false, url: "http://localhost:8888" });
+    for (const url of [undefined, "", "localhost:8888"]) await assert.rejects(set(api, { web: { services: { searxng: { url } } } }), refusal(/SearXNG needs url/));
+    const { web } = await set(api, { web: { services: { searxng: { url: "http://localhost:8888" } } } });
+    assert.deepEqual(web.services, [{ id: "searxng", name: "SearXNG", url: "http://localhost:8888" }]);
     await assert.rejects(set(api, { web: { hosts: ["https://docs.python.org/3"] } }), refusal(/docs\.python\.org/));
   });
 
+  test("where a service with a key answers is only the config file's to say", async (t) => {
+    const { api } = await scene(t, { config: { web: { services: { exa: { apiKey: SEARCH_KEY } } } }, secrets: [SEARCH_KEY] });
+    await assert.rejects(set(api, { web: { services: { exa: { baseURL: "https://elsewhere.example" } } } }), refusal(/baseURL/));
+    await assert.rejects(set(api, { web: { services: { exa: { url: "https://elsewhere.example" } } } }), refusal(/url/));
+  });
+
+  test("a config from before keeps working, and the old file stays beside the new one", async (t) => {
+    const old = { web: { search: { provider: "tavily", apiKey: SEARCH_KEY } } };
+    const { api, config, mine } = await scene(t, { secrets: [SEARCH_KEY], config: old });
+    assert.deepEqual((await api.call<ConfigView>("config.get")).web, { hosts: [], search: "tavily", services: [{ id: "tavily", name: "Tavily" }] });
+    assert.deepEqual(await config(), old, "reading it changes nothing");
+    await set(api, { thinking: "low" });
+    assert.deepEqual(await config(), { version: 2, web: { search: "tavily", services: { tavily: { apiKey: SEARCH_KEY } } }, thinking: "low" });
+    const kept = join(mine, "config.json.v1.bak");
+    assert.deepEqual(JSON.parse(await readFile(kept, "utf8")), old);
+    assert.equal((await stat(kept)).mode & 0o777, 0o600);
+  });
+
   test("no key or endpoint password in any answer, the last characters of a model's key apart", async (t) => {
-    const { api } = await scene(t, { secrets: [MODEL_KEY, SEARCH_KEY], config: { providers: { mimo: { apiKey: MODEL_KEY } }, web: { search: { provider: "tavily", apiKey: SEARCH_KEY } } } });
+    const { api } = await scene(t, { secrets: [MODEL_KEY, SEARCH_KEY], config: { providers: { mimo: { apiKey: MODEL_KEY } }, web: { services: { tavily: { apiKey: SEARCH_KEY } } } } });
     const { providers, web } = await api.call<ConfigView>("config.get");
     assert.equal(providers.find(({ id }) => id === "mimo")!.keySet, true);
-    assert.deepEqual(web.search, { provider: "tavily", keySet: true });
+    assert.deepEqual(web.services, [{ id: "tavily", name: "Tavily" }]);
     await set(api, { thinking: "high" });
   });
 

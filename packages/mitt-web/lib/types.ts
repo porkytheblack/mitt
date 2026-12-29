@@ -164,11 +164,38 @@ export interface SandboxesView {
 export interface WebView {
   /** Hosts pages may be read from without asking. */
   readonly hosts: ReadonlyArray<string>;
-  readonly search?: { readonly provider: SearchProvider; readonly keySet: boolean; readonly url?: string };
+  /** The service asked first. */
+  readonly search?: WebServiceId;
+  /** Those that are set up. Absent from an older daemon. */
+  readonly services?: ReadonlyArray<WebServiceView>;
 }
 
-/** Who web_search asks. SearXNG is one the person runs, so it has an address instead of a key. */
-export type SearchProvider = "brave" | "tavily" | "searxng";
+/** The services Mitt asks about the web. SearXNG is one the person runs, so it has an address instead of a key. */
+export type WebServiceId = "exa" | "parallel" | "brave" | "tavily" | "searxng" | "x";
+
+/** How deep a longer research goes, by Parallel's names. */
+export type ResearchLevel = "core" | "core2x" | "pro" | "ultra" | "ultra2x" | "ultra4x" | "ultra8x";
+
+/** One that is set up, with its settings as they hold. Never its key. */
+export interface WebServiceView {
+  readonly id: WebServiceId;
+  readonly name: string;
+  readonly url?: string;
+  /** Parallel's: `false` for no longer research. */
+  readonly research?: ResearchLevel | false;
+  readonly ask?: boolean;
+  /** X's: the most posts one call may bring. */
+  readonly posts?: number;
+}
+
+/** What to change of one. What isn't said stays; `null` puts a setting back to its default. */
+export interface ServiceChange {
+  readonly apiKey?: string;
+  readonly url?: string;
+  readonly research?: ResearchLevel | false | null;
+  readonly ask?: boolean | null;
+  readonly posts?: number | null;
+}
 
 export type AutoProfileName = "cautious" | "balanced" | "relaxed";
 
@@ -221,7 +248,8 @@ export interface ConfigChange {
   readonly sandboxes?: { readonly docker?: { readonly [Setting in keyof SandboxesView["docker"]]?: SandboxesView["docker"][Setting] | null } };
   /** `null` takes one off the list; a token left out stays as it is. */
   readonly remotes?: Readonly<Record<string, { readonly url: string; readonly token?: string; readonly approve?: boolean } | null>>;
-  readonly web?: { readonly hosts?: ReadonlyArray<string>; readonly search?: { readonly provider: SearchProvider; readonly apiKey?: string | null; readonly url?: string } | null };
+  /** Of the services, only those named change; `null` forgets one with its key. */
+  readonly web?: { readonly hosts?: ReadonlyArray<string>; readonly search?: WebServiceId | null; readonly services?: { readonly [Id in WebServiceId]?: ServiceChange | null } };
 }
 
 /** What one model spent in a session. */

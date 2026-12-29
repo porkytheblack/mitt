@@ -6,6 +6,7 @@ import { describe, test, type TestContext } from "node:test";
 import { mittPrompt } from "../agents/coder/prompt.js";
 import { mittTools } from "../agents/coder/tools/index.js";
 import { ImageViewer } from "../agents/coder/tools/vision.js";
+import { ConfigDocument } from "../src/project/config.js";
 import { hooksTrustItem, loadHooks } from "../src/project/hooks.js";
 import { allKits, builtInKitsDir, chooseKit } from "../src/project/kits/find.js";
 import { readKit } from "../src/project/kits/format.js";
@@ -16,7 +17,7 @@ import { bashDecision, bashFloor, suggestAllowed } from "../src/project/permissi
 import { Places } from "../src/project/places.js";
 import { hookSources, mcpTrustItems, summarise } from "../src/project/plugins.js";
 import { Workspace } from "../src/project/workspace.js";
-import { contentsOf } from "../src/setup/kits.js";
+import { kitContents } from "../src/setup/contents.js";
 import type { KitList, PermissionsView, Setup } from "../src/setup/types.js";
 import { missing, refusal, scene } from "./fixtures/mitt-api.js";
 
@@ -87,7 +88,7 @@ describe("a kit's folder", () => {
     assert.deepEqual(kits.map(({ id }) => id), ["coding", "3d-modelling"]);
     for (const { root } of [...kits, { root: join(builtInKitsDir, "coding", "skills", "make-a-kit", "template") }]) {
       const kit = await usable(root);
-      assert.deepEqual((await contentsOf(kit)).problems, []);
+      assert.deepEqual((await kitContents(kit)).problems, []);
       assert.ok(kit.starters.length > 0 && !kit.role.includes("${"), `${kit.id} has its folder written out`);
     }
   });
@@ -355,7 +356,7 @@ describe("kits from a client", () => {
     assert.deepEqual(await now("kits.list", { projectId: "shop" }), ["3d-modelling", "here"]);
     assert.deepEqual(await now("kits.use", { projectId: "shop", kit: null }), ["film", "config"]);
     assert.deepEqual(await now("kits.use", { kit: null }), ["coding", "default"]);
-    assert.deepEqual(await config(), { version: 1, model: "a/b" });
+    assert.deepEqual(await config(), { version: ConfigDocument.latest, model: "a/b" });
     assert.ok(api.refreshed.length > 0, "the projects' summaries are made again");
     await assert.rejects(api.call("kits.use", { kit: "gone" }), refusal(/no kit called "gone"/));
   });
@@ -381,7 +382,7 @@ describe("kits from a client", () => {
     await api.call("kits.use", { kit: "poems" });
     const removed = await api.call<KitList>("kits.remove", { id: "poems" });
     assert.deepEqual([byId(removed, "poems"), removed.current, removed.problem], [undefined, "coding", undefined]);
-    assert.deepEqual(await config(), { version: 1 }, "neither listed nor in use");
+    assert.deepEqual(await config(), { version: ConfigDocument.latest }, "neither listed nor in use");
     assert.deepEqual((await readdir(poems)).sort(), ["ROLE.md", "kit.json"], "the folder is the person's, and stays");
 
     assert.equal(byId(await api.call<KitList>("kits.remove", { id: "film" }), "film"), undefined);

@@ -66,6 +66,17 @@ export function describeTool(name: string, input: unknown): string {
       return "tasks";
     case "glove_invoke_subagent":
       return `explorer: ${short(field(input, "prompt") ?? field(input, "task") ?? "", 90)}`;
+    case "web_fetch":
+      return `web_fetch ${field(input, "url") ?? ""}`;
+    case "web_search":
+    case "x_search":
+      return `${name} ${JSON.stringify(field(input, "query") ?? "")}`;
+    case "x_read":
+      return `x_read ${field(input, "person") ?? field(input, "post") ?? ""}`;
+    case "research_start":
+      return `research: ${short(field(input, "question") ?? "", 90)}`;
+    case "research_result":
+      return `research_result ${field(input, "id") ?? ""}`;
     default:
       return name;
   }
@@ -125,6 +136,8 @@ export function describeApproval({ tool, input }: WaitingApproval): string {
     lines.push(...beginning(field(input, "new_string"), 12, (line) => green(`  + ${line}`)));
   }
   if (tool === "write_file") lines.push(...beginning(field(input, "content"), 8, (line) => green(`  + ${line}`)));
+  // Whole: it is what the person pays for.
+  if (tool === "research_start") lines.push(dim(`  ${field(input, "question") ?? ""}`), dim("  It costs you money, and can't be called back once it has started."));
   // Mitt knows nothing of an MCP server's tools but their names, so what one is given says it.
   if (parseMcpToolName(tool)) lines.push(dim(`  ${short(JSON.stringify(input) ?? "", 400)}`));
   return lines.join("\n");

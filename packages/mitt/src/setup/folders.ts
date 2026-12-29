@@ -71,6 +71,23 @@ export async function renameTo(from: string, to: string): Promise<void> {
   await rename(from, to);
 }
 
+/** Moves a file or a folder, to another disk too: then it is copied whole before the original goes. */
+export async function moveTo(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    await cp(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    await rm(from, { recursive: true });
+  }
+}
+
+/** Moves something to where nothing is yet, and refuses when something is. */
+export async function moveToFree(from: string, to: string): Promise<void> {
+  if ((await inodeAt(to)) !== undefined) throw new InvalidRequestError(`${to} is already there, and Mitt won't write over it.`);
+  await moveTo(from, to);
+}
+
 /** Takes something out of use without deleting it: moves it to `removed/` in the person's Mitt folder. Answers where it is. */
 export async function putAway(path: string): Promise<string> {
   const home = userConfigDir();
@@ -79,13 +96,6 @@ export async function putAway(path: string): Promise<string> {
   const time = new Date().toISOString().slice(0, 19).replace(/:/g, "-");
   let to = join(removed, `${time}-${basename(path)}`);
   for (let count = 2; (await inodeAt(to)) !== undefined; count++) to = join(removed, `${time}-${count}-${basename(path)}`);
-  try {
-    await rename(path, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    // Another disk: it is copied whole before the original goes.
-    await cp(path, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
-    await rm(path, { recursive: true });
-  }
+  await moveTo(path, to);
   return to;
 }

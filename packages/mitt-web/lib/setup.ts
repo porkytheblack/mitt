@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import type { SourceView } from "./additions";
 import type { SlashCommand } from "./types";
 
 // What Mitt can use: skills, commands, agents, plugins and MCP servers,
@@ -30,6 +31,8 @@ export interface Placed {
   readonly editable: boolean;
   /** Another of the same name wins. */
   readonly shadowed?: true;
+  /** Where it was brought from, for a skill or a plugin that was. */
+  readonly source?: SourceView;
 }
 
 export interface SkillView extends Placed {
@@ -91,7 +94,8 @@ export interface ServerView extends Placed {
   /** false: the project's own, waiting for the person. */
   readonly allowed: boolean;
   readonly trustKey?: string;
-  readonly state: "off" | "waiting" | "idle" | "connected" | "failed";
+  /** `lacking`: its definition leaves something to fill in. `sign-in`: it wants whoever uses it to sign in. */
+  readonly state: "off" | "waiting" | "lacking" | "idle" | "connected" | "sign-in" | "failed";
   readonly problem?: string;
   /** Set for the whole server. */
   readonly decision?: Decision;

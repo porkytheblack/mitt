@@ -1,16 +1,13 @@
 import { dirname } from "node:path";
 import { InvalidRequestError, NotFoundError, type AppCall } from "mitt-daemon";
 import { editUserConfig } from "../project/config-file.js";
-import { loadHooks } from "../project/hooks.js";
 import { allKits, userKitsDir } from "../project/kits/find.js";
 import { readKit } from "../project/kits/format.js";
 import { lookForNeeds } from "../project/kits/needs.js";
 import { isUsable, type FoundKit, type Kit } from "../project/kits/types.js";
-import { readAgents, readCommands, readSkills } from "../project/plugins/parts.js";
-import { readBroughtServers } from "../project/plugins/servers.js";
-import { configuredPath, kitSource } from "../project/plugins/sources.js";
-import { hookSources } from "../project/plugins.js";
+import { configuredPath } from "../project/plugins/sources.js";
 import { KIT_SETTING } from "../protocol.js";
+import { countsOf, kitContents } from "./contents.js";
 import { asWritten, folderGiven, putAway } from "./folders.js";
 import { changeSetting, type Scope } from "./scope.js";
 import type { KitContents, KitList, KitSummary, KitView } from "./types.js";
@@ -32,35 +29,15 @@ export async function kitView(kit: FoundKit): Promise<KitView> {
   if (!isUsable(kit)) {
     return { id, title: id, description: "", icon: "wrench", color: "graphite", origin, path, starters: [], off: [], has: NOTHING, needs: [], problem: kit.problem };
   }
-  const [{ has }, needs] = await Promise.all([contentsOf(kit), lookForNeeds(kit.needs)]);
+  const [contents, needs] = await Promise.all([kitContents(kit), lookForNeeds(kit.needs)]);
   return {
     ...kitSummary(kit),
     description: kit.description,
     origin,
     path,
     off: kit.off,
-    has,
+    has: countsOf(contents),
     needs: needs.map(({ command, for: use, optional, install, path: at }) => ({ command, for: use, optional, found: at !== undefined, ...(install ? { install } : {}) })),
-  };
-}
-
-/** What a kit's folder holds besides its role, and what in it can't be used. Nothing in it is started. */
-export async function contentsOf({ id, root }: Pick<Kit, "id" | "root">): Promise<{ readonly has: KitContents; readonly problems: ReadonlyArray<string> }> {
-  const kit = { id, root, origin: "user" as const };
-  const source = kitSource(kit);
-  const problems: string[] = [];
-  const [skills, commands, agents, servers, found] = await Promise.all([
-    readSkills(source, problems),
-    readCommands(source, problems),
-    readAgents(source, problems),
-    readBroughtServers(source, problems),
-    loadHooks(undefined, hookSources({ plugins: [], kit })),
-  ]);
-  const hooks = found.hooks.filter((hook) => hook.kit === id);
-  return {
-    has: { skills: skills.length, commands: commands.length, agents: agents.length, hooks: hooks.length, servers: servers.length },
-    // The person's own hooks are read along with it, and are no concern of the kit's.
-    problems: [...problems, ...found.problems.filter((problem) => problem.startsWith(root))],
   };
 }
 

@@ -149,8 +149,8 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
 /**
  * The person's own agent. It does what they say in so many words: gives work
  * to a session, with the files that came with it, sends them what one made,
- * reminds them, changes what it goes by. It answers what a session asks when
- * it may, asks the person the rest, and has nothing for a brief.
+ * looks things up, reminds them, changes what it goes by. It answers what a
+ * session asks when it may, asks the person the rest, and has nothing for a brief.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
   const send = (message: string, session?: string, files?: ReadonlyArray<string>) => call("send_message", { text: message, ...(session ? { session } : {}), ...(files ? { files } : {}) });
@@ -175,6 +175,10 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     if (wanted) return [call("mitt_projects", {}), send("Here it is.", latest, [wanted]), ...(lastResult.includes('"status":"error"') ? [send(`I can't: ${lastResult}`)] : [])];
     const anew = /^make (.+)/is.exec(text);
     if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
+    const sought = /^look up (.+)/is.exec(text)?.[1];
+    if (sought) return [call("web_search", { query: sought }), send(`I found ${/https:[^\s\\"]+/.exec(lastResult)?.[0] ?? "nothing"}.`)];
+    const page = /^read (https:\S+)/i.exec(text)?.[1];
+    if (page) return [call("web_fetch", { url: page }), send(/"status":"error"[^]*mitt_start/.test(lastResult) ? "A session has to ask you for that one." : "I read it.")];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
     if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
     const name = /^call yourself (\w+)/i.exec(text)?.[1];

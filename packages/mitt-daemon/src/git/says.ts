@@ -1,5 +1,5 @@
-import { GitError } from "../../git/index.js";
-import { cut } from "../../text.js";
+import { cut } from "../text.js";
+import { GitError } from "./run.js";
 
 /*
  * What git says while it talks to a host, in the words that matter to the

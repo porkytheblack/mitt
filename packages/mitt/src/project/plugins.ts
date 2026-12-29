@@ -49,7 +49,14 @@ export interface Catalogue {
   readonly problems: ReadonlyArray<string>;
 }
 
+/** What a plugin's part is called within it: `name` of `plugin:name`. */
 const plain = (name: string) => name.slice(name.indexOf(":") + 1);
+
+/** The one of these that `/name` means: by its whole name, or by the short one when no other has that. */
+export function commandNamed<T extends { readonly name: string }>(items: ReadonlyArray<T>, name: string): T | undefined {
+  const short = items.filter((item) => plain(item.name) === name);
+  return items.find((item) => item.name === name) ?? (short.length === 1 ? short[0] : undefined);
+}
 
 /** Plugins' commands under their short names, `/name` for `/plugin:name`, where nothing else has that name. */
 function aliases(commands: ReadonlyArray<Command>, skills: ReadonlyArray<Skill>): Command[] {
@@ -70,7 +77,8 @@ export function catalogueOf(inventory: Inventory): Catalogue {
     skills,
     commands: [...commands, ...aliases(commands, skills)],
     agents: used(inventory.agents),
-    mcp: used(inventory.servers),
+    // One that still lacks something can't be started.
+    mcp: used(inventory.servers).filter(({ lacks }) => lacks === undefined),
     plugins: inventory.plugins.map(({ part, offIn }) => (offIn ? { ...part, off: true } : part)),
     ...(inventory.kit ? { kit: inventory.kit } : {}),
     problems: inventory.problems,

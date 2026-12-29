@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { daemonPaths, findExecutable, isAlive, readInfo } from "mitt-daemon/client";
-import { shellQuote } from "../project/shell-parse.js";
+import { shellWord } from "../project/shell-parse.js";
 import { daemonHome, packageDir } from "./paths.js";
 
 /*
@@ -23,7 +23,7 @@ export async function mittCommand(searchPath?: string): Promise<string[]> {
 
 /** The same with what to run, as one line for a person to type. */
 export async function mittLine(...words: string[]): Promise<string> {
-  return [...(await mittCommand()), ...words].map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : shellQuote(word))).join(" ");
+  return [...(await mittCommand()), ...words].map(shellWord).join(" ");
 }
 
 export interface Listening {

@@ -156,6 +156,21 @@ export function Hosts({
 /** "5 minutes", "1 hour". */
 export const minutes = (count: number): string => (count < 60 ? plural(count, "minute") : plural(count / 60, "hour"));
 
+/** One of a few things with names, each as its value and what it is called. */
+export function Choice({ label, about, value, choices, onPick }: { label: string; about?: ReactNode; value: string; choices: ReadonlyArray<readonly [value: string, name: string]>; onPick: (value: string) => void }) {
+  return (
+    <Line label={label} about={about}>
+      <select value={value} onChange={(event) => onPick(event.target.value)} aria-label={label}>
+        {choices.map(([choice, name]) => (
+          <option key={choice} value={choice}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </Line>
+  );
+}
+
 /** One of a few numbers. Another that was written into the config file by hand is among them. */
 export function Pick({
   label,

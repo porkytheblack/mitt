@@ -4,7 +4,7 @@ import { Versioned } from "mitt-daemon/migrations";
 import { z } from "zod";
 import { Decision, MittConfig, McpRules } from "../config.js";
 import { parseJson } from "../json.js";
-import { webConfigSchema } from "../net.js";
+import { HostList } from "../web-config.js";
 import { inside, realOfNearest } from "../paths.js";
 import { isCatchAll } from "../patterns.js";
 import { fillRoot } from "../plugins/roots.js";
@@ -61,7 +61,7 @@ export const KitDefaults = z.object({
     mcp: McpRules.optional(),
   }).strict().optional(),
   /** Sites web_fetch reads without asking. */
-  web: webConfigSchema.unwrap().pick({ allow: true }).strict().optional(),
+  web: z.object({ allow: HostList.optional() }).strict().optional(),
   checks: MittConfig.shape.checks,
   verify: MittConfig.shape.verify,
 }).strict();

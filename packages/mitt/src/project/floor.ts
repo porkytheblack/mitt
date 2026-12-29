@@ -24,6 +24,7 @@ export const personFloor = ({ config, mcp, rules, uploads }: CallPlace, tool: st
 /** Why Mitt asks about a call, where the tool alone says it. */
 export function whyAsked(tool: string): string | undefined {
   if (tool === "bash") return "it runs a command that is not on Mitt's read-only list";
+  if (tool === "research_start") return "each longer research costs you money, by your account with the service";
   if (tool === "write_file" || tool === "edit_file") return "this project's settings ask before changing files";
   return undefined;
 }

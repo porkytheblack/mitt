@@ -1,12 +1,12 @@
 import { mkdir, realpath } from "node:fs/promises";
 import { basename } from "node:path";
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
+import type { Step } from "../../git/index.js";
 import { paramsOf, threadIdOf } from "../../params.js";
 import type { DaemonPlugin, PluginContext } from "../../plugin.js";
 import { Branches } from "./branches.js";
 import { Catalogue } from "./catalogue.js";
 import { Checkouts, nameKey, type Named } from "./checkouts.js";
-import type { Step } from "./git-says.js";
 import type { HostedRepository, RepositoryHost, SignIn } from "./host.js";
 
 export type { Draft, ThreadRepository } from "./branches.js";

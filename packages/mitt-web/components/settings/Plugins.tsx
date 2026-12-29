@@ -1,19 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { useUpdates, type Updates } from "@/lib/additions";
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
 import { useKits } from "@/lib/kits";
 import type { HookView, PluginView, Setup, SetupState } from "@/lib/setup";
 import type { Project } from "@/lib/types";
-import { Folders } from "../trays/Folders";
 import { Icon, NameTile } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
 import { Switch } from "../ui/Switch";
-import { Tray, useAsItOpens, useTray } from "../ui/Tray";
+import { useTray } from "../ui/Tray";
+import { From, LookForUpdates, UpdatePill, UpdateTray, whenOf } from "./additions";
+import { AddPluginTray } from "./AddPlugin";
 import { brings, Group, Nothing, Problem, useSaving } from "./parts";
 
-function PluginRow({ plugin, projectId, onChanged }: { plugin: PluginView; projectId: string | null; onChanged: (setup: Setup) => void }) {
+function PluginRow({ plugin, projectId, updates, onUpdate, onChanged }: { plugin: PluginView; projectId: string | null; updates: Updates; onUpdate: (from: HTMLElement) => void; onChanged: (setup: Setup) => void }) {
   const { problem, run } = useSaving();
   return (
     <li className="thing" data-off={plugin.on ? undefined : ""}>
@@ -29,9 +31,15 @@ function PluginRow({ plugin, projectId, onChanged }: { plugin: PluginView; proje
             {plugin.description ? <span className="set-note">{plugin.description}</span> : null}
             <span className="set-note" title={plugin.path}>
               Brings {brings(plugin.has) || "nothing Mitt can use"}
+              {plugin.source ? (
+                <>
+                  . From <From source={plugin.source} />
+                </>
+              ) : null}
             </span>
           </span>
         </div>
+        <UpdatePill item={plugin} updates={updates} onOpen={onUpdate} />
         {plugin.removable ? (
           <Menu label={`More for ${plugin.name}`} items={[{ label: "Remove it", icon: "trash", danger: true, run: () => void run(async () => onChanged((await api.removePlugin(plugin.id)).setup)) }]} />
         ) : null}
@@ -42,21 +50,12 @@ function PluginRow({ plugin, projectId, onChanged }: { plugin: PluginView; proje
   );
 }
 
-/** When a hook runs, by the name its file gives the moment. */
-const WHEN: Readonly<Record<string, string>> = {
-  SessionStart: "As a session starts",
-  UserPromptSubmit: "As you send a message",
-  PreToolUse: "Before a step",
-  PostToolUse: "After a step",
-  Stop: "As the work ends",
-};
-
 function HookRow({ hook, kitTitle }: { hook: HookView; kitTitle: (id: string) => string }) {
   const from = hook.plugin ? `from ${hook.plugin}` : hook.kit ? `from the ${kitTitle(hook.kit)} kit` : homePath(hook.path);
   return (
     <li className="hook">
       <div className="hook-when">
-        <span title={hook.event}>{WHEN[hook.event] ?? hook.event}</span>
+        <span title={hook.event}>{whenOf(hook.event)}</span>
         {hook.matcher ? <span className="set-hint">{hook.matcher.split("|").join(", ")}</span> : null}
       </div>
       <div className="hook-what">
@@ -76,8 +75,9 @@ function HookRow({ hook, kitTitle }: { hook: HookView; kitTitle: (id: string) =>
 export function PluginsSection({ state, projectId, project }: { state: SetupState; projectId: string | null; project: Project | undefined }) {
   const { setup, put } = state;
   const tray = useTray("add-plugin");
-  const { busy, problem, setProblem, run } = useSaving();
-  useAsItOpens(tray, () => setProblem(undefined));
+  const updateTray = useTray("update-plugin");
+  const [updating, setUpdating] = useState<PluginView>();
+  const updates = useUpdates(null);
   const [hooksOf, setHooksOf] = useState(6);
   const { titleOf } = useKits(projectId);
   const plugins = setup?.plugins ?? [];
@@ -93,21 +93,31 @@ export function PluginsSection({ state, projectId, project }: { state: SetupStat
   const listOf = (items: ReadonlyArray<PluginView>) => (
     <ul>
       {items.map((plugin) => (
-        <PluginRow key={plugin.id} plugin={plugin} projectId={projectId} onChanged={put} />
+        <PluginRow
+          key={plugin.id}
+          plugin={plugin}
+          projectId={projectId}
+          updates={updates}
+          onUpdate={(from) => {
+            setUpdating(plugin);
+            updateTray.show(from);
+          }}
+          onChanged={put}
+        />
       ))}
     </ul>
   );
   return (
     <>
       {own.length ? <Group title={`${project?.name ?? "This project"}'s own`}>{listOf(own)}</Group> : null}
-      <Group {...(plugins.length ? { title: "Yours", action: add } : {})}>
+      <Group {...(plugins.length ? { title: "Yours", action: yours.some((plugin) => plugin.source) ? <span className="updates"><LookForUpdates updates={updates} />{add}</span> : add } : {})}>
         {yours.length ? (
           listOf(yours)
         ) : plugins.length ? (
           <p className="set-empty">You have none of your own yet.</p>
         ) : (
           <Nothing mood="caught" title="No plugins yet" action={add}>
-            A plugin made for Claude Code works here too: choose its folder.
+            A plugin made for Claude Code works here too: from a marketplace, a repository or a folder.
           </Nothing>
         )}
       </Group>
@@ -127,17 +137,16 @@ export function PluginsSection({ state, projectId, project }: { state: SetupStat
           </button>
         ) : null}
       </Group>
-      <Tray tray={tray} title="Choose the plugin's folder" width={420}>
-        <Folders
-          busy={busy}
-          onChoose={(path) =>
-            void run(async () => put(await api.addPlugin(path))).then((added) => {
-              if (added) tray.close();
-            })
-          }
-        />
-        <Problem>{problem}</Problem>
-      </Tray>
+      <AddPluginTray tray={tray} onAdded={put} />
+      <UpdateTray
+        tray={updateTray}
+        item={updating}
+        projectId={null}
+        onTaken={(next, id) => {
+          put(next);
+          updates.taken(id);
+        }}
+      />
     </>
   );
 }

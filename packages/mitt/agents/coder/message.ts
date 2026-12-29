@@ -40,8 +40,8 @@ function betweenFiles(text: string, change: (words: string) => string): string {
   return all + change(text.slice(done));
 }
 
-/** `/name` at the start of a word: an opening bracket may stand before it, and punctuation after. */
-const COMMAND = /(^|[\s(])\/([A-Za-z][\w-]*(?::[A-Za-z][\w-]*)?)(?=[.,;:!?)\]}'"]*(?:\s|$))/g;
+/** `/name` or `/plugin:name` at the start of a word: an opening bracket may stand before it, and punctuation after. */
+const COMMAND = /(^|[\s(])\/((?:[A-Za-z0-9][\w.-]*:)?[A-Za-z][\w-]*)(?=[.,;:!?)\]}'"]*(?:\s|$))/g;
 
 /** The message with a mark where a `/name` it runs stood, and the names it runs, each once. */
 export function withCommands(input: FoundryMessageInput, names: { has(name: string): boolean }): { readonly input: FoundryMessageInput; readonly runs: ReadonlyArray<string> } {

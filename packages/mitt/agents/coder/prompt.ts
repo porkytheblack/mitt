@@ -2,8 +2,10 @@ import { join } from "node:path";
 import type { MittConfig } from "../../src/project/config.js";
 import type { ToolGroup } from "../../src/project/kits/format.js";
 import type { FoundNeed } from "../../src/project/kits/needs.js";
+import type { WebConfig } from "../../src/project/web-config.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import type { Mode } from "../../src/protocol.js";
+import { webGuide } from "../../src/tools/web/guide.js";
 
 export type { Mode } from "../../src/protocol.js";
 
@@ -17,6 +19,8 @@ export interface PromptPlaces {
   readonly kit?: { readonly role: string; readonly off: ReadonlyArray<ToolGroup>; readonly needs: ReadonlyArray<FoundNeed> };
   /** MCP servers in the project the person hasn't allowed yet. */
   readonly waiting?: ReadonlyArray<string>;
+  /** MCP servers that turned Mitt away until the person signs in there. */
+  readonly signIns?: ReadonlyArray<string>;
   /** The session's scratch folder, outside the project. */
   readonly scratch?: string;
   /** The browser tools are there: the daemon runs a browser for the session. */
@@ -110,12 +114,18 @@ async function lookingAtPages(ws: Workspace, { kit, browser = false, scratch }: 
   return `Browser: browser_navigate and the other browser_* tools drive a Chrome on this computer, kept for this session. ${look}; act on it with browser_observe and browser_interact.`;
 }
 
+/** What the services the person set up for the web are for, unless the kit leaves the web out. */
+function askingTheWeb(web: WebConfig, off: ReadonlyArray<ToolGroup>): string | undefined {
+  const guide = off.includes("web") ? [] : webGuide(web);
+  return guide.length ? `Finding things out on the web:\n${guide.join("\n")}` : undefined;
+}
+
 /**
  * Stable for a whole session, so the provider can cache it: the date is a
  * day, not a time, and git state goes in runtime context instead.
  */
 export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, places: PromptPlaces = {}): Promise<string> {
-  const { kit, waiting = [], scratch } = places;
+  const { kit, waiting = [], signIns = [], scratch } = places;
   const { platform, release } = ws.computer;
   const guides = await projectGuides(ws, config);
   const environment = [
@@ -133,9 +143,13 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
     waiting.length
       ? `MCP servers in this project the person hasn't allowed yet, so their tools are missing: ${waiting.join(", ")}. If the work needs one, say so: they allow them with /mcp in the terminal, or from the notice on the web page.`
       : undefined,
+    signIns.length
+      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. Mitt can't sign in to them yet. If the work needs one, say so, and go on with what you have.`
+      : undefined,
   ].filter(Boolean).join("\n");
   return [
     base(places, ws.sandboxed),
+    askingTheWeb(config.web, kit?.off ?? []),
     ws.sandboxed ? inSandbox(places) : undefined,
     mode === "plan" ? PLAN : mode === "auto" ? AUTO : undefined,
     `<environment>\n${environment}\n</environment>`,

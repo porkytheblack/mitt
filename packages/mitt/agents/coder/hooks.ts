@@ -3,7 +3,7 @@ import type { GloveFoldArgs, ToolCallContext, ToolResultData } from "glove-core"
 import type { HookRunner, PostToolOutcome, PreToolOutcome, SessionSource } from "../../src/project/hooks.js";
 import { HOOK_HALTED_EVENT } from "../../src/protocol.js";
 import type { RunContext } from "./run-context.js";
-import { fail, type AnyTool } from "./tools/result.js";
+import { fail, type AnyTool } from "../../src/tools/result.js";
 
 /**
  * The person's and the project's hooks (src/project/hooks.ts) applied to

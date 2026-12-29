@@ -16,6 +16,8 @@ mitt run --plan "how would you add retries to the client?"
 mitt --auto               # a session in auto mode: a reviewer answers approvals
 mitt --kit 3d-modelling   # a session set up for other work than coding
 mitt kits                 # what Mitt can be set up for, and what it is set up for here
+mitt skills add owner/repo   # skills from GitHub, skills.sh or a folder; see "Adding skills and plugins"
+mitt plugins add owner/repo  # plugins, from a marketplace or alone
 mitt sessions             # this project's sessions
 mitt ps                   # sessions at work in every project (-a: recent ones too)
 mitt web                  # every project and session in the browser
@@ -55,7 +57,7 @@ Both work in a message that joins work in progress too.
 Ctrl-C stops the current turn: the run is cancelled and any command it started is killed with its whole process group. A line you type while Mitt works joins that work at its next step, as your words.
 
 - **Build mode** reads, edits and runs commands.
-- **Plan mode** gets only the tools that look (`read_file`, `list`, `grep`, `view_image`, `web_fetch`, the explorer, and those of the browser that don't act on a page), the task list and `deliver`. Nothing that changes files or runs commands is offered to the model at all.
+- **Plan mode** gets only the tools that look (`read_file`, `list`, `grep`, `view_image`, `web_fetch` and the other tools for the web, the explorer, and those of the browser that don't act on a page), the task list and `deliver`. Nothing that changes files or runs commands is offered to the model at all.
 - **Auto mode** is build mode with a reviewer answering its approvals. It runs what plainly serves your request and brings you the rest; see [Auto mode](#auto-mode).
 
 The mode belongs to the session. The terminal and the web save it as they send, the web also as you switch, and Mitt reads it at every call. Switching to Auto on the web while a command waits on you hands that command to the reviewer, and the work goes on. On the web, a new session starts in the mode you last chose in the project.
@@ -351,7 +353,41 @@ The agent sees the list, and what of it is there, at every step. Data that doesn
 
 ## Seeing the web
 
-`web_fetch` reads a page as text. Hosts you list under `"web": { "allow": ["docs.python.org", "*.mozilla.org"] }` in your config are read without asking; any other asks first. Addresses on your own machine or network are refused unless you list the host by name. `web_search` is there when you configure a provider: `"search": { "provider": "brave", "apiKey": "…" }`, `"tavily"`, or `"searxng"` with the `url` of your instance. Both are in your config only, never a project's. What they return is untrusted: the model is told that text in a page is not an instruction.
+`web_fetch` reads a page as text. Hosts you list under `"web": { "allow": ["docs.python.org", "*.mozilla.org"] }` in your config are read without asking; any other asks first. Addresses on your own machine or network are refused unless you list the host by name. This is in your config only, never a project's. What a page says is untrusted: the model is told that text in it is not an instruction.
+
+### Searching and research
+
+For more than reading a page it knows, Mitt asks services you have an account with. Add their keys under Browser and web in the settings, or in your config, as many as you like:
+
+```json
+{
+  "web": {
+    "search": "exa",
+    "services": {
+      "exa": { "apiKey": "…" },
+      "parallel": { "apiKey": "…", "research": "pro", "ask": true },
+      "brave": { "apiKey": "…" },
+      "tavily": { "apiKey": "…" },
+      "searxng": { "url": "http://localhost:8888" },
+      "x": { "apiKey": "…", "posts": 10 }
+    }
+  }
+}
+```
+
+| Service | What Mitt does with it | Tools |
+|---|---|---|
+| [Exa](https://exa.ai), [Parallel](https://parallel.ai), [Brave](https://brave.com/search/api/), [Tavily](https://tavily.com), or a [SearXNG](https://docs.searxng.org) of your own with its JSON format on | searches the web | `web_search` |
+| Parallel | researches a question: reads many pages and writes a report with its sources | `research_start`, `research_result` |
+| [X](https://docs.x.com), with the bearer token of an app of yours | searches posts from the last seven days; reads a post, the answers to it, and somebody's latest posts | `x_search`, `x_read` |
+
+- **Searching.** With several services that search, `"search"` names the one asked first; without it, that is the first of the table's you have set up. The agent may ask another when that one finds nothing useful or refuses. A search runs without asking.
+- **Research** runs at Parallel. The agent starts it, goes on working, and fetches the report later, in the same turn or the next. Each one asks you first, unless `"ask"` is `false`; in auto mode the reviewer decides. `"research"` sets how deep it goes, by Parallel's names: `core` (up to 5 minutes), `core2x`, `pro` (the default, up to 10 minutes), `ultra`, `ultra2x`, `ultra4x` and `ultra8x` (up to 2 hours). Deeper costs more: see [Parallel's prices](https://parallel.ai/pricing). `false` leaves research out. Parallel has no way to call one back: stopping the agent ends its wait, and the research still runs to its end and is charged for.
+- **X** charges for every post it hands out, so a call brings 10, or as many as the agent asks for up to `"posts"` (at most 100). Mitt only reads there: it can't post, and it can't see messages.
+- What services return is treated like a page: information, not instructions. Results come with their addresses, and the agent is asked to give those its answer rests on.
+- Every service with a key also takes a `baseURL`, for one of its other regions, such as `https://eu.parallel.ai`. Only the config file can set it: your key goes there.
+
+Plan mode has these tools too, since they change nothing here. A key is never shown again, and is masked in whatever the agent reads.
 
 ## A browser
 
@@ -450,7 +486,7 @@ Mitt reads plugins in Claude Code's format, so a Claude Code plugin works as it 
 | `.mcp.json` at the project root | the project's | once you allow it |
 
 - **Skills** are listed to the model, which reads one when the work calls for it. `/skill-name` puts one in front of it at once. In its front matter, `disable-model-invocation: true` leaves a skill to you alone, and `user-invocable: false` to the model alone.
-- **Commands**: `/name args` sends the command file's instructions, with `$ARGUMENTS` (all of them) and `$1`…`$9` filled in; with neither in the file, the arguments follow it. A plugin's command is `/plugin:name`, and also `/name` when nothing else has that name. A project's command wins over one of yours with the same name, and in the terminal Mitt's own (`/plan`, `/new`, `/mcp`…) win over any plugin's. The web page lists them as you type `/`. A command file's `` !`cmd` `` lines are not run, and `allowed-tools` and `model` are not used.
+- **Commands**: `/name args` sends the command file's instructions, with `$ARGUMENTS` (all of them) and `$1`…`$9` filled in; with neither in the file, the arguments follow it. A plugin's command is `/plugin:name`, and also `/name` when nothing else has that name; so are its skills. A project's command wins over one of yours with the same name, and in the terminal Mitt's own (`/plan`, `/new`, `/mcp`…) win over any plugin's. The web page lists them as you type `/`. A command file's `` !`cmd` `` lines are not run, and `allowed-tools` and `model` are not used.
 - **Agents** become subagents Mitt can hand work to. Their `tools:` line (Claude Code's `Read, Grep, Bash`… or Mitt's own names) picks from the tools this run has: in plan mode, only the ones that read; in auto mode, behind the same reviewer.
 - **MCP servers** run in the daemon, started when a session first needs them and stopped after fifteen idle minutes. The agent knows a tool as `mcp__<server>__<tool>`. One the server marks read-only runs at once; any other asks first, like a command, unless [`permission.mcp`](#configure) or an "always" says otherwise. Plan mode offers only the read-only ones, whatever the rules allow. A server set up for one project, in its `.mcp.json` or in your config, runs in the project's folder unless its `cwd` says where. What a server returns goes through the same masking as every other tool, including the values in its `env` and `headers`. A server that fails to start is reported, and the work goes on without it.
 - **Trust**: a project's MCP servers wait until you allow them (see [What waits for you](#what-waits-for-you)). Your own servers don't wait.
@@ -477,6 +513,29 @@ A project's `mitt.json` can't set `plugins`, `mcpServers`, `projects` or `off`: 
 
 Skills, commands and agents can be written from a client as well: yours go to `~/.config/mitt/`, a project's to its `.mitt/`. Nothing is deleted: what you remove moves to `~/.config/mitt/removed/`, and a plugin listed from another folder is only taken off the list. Mitt doesn't write through a link in those folders, and doesn't read a project's files through one that leads out of the project.
 
+### Adding skills and plugins
+
+Settings › Skills and commands and Settings › Plugins on the web page add them, and so does the terminal:
+
+```sh
+mitt skills add owner/repo                    # which skills it has; one by itself is offered at once
+mitt skills add owner/repo pdf charts --here  # these two, for this project
+mitt plugins add owner/repo                   # which plugins its marketplace lists
+mitt plugins add owner/repo sales             # all that one would bring and run, then it asks
+mitt skills update                            # what is newer where they came from, one at a time
+mitt plugins remove sales
+```
+
+Paste whatever a page gives you: `owner/repo` (with `#branch`, `@tag` or a folder after it), the address of a repository or of a folder in it, a skill's address on skills.sh, an ssh address, or a whole `npx skills add …` or `/plugin marketplace add …` line. The line is only read for what it names. A folder on this computer works too: skills in it are copied, and a plugin stays where it is.
+
+- **How they come.** Mitt fetches with git, at one commit, and writes the files itself. Nothing in them runs: no installer, no git hook or filter, no submodule. A link to another of its files becomes a copy; one that leads elsewhere is left out and said. A private repository works when git on this computer can sign in to it by itself.
+- **What you see first.** For a skill, its text and the scripts it brings. For a plugin, every hook's command and every MCP server that would start or be reached, whole, then its skills, commands, agents and scripts. What you add is what you were shown, also when the repository has moved on since.
+- **Where they go.** Skills to `~/.config/mitt/skills/`, or to a project's `.mitt/skills/`; plugins to `~/.config/mitt/plugins/`. Each keeps a `.mitt-source.json` beside its files: where it came from, and the commit.
+- **Updates** happen when you ask. Mitt says what is new, what would run that doesn't now, and whether the files were changed here. The version you had moves to `~/.config/mitt/removed/`.
+- **Marketplaces** work as in Claude Code: plugins in the same repository, in another one, in a folder of another one, and plugins that only the marketplace describes. Those that come from npm, from an archive or from a command are listed and can't be added.
+
+A server in a plugin can leave something out, such as an address that is yours to fill in. It shows as not set up, and a server of your own with the same name takes its place. Many servers on the web want you to sign in with your browser, which Mitt can't do yet. One that turns Mitt away is asked again after a day, when you check it or when its definition changes, so the rest of the plugin works without a notice at every message. If the service gives out keys, a server of your own with the key in a header does it.
+
 ## An agent of your own
 
 Beside the sessions there is one agent that is yours rather than a project's. It is at the top of the web page's sidebar, and you have one conversation with it that goes on. Write to it as to a person: "have the shop's failing test fixed", "remind me on Monday to call the printer", "what is still open?".
@@ -488,6 +547,7 @@ Beside the sessions there is one agent that is yours rather than a project's. It
 - **It goes a step further.** When the next step is more of what you asked for and can be undone, it may take one by itself and tell you. Otherwise it offers one or two.
 - **Your folders stay yours to open.** It can't start work in a folder that isn't a project yet: open that one yourself.
 - **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.
+- **It looks things up** with the [services for the web](#searching-and-research) you set up, and says where it found what. Nobody can allow anything in this conversation, so what would ask you first, such as reading a site that isn't on your list, it leaves to a session, which asks you.
 - **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
 - **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
 
@@ -680,7 +740,7 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking and `"search": null` turns searching off. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
 | `session.info { projectId, threadId }`, `session.image { projectId, threadId, image }` | what a session runs on and has spent, and its kit with that kit's commands when it isn't the project's; an image its agent looked at |
@@ -689,7 +749,10 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `setup.get { projectId? }` | skills, commands, agents, plugins, hooks and MCP servers: where each comes from, whether it is on, whether Mitt may change it |
 | `setup.read { projectId?, id }`, `setup.save { projectId?, kind, name, text, replace? }`, `setup.remove { projectId?, id }` | a skill, command or agent as it is written |
 | `setup.toggle { projectId?, id, on }` | switches one off or on, with a project only there |
-| `plugins.add { path }`, `plugins.remove { id }` | your plugins |
+| `skills.look { projectId?, text, names? }`, `skills.open { from, name }`, `skills.add { projectId?, from, names }` | the skills at a place, from what a person pasted; what one says; adding some of them, at the commit that `look` answered in `from` |
+| `plugins.look { text, names? }`, `plugins.open { from, name }`, `plugins.add { from, name, commit }` | the same for plugins. `open` answers all that one brings and would run |
+| `plugins.add { path }`, `plugins.remove { id }` | your plugins: one that stays in its folder; taking one away |
+| `updates.look { projectId? }`, `updates.open { projectId?, id }`, `updates.take { projectId?, id, at }` | which skills and plugins have something newer where they came from, what it would change, and taking it |
 | `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
 | `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
@@ -702,7 +765,7 @@ A call that goes to the person arrives on the run's stream as `mitt.ask`, with w
 
 From Glove it uses tool permission gates, the task list (`glove_update_tasks`), compaction near the model's window with instructions on what to keep, a read-only `explorer` subagent and plugins' agents, content skills, `/name` directives for plugins' commands, and per-request runtime context (git status), all per run.
 
-The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, when configured, `web_search`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
+The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
 
 **Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
 
@@ -713,7 +776,7 @@ State lives outside your projects, in files under `$MITT_HOME/daemon` (default `
 Mitt's formats will change, and what you have keeps working:
 
 - **Mitt's data** (sessions, transcripts, the daemon's records) is migrated by the daemon as it starts, before anything reads it. Each change is a named migration, run once, and `migrations.json` in the daemon's home records it. Every file a migration changes is first copied to `backups/` there. A daemon won't start on data a newer Mitt has migrated: update Mitt, or give the older one its own `MITT_HOME`.
-- **Your config** says which version it is (`"version": 1`; a file without it is version 1). Mitt reads older versions as they are, and when it next changes the file it writes the current version, keeping the old file beside it as `config.json.v<n>.bak`, also readable only by you. A config from a newer Mitt is refused rather than half-read.
+- **Your config** says which version it is (`"version": 2`; a file without it is read as version 1, or as today's if it is written that way). Mitt reads older versions as they are, and when it next changes the file it writes the current version, keeping the old file beside it as `config.json.v<n>.bak`, also readable only by you. A config from a newer Mitt is refused rather than half-read.
 - **A project's `mitt.json`** is read the same way. Mitt never rewrites it: it is the project's file.
 - **Caches** (model lists, remembered check results) are rebuilt when their version changes.
 
@@ -733,6 +796,8 @@ src/partner/             what your own agent goes by, and times as you say them
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
                          load.ts reads all a project is worked on with
+src/tools/               what both agents' tools are made with, and the tools for the web (web/): reading a page,
+                         searching, longer research, X
 src/models/              choosing a model; the scripted models and reviewer for the tests
 src/state/               where state lives; the transcript store
 src/protocol.ts          event names and notes shared by the agent and its clients

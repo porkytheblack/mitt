@@ -6,7 +6,7 @@ import { z } from "zod";
 import { folderFiles } from "../../../src/project/folder-files.js";
 import type { Places } from "../../../src/project/places.js";
 import type { RunResults } from "../results.js";
-import { fail, guarded, ok } from "./result.js";
+import { fail, guarded, ok } from "../../../src/tools/result.js";
 
 interface DeliverInput {
   readonly path?: string;

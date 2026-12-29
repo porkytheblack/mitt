@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useUpdates, type Updates } from "@/lib/additions";
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
 import { useKits } from "@/lib/kits";
@@ -11,6 +12,8 @@ import { Segmented } from "../motion";
 import { Icon, Tile, type IconName, type TileKind } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { Tray, useAsItOpens, useTray, type TrayState } from "../ui/Tray";
+import { From, LookForUpdates, UpdatePill, UpdateTray } from "./additions";
+import { AddSkillsTray } from "./AddSkills";
 import { Group, Nothing, Problem, useSaving } from "./parts";
 
 interface KindInfo {
@@ -61,7 +64,7 @@ const ORDER = ["skill", "command", "agent"] as const;
 
 const DESCRIPTIONS = 160;
 
-function WrittenRow({ item, kind, projectId, onOpen, onChanged }: { item: Placed; kind: WrittenKind; projectId: string | null; onOpen: (from: HTMLElement) => void; onChanged: (setup: Setup) => void }) {
+function WrittenRow({ item, kind, projectId, updates, onOpen, onUpdate, onChanged }: { item: Placed; kind: WrittenKind; projectId: string | null; updates: Updates; onOpen: (from: HTMLElement) => void; onUpdate: (from: HTMLElement) => void; onChanged: (setup: Setup) => void }) {
   const { sign, tile, icon } = KINDS[kind];
   const { problem, run } = useSaving();
   const hint = (item as SkillView).argumentHint;
@@ -83,6 +86,7 @@ function WrittenRow({ item, kind, projectId, onOpen, onChanged }: { item: Placed
             <span className="set-note">{item.description.length > DESCRIPTIONS ? `${item.description.slice(0, DESCRIPTIONS)}…` : item.description || "No description"}</span>
           </span>
         </button>
+        <UpdatePill item={item} updates={updates} onOpen={onUpdate} />
         <Switch on={item.on} label={`${item.on ? "Switch off" : "Switch on"} ${item.name}${projectId ? " in this project" : ""}`} onChange={(on) => void run(async () => onChanged(await api.toggle(projectId, item.id, on)))} />
       </div>
       <Problem>{problem}</Problem>
@@ -132,6 +136,11 @@ function ReadTray({ tray, item, kind, projectId, kitTitle, onChanged }: { tray: 
         {text === undefined ? null : <textarea className="mono written" value={text} readOnly={!item.editable} onChange={(event) => setText(event.target.value)} spellCheck={false} aria-label={`The text of ${item.name}`} />}
         <p className="form-note">
           {builtIn ? null : <code>{homePath(item.path)}</code>}
+          {item.source ? (
+            <>
+              . From <From source={item.source} />.
+            </>
+          ) : null}
           {item.editable
             ? null
             : builtIn
@@ -213,6 +222,10 @@ export function SkillsSection({ state, projectId, project }: { state: SetupState
   const [reading, setReading] = useState<Placed>();
   const readTray = useTray("read-written");
   const writeTray = useTray("write");
+  const addTray = useTray("add-skill");
+  const updateTray = useTray("update-skill");
+  const [updating, setUpdating] = useState<Placed>();
+  const updates = useUpdates(projectId);
   const { titleOf } = useKits(projectId);
   const all: Readonly<Record<WrittenKind, ReadonlyArray<SkillView | CommandView | AgentView>>> = useMemo(() => ({ skill: setup?.skills ?? [], command: setup?.commands ?? [], agent: setup?.agents ?? [] }), [setup]);
   const tabs = useMemo(
@@ -235,10 +248,14 @@ export function SkillsSection({ state, projectId, project }: { state: SetupState
     setReading(item);
     readTray.show(from);
   };
+  const update = (item: Placed, from: HTMLElement) => {
+    setUpdating(item);
+    updateTray.show(from);
+  };
   const listOf = (items: ReadonlyArray<Placed>) => (
     <ul>
       {items.map((item) => (
-        <WrittenRow key={item.id} item={item} kind={kind} projectId={projectId} onOpen={(from) => open(item, from)} onChanged={put} />
+        <WrittenRow key={item.id} item={item} kind={kind} projectId={projectId} updates={updates} onOpen={(from) => open(item, from)} onUpdate={(from) => update(item, from)} onChanged={put} />
       ))}
     </ul>
   );
@@ -251,6 +268,21 @@ export function SkillsSection({ state, projectId, project }: { state: SetupState
       Write {one === "agent" ? "an" : "a"} {one}
     </button>
   );
+  const add = (
+    <button type="button" className="button small" data-tray="add-skill" onClick={(event) => addTray.show(event.currentTarget)}>
+      <Icon name="download" />
+      Add a skill
+    </button>
+  );
+  const actions =
+    kind === "skill" ? (
+      <span className="updates">
+        {add}
+        {write}
+      </span>
+    ) : (
+      write
+    );
   return (
     <>
       <div className="set-tabs">
@@ -262,12 +294,15 @@ export function SkillsSection({ state, projectId, project }: { state: SetupState
           </label>
         ) : null}
         <span className="spacer" />
-        {all[kind].length ? write : null}
+        {all[kind].length ? actions : null}
       </div>
-      <p className="set-lead">{about}</p>
+      <div className="lead-line">
+        <p className="set-lead">{about}</p>
+        {all[kind].some((item) => item.source) ? <LookForUpdates updates={updates} /> : null}
+      </div>
       {all[kind].length === 0 ? (
         <Group>
-          <Nothing mood="read" title={`No ${many.toLowerCase()} yet`} action={write}>
+          <Nothing mood="read" title={`No ${many.toLowerCase()} yet`} action={actions}>
             {about}
           </Nothing>
         </Group>
@@ -285,6 +320,24 @@ export function SkillsSection({ state, projectId, project }: { state: SetupState
         </>
       )}
       <ReadTray tray={readTray} item={reading} kind={kind} projectId={projectId} kitTitle={titleOf} onChanged={put} />
+      <AddSkillsTray
+        tray={addTray}
+        projectId={projectId}
+        project={projectId ? project?.name : undefined}
+        onAdded={(next) => {
+          put(next);
+          setQuery("");
+        }}
+      />
+      <UpdateTray
+        tray={updateTray}
+        item={updating}
+        projectId={projectId}
+        onTaken={(next, id) => {
+          put(next);
+          updates.taken(id);
+        }}
+      />
       <WriteTray
         tray={writeTray}
         kind={kind}

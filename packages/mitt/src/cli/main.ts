@@ -38,6 +38,8 @@ async function run(argv: string[]): Promise<number> {
       port: { type: "string" },
       dev: { type: "boolean" },
       all: { type: "boolean", short: "a" },
+      here: { type: "boolean" },
+      skill: { type: "string", multiple: true },
       refresh: { type: "boolean" },
       force: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -78,6 +80,9 @@ async function run(argv: string[]): Promise<number> {
       return (await import("./mcp.js")).mcpCommand({ remote: values.remote, project: values.project, approve: values.approve ?? false });
     case "kits":
       return (await import("./kits.js")).kitsCommand(rest, values.all ?? false);
+    case "skills":
+    case "plugins":
+      return (await import("./additions.js")).additionsCommand(command, rest, { names: values.skill ?? [], all: values.all ?? false, here: values.here ?? false, yes: values.yes ?? false });
     case "config":
       return (await import("./config.js")).configCommand(rest);
     case "models":

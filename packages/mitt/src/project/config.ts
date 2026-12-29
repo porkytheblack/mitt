@@ -6,12 +6,12 @@ import { Versioned } from "mitt-daemon/migrations";
 import { z } from "zod";
 import { parseJson } from "./json.js";
 import type { Kit } from "./kits/types.js";
-import { webConfigSchema } from "./net.js";
 import { OffLists } from "./off.js";
 import { expandHome } from "./paths.js";
 import { Remotes } from "./remotes.js";
 import { Sandboxes } from "./sandboxes.js";
 import { settingsTrustItem, withoutWidening } from "./trust.js";
+import { webConfigSchema, webConfigV1, webFromV1 } from "./web-config.js";
 
 /** What a permission rule decides: run it, ask the person first, or refuse. */
 export const Decision = z.enum(["allow", "ask", "deny"]);
@@ -160,8 +160,9 @@ export const MittConfig = z.object({
    */
   off: OffLists.optional(),
   /**
-   * web_fetch and web_search: the hosts web_fetch reaches without asking, and
-   * the search provider with its key. Only in `~/.config/mitt/config.json`.
+   * The hosts web_fetch reads without asking, and the services Mitt asks about
+   * the web with their keys (see web-config.ts). Only in
+   * `~/.config/mitt/config.json`.
    */
   web: webConfigSchema,
   /**
@@ -258,6 +259,17 @@ export const MittConfig = z.object({
 }).strict();
 export type MittConfig = z.infer<typeof MittConfig>;
 
+/** Version 1 had one search service, with its key where version 2 names the one to ask. The rest is as it was. */
+const MittConfigV1 = MittConfig.extend({ web: webConfigV1 });
+type MittConfigV1 = z.infer<typeof MittConfigV1>;
+
+/**
+ * Whether a config searches the web as version 1 did. One written by hand
+ * rarely says its version and is taken for version 1, so today's way of
+ * writing it is read there too.
+ */
+const hasV1Search = (config: unknown): boolean => typeof (config as { web?: { search?: unknown } } | null)?.web?.search === "object";
+
 /**
  * The config files' format, version by version: `~/.config/mitt/config.json`
  * and a project's `mitt.json`. A file without `"version"` is version 1.
@@ -265,14 +277,18 @@ export type MittConfig = z.infer<typeof MittConfig>;
  * and never rewrites a project's file: an older one is read through the steps
  * here, and one newer than this Mitt is refused rather than half-read.
  *
- * To change the format: copy today's schema to a frozen `MittConfigV<n>`,
- * change `MittConfig`, and add `.then(n + 1, { note, schema: MittConfig,
+ * To change the format: keep today's schema as `MittConfigV<n>`, with the
+ * fields that change as they were, change `MittConfig`, and add `.then(n + 1, { note, schema: MittConfig,
  * up })` that turns a version n config into the new one.
  */
-export const ConfigDocument = Versioned.of<MittConfig>({
+export const ConfigDocument = Versioned.of<MittConfigV1>({
   name: "Mitt config",
-  first: { version: 1, note: "the first versioned format", schema: MittConfig },
+  first: { version: 1, note: "the first versioned format", schema: { parse: (config) => (hasV1Search(config) ? MittConfigV1 : MittConfig).parse(config) as MittConfigV1 } },
   describe: (error) => (error instanceof z.ZodError ? z.prettifyError(error) : String(error)),
+}).then(2, {
+  note: "services for the web side by side, under web.services",
+  schema: MittConfig,
+  up: ({ web, ...config }): MittConfig => (web ? { ...config, web: webFromV1(web) } : config),
 });
 
 export function globalConfigPath(): string {

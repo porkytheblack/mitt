@@ -1,5 +1,5 @@
 import type { GloveFoldArgs, ToolResultData } from "glove-core";
-import { redactDeep, type Redactor } from "../../../src/project/redact.js";
+import { redactDeep, type Redactor } from "../project/redact.js";
 
 /** A tool of any input: what Foundry's `tools` field and `defineSubagent` take. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each tool has its own input type

@@ -5,7 +5,9 @@
  * demo-scripts.ts). Run with `pnpm test`.
  */
 import assert from "node:assert/strict";
-import { access, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -189,6 +191,24 @@ try {
     const [answer] = await after(1, () => client.foundry.emitEvent({ agentId: PARTNER, conversationId: threadId }, event, { whenIdle: "wake" }));
     assert.equal(answer!.text, "Sorry, here I am.");
     await idle();
+  });
+
+  await check("it looks things up with what the person set up, and does nothing they would be asked for", async () => {
+    let asked = 0;
+    const service = createServer((_request, response) => {
+      asked++;
+      response.end(JSON.stringify({ results: [{ title: "Lamps", url: "https://lamps.example/", highlights: ["All about lamps."] }] }));
+    });
+    await new Promise<void>((listening) => service.listen(0, "127.0.0.1", listening));
+    cleanups.push(() => service.close());
+    const mine = join(process.env.XDG_CONFIG_HOME!, "mitt");
+    await mkdir(mine, { recursive: true });
+    await writeFile(join(mine, "config.json"), JSON.stringify({ web: { services: { exa: { apiKey: "made-up-key", baseURL: `http://127.0.0.1:${(service.address() as AddressInfo).port}` } } } }), { mode: 0o600 });
+    assert.deepEqual(texts(await after(1, () => say("look up lamps"))), ["I found https://lamps.example/."]);
+    await idle();
+    assert.deepEqual(texts(await after(1, () => say("read https://lamps.example/"))), ["A session has to ask you for that one."]);
+    await idle();
+    assert.equal(asked, 1);
   });
 
   await check("a reminder comes when it is due, also when the daemon was away then", async () => {

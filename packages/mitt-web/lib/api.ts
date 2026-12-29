@@ -23,6 +23,7 @@ import type {
   UndoResult,
   Workplace,
 } from "./types";
+import type { Changes, LookedAt, PluginDetails, PluginLook, SkillLook, TakenAt, UpdateState } from "./additions";
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
@@ -141,7 +142,21 @@ export const api = {
   removeWritten: (projectId: string | null, id: string) => app<{ setup: Setup; movedTo: string }>("setup.remove", { ...within(projectId), id }),
   /** Switches a skill, command, agent, plugin or server on or off: in this project only, or everywhere. */
   toggle: (projectId: string | null, id: string, on: boolean) => app<Setup>("setup.toggle", { ...within(projectId), id, on }),
+  // ── More of it, from elsewhere (lib/additions.ts) ─────────────────────
+  /** The skills at a place, from whatever the person pasted. Nothing is added. */
+  lookForSkills: (projectId: string | null, text: string) => app<SkillLook>("skills.look", { ...within(projectId), text }),
+  readOffered: (from: LookedAt, name: string) => app<{ text: string; files: ReadonlyArray<string> }>("skills.open", { from, name }),
+  addSkills: (projectId: string | null, from: LookedAt, names: ReadonlyArray<string>) => app<{ setup: Setup; added: ReadonlyArray<string> }>("skills.add", { ...within(projectId), from, names }),
+  /** The plugins at a place; for a folder on the daemon's computer, only that folder. */
+  lookForPlugins: (text: string) => app<PluginLook | { readonly folder: string }>("plugins.look", { text }),
+  openPlugin: (from: LookedAt, name: string) => app<PluginDetails>("plugins.open", { from, name }),
+  addPluginFrom: (from: LookedAt, name: string, commit: string) => app<Setup>("plugins.add", { from, name, commit }),
+  /** Lists a plugin's folder, which stays where it is. */
   addPlugin: (path: string) => app<Setup>("plugins.add", { path }),
+  /** Whether there is something newer where skills and plugins were brought from. */
+  updates: (projectId: string | null) => app<ReadonlyArray<UpdateState>>("updates.look", within(projectId)),
+  openUpdate: (projectId: string | null, id: string) => app<Changes>("updates.open", { ...within(projectId), id }),
+  takeUpdate: (projectId: string | null, id: string, at: TakenAt) => app<{ setup: Setup; movedTo: string }>("updates.take", { ...within(projectId), id, at }),
   removePlugin: (id: string) => app<{ setup: Setup; movedTo?: string }>("plugins.remove", { id }),
   saveServer: (projectId: string | null, name: string, server: ServerDefinition, replace?: string) =>
     app<Setup>("mcp.save", { ...within(projectId), name, server, ...(replace ? { replace } : {}) }),

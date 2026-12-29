@@ -5,7 +5,8 @@ import { Project } from "../client/project.js";
 import { readKit } from "../project/kits/format.js";
 import { isUsable } from "../project/kits/types.js";
 import { findProjectRoot } from "../project/root.js";
-import { contentsOf, kitView } from "../setup/kits.js";
+import { kitContents } from "../setup/contents.js";
+import { kitView } from "../setup/kits.js";
 import type { KitContents, KitList, KitView } from "../setup/types.js";
 import { bold, dim, green, print, red, yellow } from "./terminal.js";
 
@@ -108,7 +109,7 @@ async function check(folder: string): Promise<number> {
   const kit = await readKit(folder, "user");
   print(`${kitLines(await kitView(kit))}\n`);
   if (!isUsable(kit)) return 1;
-  const { problems } = await contentsOf(kit);
+  const { problems } = await kitContents(kit);
   print(problems.length ? `${problems.map((problem) => red(`✗ ${problem}`)).join("\n")}\n` : `${green("✓")} ${dim(`mitt kits add ${folder}`)}\n`);
   return problems.length ? 1 : 0;
 }

@@ -4,13 +4,13 @@ import type { Places } from "../../../src/project/places.js";
 import type { Redactor } from "../../../src/project/redact.js";
 import { BROWSER_WRITE_TOOLS } from "./browser.js";
 import { editFileTool, readFileTool, writeFileTool } from "./files.js";
-import { redacting, type AnyTool } from "./result.js";
+import { redacting, type AnyTool } from "../../../src/tools/result.js";
 import { grepTool, listTool } from "./search.js";
 import { bashOutputTool, bashTool, runChecksTool, type BackgroundCommands } from "./shell.js";
 import { viewImageTool, type ImageViewer } from "./vision.js";
-import { webTools } from "./web.js";
+import { webTools } from "../../../src/tools/web/index.js";
 
-export { redacting, type AnyTool } from "./result.js";
+export { redacting, type AnyTool } from "../../../src/tools/result.js";
 
 /** Tools that cannot change anything: plan mode and the explorer get only these. */
 export function readOnlyTools(places: Places, redact: Redactor): AnyTool[] {
@@ -43,7 +43,8 @@ export function mittTools({ places, config, redact, viewer, current, background,
   if (Object.keys(config.checks ?? {}).length > 0) tools.push(runChecksTool(ws, config));
   const seeing: AnyTool[] = viewer && !off.includes("vision") ? [redacting(viewImageTool(places, viewer), redact)] : [];
   // Reading the web changes nothing here, so plan mode keeps it; web_fetch
-  // asks first for any host the person hasn't listed.
-  const web = off.includes("web") ? [] : webTools(config.web).map((tool) => redacting(tool, redact));
+  // asks first for any host the person hasn't listed, and a longer research
+  // for what it costs.
+  const web = off.includes("web") ? [] : webTools(config.web, current).map((tool) => redacting(tool, redact));
   return [...readOnlyTools(places, redact), ...seeing, ...web, ...tools.map((tool) => redacting(tool, redact))];
 }

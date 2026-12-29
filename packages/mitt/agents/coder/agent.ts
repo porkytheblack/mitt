@@ -55,6 +55,7 @@ export default defineAgent({
     return mittPrompt(ws, config, mode, {
       kit: { role: kit.role, off: kit.off, needs: await lookForNeeds(kit.needs, ws.computer) },
       waiting,
+      signIns: (await run.mcp()).signIns,
       scratch,
       branch,
       browser: Boolean(await run.browser()),
@@ -124,7 +125,7 @@ export default defineAgent({
   },
   compactionInstructions: [
     "Summarise the session so the work can continue from the summary alone.",
-    "Keep: the user's requests and constraints, every file changed and how, the task list and its state, the checks run and their last results, failing tests and errors still open, decisions made and why.",
+    "Keep: the user's requests and constraints, every file changed and how, the task list and its state, the checks run and their last results, failing tests and errors still open, decisions made and why, the ids of research started and not yet read, and the addresses of sources the work rests on.",
     "Drop: file contents that can be read again, and resolved dead ends.",
   ].join("\n"),
   async configure(agent, ctx) {

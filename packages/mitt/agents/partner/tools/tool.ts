@@ -1,10 +1,9 @@
-import type { GloveFoldArgs, ToolResultData } from "glove-core";
+import type { ToolResultData } from "glove-core";
 import { plain } from "mitt-daemon/client";
 import { z } from "zod";
+import type { AnyTool } from "../../../src/tools/result.js";
 
-/** A tool of any input: what Foundry's `tools` field takes. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- each tool has its own input type
-export type AnyTool = GloveFoldArgs<any>;
+export type { AnyTool } from "../../../src/tools/result.js";
 
 export interface Spoken<Takes extends z.ZodRawShape> {
   readonly name: string;

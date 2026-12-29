@@ -9,6 +9,7 @@
     "./client": "./src/client/index.ts",
     "./computer": "./src/computer/index.ts",
     "./gateway": "./src/gateway/index.ts",
+    "./git": "./src/git/index.ts",
     "./hosts": "./src/hosts.ts",
     "./migrations": "./src/migrations/index.ts",
     "./plugins/browser": "./src/plugins/browser/index.ts",

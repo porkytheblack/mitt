@@ -38,6 +38,13 @@ describe("what is shown at the terminal", () => {
     assert.ok(printed.includes("Lists files"));
   });
 
+  test("an approval of a longer research has the whole question, and that it costs money", () => {
+    const question = `Which stores keep every version? ${"And at what cost? ".repeat(20)}`;
+    const asked = describeApproval(approval("research_start", { question }));
+    assert.ok(asked.includes(question));
+    assert.match(asked, /costs you money/);
+  });
+
   test("an approval of an edit says when that isn't all of it", () => {
     const lines = (count: number) => Array.from({ length: count }, (_, index) => `line ${index}`).join("\n");
     const edit = describeApproval(approval("edit_file", { path: "a.ts", old_string: lines(12), new_string: lines(15) }));
