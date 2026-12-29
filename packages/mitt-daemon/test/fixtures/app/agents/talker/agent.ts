@@ -8,6 +8,7 @@ import { defineAgent } from "glove-foundry";
  *   say <text>      answers with it
  *   change <what>   calls a tool that needs an answer, then says how it went
  *   hold <file>     calls a tool that is done once the file is there
+ *   guard <file>    calls one that needs an answer first, and is done once the file is there
  *   offer <what>    opens a terminal with a button to take it
  *   fail <why>      fails before it has said anything
  *   ignore <why>    ends the turn at once, and reports why
@@ -27,11 +28,18 @@ interface Answer {
 function answer({ messages }: Request): Answer {
   const { text: said = "", tool_results: [done] = [] } = messages.at(-1) ?? {};
   if (done) return { text: done.result.status === "success" ? String(done.result.data) : `it went wrong: ${done.result.message}` };
-  const [, word = "", rest = ""] = /^(say|change|hold|offer|fail) (.*)/m.exec(said) ?? [];
+  const [, word = "", rest = ""] = /^(say|change|hold|guard|offer|fail) (.*)/m.exec(said) ?? [];
   if (word === "fail") throw new Error(rest);
-  if (word === "change" || word === "hold") return { text: `I'll ${word} ${rest}`, tool_calls: [{ id: `call-${messages.length}`, tool_name: word, input_args: { what: rest } }] };
+  if (word === "change" || word === "hold" || word === "guard") return { text: `I'll ${word} ${rest}`, tool_calls: [{ id: `call-${messages.length}`, tool_name: word, input_args: { what: rest } }] };
   if (word === "offer") return { text: `I'll offer ${rest}`, tool_calls: [{ id: `call-${messages.length}`, tool_name: "glove_terminal_open", input_args: { title: rest, tabs: [{ id: "one", label: rest, buttons: [{ id: "take", label: "Take it", value: "taken" }] }] } }] };
   return { text: rest || said };
+}
+
+/** Done once the file is there, or when it has waited long enough for a test. */
+async function held({ what }: { what: string }) {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline && !(await access(what).then(() => true, () => false))) await new Promise((resolve) => setTimeout(resolve, 25));
+  return { status: "success" as const, data: "held" };
 }
 
 const what = { type: "object", properties: { what: { type: "string" } }, required: ["what"] };
@@ -55,15 +63,7 @@ export default defineAgent({
   },
   tools: [
     { name: "change", description: "Changes something", jsonSchema: what, requiresPermission: true, do: async ({ what }: { what: string }) => ({ status: "success" as const, data: `changed ${what}` }) },
-    {
-      name: "hold",
-      description: "Waits for a file",
-      jsonSchema: what,
-      do: async ({ what }: { what: string }) => {
-        const deadline = Date.now() + 20_000;
-        while (Date.now() < deadline && !(await access(what).then(() => true, () => false))) await new Promise((resolve) => setTimeout(resolve, 25));
-        return { status: "success" as const, data: "held" };
-      },
-    },
+    { name: "hold", description: "Waits for a file", jsonSchema: what, do: held },
+    { name: "guard", description: "Waits for a file, once it may", jsonSchema: what, requiresPermission: true, do: held },
   ],
 });

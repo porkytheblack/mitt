@@ -70,9 +70,9 @@ const doing = (threadId: string) => until("a tool to run", async () => (await cl
 /** Waits until a turn that asked for an answer has ended without one. */
 const suspended = (threadId: string) => until("the turn that asks to end", async () => (await client.state(threadId)).run?.finishedAt);
 
-/** Has a thread ask whether it may change something. */
-async function ask(what: string) {
-  const { thread } = await client.start({ root: project, message: `change ${what}` });
+/** Has a thread ask whether it may change something, or do something else that needs an answer. */
+async function ask(what: string, word = "change") {
+  const { thread } = await client.start({ root: project, message: `${word} ${what}` });
   const state = await settled(thread.id);
   assert.equal(state.state, "waiting", state.error);
   return { thread, approval: state.approvals[0]! };
@@ -444,12 +444,13 @@ describe("a daemon that starts again", () => {
     assert.deepEqual(await client.say(told.id, { message: "say this too" }), { joined: true });
     assert.deepEqual(await client.stopThread(told.id), { stopped: true });
 
-    const { thread: allowed, approval } = await ask("the lamp");
+    // What is allowed here takes its time, so it is still at work when it is stopped, however slow the machine.
+    const { thread: allowed, approval } = await ask(join(base, "never"), "guard");
     await client.answer(allowed.id, { approvalId: approval.id, decision: "approve" });
     assert.deepEqual(await client.stopThread(allowed.id), { stopped: true });
 
     // The turn that asked has ended, so the answer starts the next one, and that is stopped.
-    const { thread: resumed, approval: late } = await ask("the lamp");
+    const { thread: resumed, approval: late } = await ask(join(base, "never"), "guard");
     await suspended(resumed.id);
     await client.answer(resumed.id, { approvalId: late.id, decision: "approve" });
     assert.deepEqual(await client.stopThread(resumed.id), { stopped: true });
