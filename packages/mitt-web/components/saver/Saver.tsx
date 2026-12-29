@@ -250,6 +250,11 @@ export function Saver({
       box.current?.focus({ preventScroll: true });
     };
   }, [asking]);
+  // The button that was pressed is gone with its question, though there is another.
+  const asked = asks[0]?.key;
+  useEffect(() => {
+    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+  }, [asked]);
   const [read, setRead] = useState(job.letter?.key);
   const letter = job.letter && job.letter.key !== read ? job.letter : undefined;
   const calls = asking ? "question" : letter ? "letter" : undefined;

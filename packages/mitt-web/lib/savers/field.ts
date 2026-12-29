@@ -211,6 +211,18 @@ export class Field {
     }
   }
 
+  /** A picture of the same size, moved: only what of it is in sight. */
+  lay(from: Field, dx: number, dy: number): void {
+    dx = Math.round(dx);
+    dy = Math.round(dy);
+    const [left, right] = [Math.max(0, dx), Math.min(this.width, from.width + dx)];
+    if (right <= left) return;
+    for (let y = Math.max(0, dy); y < Math.min(this.height, from.height + dy); y++) {
+      const out = (y - dy) * from.width;
+      this.cells.set(from.cells.subarray(out + left - dx, out + right - dx), y * this.width + left);
+    }
+  }
+
   /** Everything, with this much of a colour over it. */
   veil(colour: Paint, share: number): void {
     if (share <= 0) return;
@@ -236,11 +248,4 @@ export function picture(width: number, height: number, draw: (field: Field) => v
   const field = new Field(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(height)));
   draw(field);
   return field;
-}
-
-/** From one picture to another, dot by dot. */
-export function dissolve(into: Field, from: Field, share: number): void {
-  for (let y = 0; y < into.height; y++) {
-    for (let x = 0; x < into.width; x++) if (dither(x, y) > share) into.cells[y * into.width + x] = from.cells[y * into.width + x]!;
-  }
 }

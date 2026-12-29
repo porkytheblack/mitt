@@ -1,7 +1,7 @@
 import type { Heard, Noise } from "../savers/noises";
 import { clamp } from "../savers/field";
-import { crackleOf, drumsOf, noiseOfAir, roomOf } from "./drums";
-import type { Bar, Chord, Drum, Lead, Note } from "./tunes";
+import { crackleOf, drumsOf, noiseOfAir, roomOf, stringOf } from "./drums";
+import type { Bar, Chord, Drum, Note, Tone as Played } from "./tunes";
 
 // Plays the notes, and makes the noises. What the glove does is played in the
 // same room and in the same key as the music: a hammer rings on a note of the
@@ -12,7 +12,7 @@ const hertz = (pitch: number): number => 440 * 2 ** ((pitch - 69) / 12);
 /** What is heard of the place itself, under everything. */
 export type Air = "rain" | "sea" | "rails" | "space" | "wind" | "room";
 const AIRS: Readonly<Record<Air, { readonly low: number; readonly high: number; readonly loud: number; readonly sway: number; readonly every: number }>> = {
-  rain: { low: 1_100, high: 7_000, loud: 0.09, sway: 0.18, every: 23 },
+  rain: { low: 1_100, high: 7_000, loud: 0.072, sway: 0.18, every: 23 },
   sea: { low: 80, high: 520, loud: 0.09, sway: 0.4, every: 9 },
   rails: { low: 90, high: 420, loud: 0.11, sway: 0.16, every: 5 },
   space: { low: 120, high: 620, loud: 0.07, sway: 0.5, every: 19 },
@@ -48,6 +48,18 @@ interface Hiss {
   readonly late?: number;
 }
 
+/** So that each is heard as well as any other: as the tune, and under it. */
+const EVEN: Readonly<Record<Played, readonly [tune: number, under: number]>> = {
+  bells: [1.45, 0.9],
+  flute: [1.15, 0.8],
+  kalimba: [1.05, 0.62],
+  horn: [1.2, 0.7],
+  glass: [1.05, 0.62],
+  box: [1.9, 1.3],
+  guitar: [1.8, 1.25],
+  vibes: [0.9, 0.52],
+};
+
 const QUIET = 0.0001;
 
 export class Band {
@@ -63,6 +75,8 @@ export class Band {
   private air: { readonly gain: GainNode; readonly nodes: ReadonlyArray<AudioScheduledSourceNode> } | undefined;
   private airIs: Air | undefined;
   private readonly always: AudioScheduledSourceNode[] = [];
+  private readonly strung = new Map<number, AudioBuffer>();
+  private bright = 5_400;
 
   constructor(private readonly context: BaseAudioContext) {
     const { sampleRate: rate } = context;
@@ -99,7 +113,7 @@ export class Band {
     this.grain = this.buffer(Float32Array.from({ length: rate * 2 }, () => Math.random() * 2 - 1));
     this.wide = this.buffer(noiseOfAir(rate, 9, 3), noiseOfAir(rate, 9, 4));
     const dust = new AudioBufferSourceNode(context, { buffer: this.buffer(crackleOf(rate)), loop: true });
-    dust.connect(gain(0.26)).connect(this.duck);
+    dust.connect(gain(0.18)).connect(this.duck);
     dust.start();
     this.always.push(dust);
   }
@@ -118,8 +132,18 @@ export class Band {
   /** The music steps back, as while somebody speaks. */
   hush(on: boolean): void {
     const now = this.context.currentTime;
-    slide(this.tone.frequency, on ? 620 : 5_400, now, on ? 0.7 : 1.4);
+    this.hushed = on;
+    slide(this.tone.frequency, on ? 620 : this.bright, now, on ? 0.7 : 1.4);
     slide(this.music.gain, on ? 0.6 : 1, now, 0.8);
+  }
+
+  private hushed = false;
+  /** By night there is less of the top. */
+  set night(value: number) {
+    const bright = Math.round(5_400 - 1_900 * value);
+    if (Math.abs(bright - this.bright) < 90) return;
+    this.bright = bright;
+    if (!this.hushed) slide(this.tone.frequency, bright, this.context.currentTime, 4);
   }
 
   /** Lets go of all of it. */
@@ -127,15 +151,16 @@ export class Band {
     for (const one of [...this.always, ...(this.air?.nodes ?? [])]) one.stop();
   }
 
-  place(air: Air): void {
+  /** What is heard of the place goes over into that of another, in so many seconds. */
+  place(air: Air, over = 4): void {
     if (air === this.airIs) return;
     this.airIs = air;
     const { context } = this;
     const now = context.currentTime;
     const old = this.air;
     if (old) {
-      slide(old.gain.gain, 0, now, 3);
-      for (const node of old.nodes) node.stop(now + 3.2);
+      slide(old.gain.gain, 0, now, over);
+      for (const node of old.nodes) node.stop(now + over + 0.2);
     }
     const { low, high, loud, sway, every } = AIRS[air];
     const source = new AudioBufferSourceNode(context, { buffer: this.wide, loop: true });
@@ -146,7 +171,7 @@ export class Band {
     source.connect(new BiquadFilterNode(context, { type: "highpass", frequency: low })).connect(new BiquadFilterNode(context, { type: "lowpass", frequency: high })).connect(breath).connect(gain).connect(this.out);
     source.start(now, 1);
     swell.start(now);
-    slide(gain.gain, loud, now, 4);
+    slide(gain.gain, loud, now, over);
     this.air = { gain, nodes: [source, swell] };
   }
 
@@ -160,8 +185,9 @@ export class Band {
       const long = when(note.at + note.long) - time;
       if (note.voice === "keys") this.keys(note, time, long);
       else if (note.voice === "pad") this.pad(note, time, long);
+      else if (note.voice === "strings") this.strings(note, time, long);
       else if (note.voice === "bass") this.bass(note, time, long);
-      else this.sing(bar.lead, note, time, long);
+      else this.sing(note, time, long);
     }
   }
 
@@ -225,6 +251,41 @@ export class Band {
     filter.connect(gain).connect(this.music);
   }
 
+  /** Many who play the same note, or nearly. */
+  private strings({ pitch, loud }: Note, time: number, long: number): void {
+    const { context } = this;
+    const start = Math.max(time, context.currentTime);
+    const filter = new BiquadFilterNode(context, { type: "lowpass", frequency: 1_250, Q: 0.4 });
+    const gain = new GainNode(context, { gain: 0 });
+    gain.gain.setValueAtTime(0, start);
+    gain.gain.linearRampToValueAtTime(loud * 0.085, start + long * 0.4);
+    gain.gain.setValueAtTime(loud * 0.085, start + long * 0.75);
+    gain.gain.linearRampToValueAtTime(0, start + long * 1.25);
+    const sway = new OscillatorNode(context, { frequency: 4.3 + Math.random() });
+    const wide = new GainNode(context, { gain: 7 });
+    sway.connect(wide);
+    for (const [detune, pan] of [[-9, -0.6], [1, 0.1], [10, 0.6]] as const) {
+      const voice = new OscillatorNode(context, { type: "sawtooth", frequency: hertz(pitch), detune });
+      wide.connect(voice.detune);
+      voice.connect(new StereoPannerNode(context, { pan })).connect(filter);
+      voice.start(start);
+      voice.stop(start + long * 1.27);
+    }
+    sway.start(start);
+    sway.stop(start + long * 1.27);
+    filter.connect(gain).connect(this.music);
+  }
+
+  private pluck(pitch: number, time: number, loud: number, pan: number): void {
+    // One string for three notes will do.
+    const whole = Math.round(pitch / 3) * 3;
+    let buffer = this.strung.get(whole);
+    if (!buffer) this.strung.set(whole, (buffer = this.buffer(stringOf(this.context.sampleRate, hertz(whole)))));
+    const source = new AudioBufferSourceNode(this.context, { buffer, playbackRate: 2 ** ((pitch - whole) / 12) });
+    source.connect(new GainNode(this.context, { gain: loud })).connect(new StereoPannerNode(this.context, { pan })).connect(this.music);
+    source.start(Math.max(time, this.context.currentTime));
+  }
+
   private bass({ pitch, loud }: Note, time: number, long: number): void {
     const { context } = this;
     const start = Math.max(time, context.currentTime);
@@ -243,8 +304,13 @@ export class Band {
     filter.connect(gain).connect(this.music);
   }
 
-  private sing(lead: Lead, { pitch, loud }: Note, time: number, long: number): void {
+  private sing({ voice: part, by: lead = "bells", pitch, loud: full }: Note, time: number, long: number): void {
     const { context } = this;
+    // Whoever goes up and down stays under the tune, and at the other side of it.
+    const loud = full * EVEN[lead][part === "arp" ? 1 : 0];
+    if (lead === "guitar") return this.pluck(part === "arp" ? pitch : pitch - 12, time, loud * 0.42, part === "arp" ? -0.34 : 0.12);
+    if (lead === "box") return this.bent(pitch + 12, time, { ratio: 5.4, bend: 0.35, fade: 0.42, long: long + 0.5, loud: loud * 0.12, pan: part === "arp" ? 0.36 : -0.14, let: 0.35 });
+    if (lead === "vibes") return this.bent(pitch, time, { ratio: 4, bend: 0.32, fade: 1.05, long: long + 0.5, loud: loud * 0.19, attack: 0.007, pan: part === "arp" ? -0.36 : 0.16, let: 0.4 });
     if (lead === "bells") return this.bent(pitch + 12, time, { ratio: 3.5, bend: 0.8, fade: 0.7, long: long + 0.6, loud: loud * 0.13, pan: 0.18, let: 0.4 });
     if (lead === "kalimba") {
       this.bent(pitch, time, { ratio: 2.76, bend: 0.5, fade: 0.34, long: long + 0.3, loud: loud * 0.28, pan: -0.16, let: 0.3 });

@@ -9,12 +9,12 @@ import { Composer, type Bar, type Chord, type Manner } from "./tunes";
 
 /** How it sounds in each of the scenes. */
 export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air }>> = {
-  train: { key: 7, mode: "major", tempo: 78, leads: ["horn", "kalimba", "flute"], busy: 0.7, swing: 0.62, air: "rails" },
-  deep: { key: 2, mode: "dorian", tempo: 66, leads: ["glass", "bells"], busy: 0.25, swing: 0.56, air: "sea" },
-  tower: { key: 5, mode: "major", tempo: 82, leads: ["kalimba", "bells", "horn"], busy: 0.8, swing: 0.6, air: "wind" },
-  rain: { key: 9, mode: "minor", tempo: 70, leads: ["horn", "bells", "flute"], busy: 0.65, swing: 0.63, air: "rain" },
-  worlds: { key: 3, mode: "lydian", tempo: 72, leads: ["glass", "bells", "flute"], busy: 0.35, swing: 0.55, air: "space" },
-  works: { key: 0, mode: "major", tempo: 80, leads: ["kalimba", "flute"], busy: 0.6, swing: 0.6, air: "room" },
+  train: { key: 7, modes: ["major", "lydian", "dorian"], tempo: 78, leads: ["horn", "kalimba", "flute", "guitar"], arps: ["guitar", "kalimba"], busy: 0.7, swing: 0.62, air: "rails" },
+  deep: { key: 2, modes: ["dorian", "minor", "lydian"], tempo: 66, leads: ["glass", "bells", "vibes"], arps: ["box", "glass", "vibes"], busy: 0.25, swing: 0.56, air: "sea" },
+  tower: { key: 5, modes: ["major", "lydian"], tempo: 82, leads: ["kalimba", "bells", "horn", "guitar"], arps: ["kalimba", "guitar", "box"], busy: 0.8, swing: 0.6, air: "wind" },
+  rain: { key: 9, modes: ["minor", "dorian"], tempo: 70, leads: ["horn", "vibes", "flute", "guitar"], arps: ["vibes", "guitar"], busy: 0.65, swing: 0.63, air: "rain" },
+  worlds: { key: 3, modes: ["lydian", "major"], tempo: 72, leads: ["glass", "bells", "flute", "box"], arps: ["box", "glass"], busy: 0.35, swing: 0.55, air: "space" },
+  works: { key: 0, modes: ["major", "dorian"], tempo: 80, leads: ["kalimba", "flute", "box", "vibes"], arps: ["box", "kalimba"], busy: 0.6, swing: 0.6, air: "room" },
 };
 
 /** What isn't tied to anything seen to the moment falls in with the music. */
@@ -107,9 +107,24 @@ export class Sound {
     this.band.noise(noise, how, this.chord, at + 0.004, 1 / this.anchor.pace);
   }
 
+  /** The scene sets out for another: fewer play, and what they play begins to be like that of the other. */
+  travel(scene: SaverId): void {
+    this.composer.turnTo(MANNERS[scene], true);
+  }
+  /** It is in sight now, and to be heard. */
+  near(scene: SaverId): void {
+    this.band.place(MANNERS[scene].air, 9);
+  }
+  /** It is there, on the way there or at once. */
   goTo(scene: SaverId): void {
     this.composer.turnTo(MANNERS[scene]);
-    this.band.place(MANNERS[scene].air);
+    this.near(scene);
+  }
+
+  /** How much of the night there is in the picture, 0 to 1. */
+  set night(value: number) {
+    this.composer.night = value;
+    this.band.night = value;
   }
 
   /** How much is being done, 0 to 1: more of it brings more players in. */

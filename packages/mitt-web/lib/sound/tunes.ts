@@ -1,22 +1,26 @@
-import { clamp, dice } from "../savers/field";
+import { clamp, dice, lerp } from "../savers/field";
 
-// Writes the music, bar by bar, for as long as somebody listens. There is no
-// loop in it: chords go where chords like to go, a small tune is thought of
-// for every part and then turned over, answered and left out, and which
-// players are in changes from one part to the next. Notes only, no sound:
-// see band.ts for who plays them.
+// Writes the music, bar by bar, for as long as somebody listens. It is one
+// piece and has no parts: nothing in it ever changes all at once. Players come
+// in and go out one at a time, softly, a chord of the round is exchanged for
+// another, a tune is turned over, handed on and minutes later remembered. The
+// key wanders, and every time there is a way that leads there. Notes only, no
+// sound: see band.ts for who plays them.
 
 export type Mode = "major" | "minor" | "dorian" | "lydian";
-export type Lead = "bells" | "flute" | "kalimba" | "horn" | "glass";
+export type Tone = "bells" | "flute" | "kalimba" | "horn" | "glass" | "box" | "guitar" | "vibes";
 
 /** How the music is for one of the scenes. */
 export interface Manner {
+  /** Where it begins; from there on it goes where it likes. */
   readonly key: number;
-  readonly mode: Mode;
+  readonly modes: ReadonlyArray<Mode>;
   /** Beats a minute. */
   readonly tempo: number;
-  readonly leads: ReadonlyArray<Lead>;
-  /** How much of it there is, 0 to 1: how many notes, how often the drums. */
+  /** Who sings, and who goes up and down under that. */
+  readonly leads: ReadonlyArray<Tone>;
+  readonly arps: ReadonlyArray<Tone>;
+  /** How much of it there is, 0 to 1. */
   readonly busy: number;
   /** How late the second of two short notes is: 0.5 is not at all. */
   readonly swing: number;
@@ -57,10 +61,27 @@ export function chordOn(key: number, mode: Mode, step: number): Chord {
   return { root: mod(key + root), tones, tune: all.filter((note) => tones.includes(note) || !tones.includes(mod(note - 1))) };
 }
 
-export type Voice = "keys" | "pad" | "bass" | "lead";
+/** The one that wants to go home to `key`: on its fifth, with the note that leads there. */
+function dominant(key: number, mode: Mode): Chord {
+  const dark = mode === "minor" || mode === "dorian";
+  const root = mod(key + 7);
+  const tones = [0, 4, 7, 10, ...(dark ? [] : [14])].map((interval) => mod(root + interval));
+  const scale = (dark ? [0, 2, 3, 5, 7, 8, 11] : SCALES.major).map((semitone) => mod(key + semitone));
+  return { root, tones, tune: scale.filter((note) => tones.includes(note) || !tones.includes(mod(note - 1))) };
+}
+/** Out of another drawer: the fourth gone dark, or the step under home. Both go home. */
+function borrowed(key: number, which: 0 | 1): Chord {
+  const root = mod(key + (which ? 10 : 5));
+  const tones = (which ? [0, 4, 7, 10, 14] : [0, 3, 7, 9, 14]).map((interval) => mod(root + interval));
+  return { root, tones, tune: [...new Set([...tones, mod(root + (which ? 9 : 5))])].sort((a, b) => a - b) };
+}
+
+export type Voice = "keys" | "pad" | "strings" | "bass" | "arp" | "lead" | "answer";
 export type Drum = "kick" | "snare" | "rim" | "hat" | "open" | "shaker";
 export interface Note {
   readonly voice: Voice;
+  /** What it is played on, where there is a choice. */
+  readonly by?: Tone;
   /** Beats from the start of the bar, and how many it lasts. */
   readonly at: number;
   readonly long: number;
@@ -77,9 +98,6 @@ export interface Bar {
   readonly chord: Chord;
   readonly notes: ReadonlyArray<Note>;
   readonly hits: ReadonlyArray<Hit>;
-  readonly lead: Lead;
-  /** The first of a part. */
-  readonly opens: boolean;
 }
 
 interface Motif {
@@ -88,16 +106,34 @@ interface Motif {
   /** So many steps up or down from the one before. */
   readonly steps: ReadonlyArray<number>;
 }
-type Player = "keys" | "pad" | "bass" | "drums" | "lead";
-/** Who is in, for a part. */
-const CASTS: ReadonlyArray<ReadonlyArray<Player>> = [
-  ["keys", "pad", "bass", "drums", "lead"],
-  ["keys", "bass", "drums"],
-  ["pad", "lead"],
-  ["keys", "bass", "drums", "lead"],
-  ["keys", "pad", "lead", "bass"],
-  ["pad", "bass", "drums", "lead"],
-  ["keys", "pad"],
+/** Somebody who sings, on something, about so high. */
+interface Singer {
+  readonly by: Tone;
+  high: number;
+  last: number;
+}
+
+export type Player = "keys" | "pad" | "strings" | "arp" | "bass" | "beat" | "hats" | "lead" | "answer";
+interface Seat {
+  on: boolean;
+  /** How much of them is heard, 0 to 1: nobody just begins. */
+  much: number;
+  /** Bars since they came or went. */
+  bars: number;
+}
+/** How much must be going on for each to want to join. */
+const WANTS: Readonly<Record<Player, number>> = { pad: 0, keys: 0, strings: 0, arp: 0, lead: 0, bass: 0.18, hats: 0.3, beat: 0.36, answer: 0.32 };
+/** Who plays while it is under way from one place to another. */
+const TRAVELLERS: ReadonlyArray<Player> = ["pad", "strings", "arp"];
+/** What becomes of four bars of a tune: itself, itself seen otherwise, what goes with it, the end of it, or nothing. */
+const LINES: ReadonlyArray<ReadonlyArray<"a" | "other" | "b" | "end" | undefined>> = [
+  ["a", "b", "other", undefined],
+  ["a", undefined, "other", "end"],
+  ["a", "other", "b", undefined],
+  [undefined, "a", undefined, "b"],
+  ["a", undefined, undefined, "end"],
+  ["a", "other", "other", "end"],
+  ["b", undefined, "a", undefined],
 ];
 /** When the chords are struck, in a bar. */
 const COMPS: ReadonlyArray<ReadonlyArray<readonly [at: number, long: number]>> = [
@@ -119,53 +155,88 @@ const BASSES: ReadonlyArray<ReadonlyArray<readonly [at: number, long: number, wh
 ];
 const KICKS: ReadonlyArray<ReadonlyArray<number>> = [[0, 2.5], [0, 0.75, 2.5], [0, 1.75, 2.5], [0, 2.25], [0, 2.75, 3.5], [0, 1.5, 2.5]];
 
+/** The most the tempo changes from one bar to the next, in beats a minute. */
+const GLIDE = 1.5;
+
 export class Composer {
   private readonly random: () => number;
   private manner: Manner;
   private coming: Manner | undefined;
+  /** What of a manner has no edges: it goes over from one into the next. */
+  private pace: number;
+  private late: number;
+  private busy: number;
   private key: number;
   private mode: Mode;
-  /** Of the part that is on. */
-  private left = 0;
+  /** The chords there are for now, round and round, and those that are certain to come. */
+  private road: number[];
+  private readonly ahead: Chord[] = [];
+  private stayed = 0;
+  private stays = 24;
   private bars = 0;
-  private parts = 0;
-  private cast = CASTS[6]!;
-  private castWas = -1;
-  private road: number[] = [0];
-  private at = 0;
+  /** How much there is of everything goes up and down like a tide, over minutes. */
+  private tide = { from: 0.25, to: 0.55, at: 0, long: 14 };
+  private readonly seats: Record<Player, Seat>;
+  private rested = 0;
   private motif: Motif;
+  private other: Motif;
   private readonly known: Motif[] = [];
-  private lead: Lead;
+  private line = LINES[0]!;
+  private singer: Singer;
+  private second: Singer;
+  /** Up and down through the chord, in rounds that are seldom as long as a bar. */
+  private round: Array<number | undefined> = [];
+  private step = 0;
+  private plucks: Tone;
   private comp = COMPS[0]!;
   private bass = BASSES[0]!;
   private kick = KICKS[0]!;
-  private rim = false;
+  private rim = true;
   private hats = 0;
   private keysAt: ReadonlyArray<number> = [57, 60, 64, 67];
-  private last = 76;
+  private top = 76;
   /** How much the work itself is at, 0 to 1. */
   energy = 0.5;
+  /** How much of the night there is in the picture, 0 to 1. */
+  night = 0;
 
   constructor(manner: Manner, seed: number) {
     this.manner = manner;
     this.random = dice(seed);
     this.key = manner.key;
-    this.mode = manner.mode;
-    this.lead = manner.leads[0]!;
+    this.mode = this.pick(manner.modes);
+    [this.pace, this.late, this.busy] = [manner.tempo, manner.swing, manner.busy];
+    this.road = this.roadFrom(0);
+    const seat = (on: boolean): Seat => ({ on, much: on ? 0.6 : 0, bars: 9 });
+    this.seats = { pad: seat(true), keys: seat(false), strings: seat(false), arp: seat(true), bass: seat(false), beat: seat(false), hats: seat(false), lead: seat(false), answer: seat(false) };
     this.motif = this.think();
+    this.other = this.turn(this.motif);
+    this.singer = this.somebody();
+    this.second = this.somebody();
+    this.plucks = this.pick(manner.arps);
+    this.wind();
   }
 
-  /** Goes over to another manner, at the next part. */
-  turnTo(manner: Manner): void {
+  /**
+   * Goes over to another manner, little by little. `under way`: it isn't there
+   * yet, and until it has arrived only few play.
+   */
+  turnTo(manner: Manner, underWay = false): void {
+    this.travels = underWay;
+    if (manner === (this.coming ?? this.manner)) return;
     this.coming = manner;
-    this.left = Math.min(this.left, 1);
+    // What the bass is already on its way to stays; the rest is thought of anew.
+    this.ahead.length = Math.min(this.ahead.length, 1);
   }
+  private travels = false;
 
+  /** Beats a minute, for the bar that was written last. */
   get tempo(): number {
-    return this.manner.tempo;
+    return this.pace;
   }
-  get swing(): number {
-    return this.manner.swing;
+  /** Who is in, and how much of each is heard. */
+  get playing(): ReadonlyArray<Player> {
+    return (Object.keys(this.seats) as Player[]).filter((player) => this.seats[player].much > 0);
   }
 
   private pick<T>(of: ReadonlyArray<T>): T {
@@ -173,6 +244,60 @@ export class Composer {
   }
   private chance(share: number): boolean {
     return this.random() < share;
+  }
+
+  // ── The chords ─────────────────────────────────────────────────────────
+
+  private roadFrom(step: number): number[] {
+    const goes = GOES[this.mode];
+    const road = [step];
+    while (road.length < 4) road.push(this.pick(goes[road[road.length - 1]!]!));
+    return road;
+  }
+
+  /** One of the chords is another now, and still goes with those beside it. */
+  private exchange(): void {
+    const goes = GOES[this.mode];
+    const place = Math.floor(this.random() * 4);
+    const [before, after] = [this.road[mod(place - 1, 4)]!, this.road[(place + 1) % 4]!];
+    const open = Object.keys(goes).map(Number).filter((step) => step !== this.road[place] && goes[before]!.includes(step));
+    const fits = open.filter((step) => goes[step]!.includes(after));
+    if (open.length) this.road[place] = this.pick(fits.length ? fits : open);
+  }
+
+  /** The four bars after those that are known. */
+  private plan(): void {
+    const { key, mode } = this;
+    this.stayed += 4;
+    if (this.coming || this.stayed > this.stays) {
+      // Off to another key, by way of the two chords that lead there. What the
+      // next scene is like comes with it; the music itself goes on.
+      const near = this.pick([5, 7, 5, 7, 3, 9, 10, 2]);
+      if (this.coming) this.manner = this.coming;
+      this.coming = undefined;
+      this.mode = this.pick(this.manner.modes);
+      this.key = mod(key + near);
+      if (this.chance(0.5)) this.ahead.push(chordOn(key, mode, this.road[0]!), chordOn(key, mode, this.road[1]!));
+      this.ahead.push(chordOn(this.key, this.mode === "lydian" ? "major" : this.mode, 1), dominant(this.key, this.mode));
+      this.road = this.roadFrom(this.chance(0.8) ? 0 : 5 in GOES[this.mode] ? 5 : 0);
+      this.stayed = 0;
+      this.stays = 16 + Math.floor(this.random() * 28);
+      return;
+    }
+    if (this.chance(0.6)) this.exchange();
+    this.road.forEach((step, place) => {
+      const home = this.road[(place + 1) % 4] === 0;
+      const bright = mode === "major" || mode === "lydian";
+      this.ahead.push(home && bright && (step === 3 || step === 4) && this.chance(0.3) ? borrowed(key, this.chance(0.5) ? 0 : 1) : home && step === 4 && this.chance(0.5) ? dominant(key, mode) : chordOn(key, mode, step));
+    });
+  }
+
+  // ── The tunes ──────────────────────────────────────────────────────────
+
+  private somebody(not?: Tone): Singer {
+    const open = this.manner.leads.filter((tone) => tone !== not);
+    const high = 71 + this.random() * 9;
+    return { by: this.pick(open.length ? open : this.manner.leads), high, last: Math.round(high) };
   }
 
   /** A small tune, not yet on any note. */
@@ -200,7 +325,7 @@ export class Composer {
     if (how === 0) return { ...motif, steps: motif.steps.map((step) => -step) };
     if (how === 1) return { ...motif, steps: [0, ...motif.steps.slice(1).reverse()] };
     if (how === 2 && motif.when.length > 2) return { when: motif.when.slice(0, -1), steps: motif.steps.slice(0, -1) };
-    if (how === 3) return { ...motif, when: motif.when.map(([at, long]) => [Math.min(3.75, at + 0.5), long] as const) };
+    if (how === 3 && motif.when[motif.when.length - 1]![0] < 3) return { ...motif, when: motif.when.map(([at, long]) => [at + 0.5, Math.min(long, 3.5 - at)] as const) };
     if (how === 4) {
       // One note more, just before another.
       const place = Math.floor(this.random() * motif.when.length);
@@ -211,132 +336,204 @@ export class Composer {
     return motif;
   }
 
-  private open(): void {
-    if (this.coming) {
-      this.manner = this.coming;
-      this.coming = undefined;
-      this.key = this.manner.key;
-      this.mode = this.manner.mode;
-    } else if (this.parts > 1 && this.chance(0.24)) {
-      // Next door: a fourth up or down, or what shares its notes.
-      this.key = mod(this.key + this.pick([5, 7, 5, 2]));
-    } else if (this.parts > 4 && this.chance(0.3)) this.key = this.manner.key;
-    this.parts++;
-    this.left = this.pick([8, 8, 8, 4, 12]);
-    this.bars = 0;
-    // Four chords, or three and a longer one.
-    const goes = GOES[this.mode];
-    const road = [this.chance(0.62) ? 0 : this.pick(Object.keys(goes).map(Number))];
-    while (road.length < 4) {
-      const was = road[road.length - 1]!;
-      road.push(this.chance(0.14) ? was : this.pick(goes[was]!));
+  /** A new round for whoever goes up and down. */
+  private wind(): void {
+    const long = this.pick([6, 7, 8, 8, 10, 12]);
+    let rung = Math.floor(this.random() * 4);
+    this.round = Array.from({ length: long }, () => {
+      if (this.chance(0.24)) return undefined;
+      rung = clamp(rung + this.pick([1, 1, 2, -1, -2, 3]), 0, 7);
+      return rung;
+    });
+    this.step = 0;
+  }
+
+  // ── Who plays ──────────────────────────────────────────────────────────
+
+  /** How much there should be just now, 0 to 1. */
+  private get level(): number {
+    const { from, to, at, long } = this.tide;
+    const share = at / long;
+    return clamp(lerp(from, to, share * share * (3 - 2 * share)) * 0.78 + this.busy * 0.28 + this.energy * 0.24 - 0.2 - this.night * 0.14);
+  }
+
+  /** Somebody comes in or somebody goes, or, mostly, neither. */
+  private seated(): void {
+    const { seats, level } = this;
+    const all = Object.keys(seats) as Player[];
+    if (++this.tide.at >= this.tide.long) {
+      const from = this.tide.to;
+      // High water comes after low, but not as high, nor as soon, as the last time.
+      this.tide = { from, to: from > 0.45 ? this.random() * 0.36 : 0.5 + this.random() * 0.5, at: 0, long: 14 + Math.floor(this.random() * 30) };
     }
-    this.road = road;
-    // Somebody comes in, somebody goes out.
-    let cast = Math.floor(this.random() * CASTS.length);
-    if (cast === this.castWas) cast = (cast + 1) % CASTS.length;
-    if (this.parts === 1) cast = 6;
-    if (this.parts === 2) cast = 3;
-    // Much to do wants drums, a quiet hour none.
-    if (CASTS[cast]!.includes("drums") && !this.chance(0.35 + this.manner.busy * 0.5 + this.energy * 0.4)) cast = this.pick([2, 4, 6]);
-    this.castWas = cast;
-    this.cast = CASTS[cast]!;
-    this.lead = this.pick(this.manner.leads);
-    this.comp = this.pick(COMPS);
-    this.bass = this.pick(BASSES);
-    this.kick = this.pick(KICKS);
-    this.rim = this.chance(0.45);
-    this.hats = Math.floor(this.random() * 4);
-    // Something new, or something from before that is remembered.
-    this.motif = this.known.length > 1 && this.chance(0.3) ? this.turn(this.pick(this.known)) : this.think();
-    this.known.push(this.motif);
-    if (this.known.length > 8) this.known.shift();
+    for (const player of all) seats[player].bars++;
+    this.rested++;
+    const on = all.filter((player) => seats[player].on);
+    const wish = this.travels ? 3 : clamp(2 + Math.round(level * 6), 2, 8);
+    const go = (player: Player, comes: boolean) => {
+      Object.assign(seats[player], { on: comes, bars: 0 });
+      this.rested = 0;
+    };
+    // Under way the drums stay behind.
+    const stranger = this.travels ? on.find((player) => !TRAVELLERS.includes(player)) : undefined;
+    if (stranger) go(stranger, false);
+    else if (this.rested >= (this.travels ? 1 : 2) && (on.length < wish || (on.length === wish && !this.travels && this.chance(0.32)))) {
+      const free = all.filter((player) => !seats[player].on && seats[player].bars > 3 && level >= WANTS[player] && (!this.travels || TRAVELLERS.includes(player)) && (player !== "answer" || seats.lead.on) && (player !== "beat" || seats.bass.on || seats.keys.on));
+      if (free.length) {
+        // Whoever has waited longest is the likeliest.
+        const player = free.map((one) => [one, this.random() * Math.min(40, seats[one].bars)] as const).reduce((best, one) => (one[1] > best[1] ? one : best))[0];
+        go(player, true);
+        if (player === "lead") this.singer = this.somebody(this.singer.by);
+        if (player === "answer") this.second = this.somebody(this.singer.by);
+        if (player === "arp") {
+          this.plucks = this.pick(this.manner.arps);
+          this.wind();
+        }
+      }
+    } else if (this.rested >= 2 && on.length > wish) {
+      const tired = on.filter((player) => seats[player].bars > 7 && !(player === "pad" && !seats.keys.on) && !(player === "keys" && !seats.pad.on));
+      if (tired.length) go(tired.map((one) => [one, this.random() * seats[one].bars] as const).reduce((best, one) => (one[1] > best[1] ? one : best))[0], false);
+    }
+    // The second goes on with it, where the first leaves off.
+    if (!seats.lead.on && seats.answer.on && seats.lead.much <= 0) {
+      this.singer = this.second;
+      seats.lead = { ...seats.answer };
+      seats.answer = { on: false, much: 0, bars: 0 };
+    }
+    for (const player of all) {
+      const seat = seats[player];
+      seat.much = seat.on ? Math.min(1, seat.much + (player === "beat" || player === "bass" ? 0.5 : 0.34)) : Math.max(0, seat.much - (this.travels ? 0.5 : 0.34));
+    }
+  }
+
+  /** Every four bars one thing or another is a little different. */
+  private vary(): void {
+    if (this.chance(0.35)) this.comp = this.pick(COMPS);
+    if (this.chance(0.35)) this.bass = this.pick(BASSES);
+    const what = Math.floor(this.random() * 6);
+    if (what === 0) this.kick = this.pick(KICKS);
+    else if (what === 1) this.rim = this.chance(0.4 + this.night * 0.4);
+    else if (what === 2) this.hats = Math.floor(this.random() * 4);
+    this.line = this.pick(LINES);
+    if (this.chance(0.28)) {
+      // Something new, or something from long ago that comes back.
+      this.known.push(this.motif);
+      if (this.known.length > 24) this.known.shift();
+      this.motif = this.known.length > 5 && this.chance(0.4) ? this.turn(this.known[Math.floor(this.random() * (this.known.length - 4))]!) : this.think();
+      this.other = this.chance(0.5) ? this.think() : this.turn(this.turn(this.motif));
+    } else if (this.chance(0.5)) this.motif = this.turn(this.motif);
+    for (const singer of [this.singer, this.second]) singer.high = clamp(singer.high + (this.random() - 0.5) * 5, 70, 81);
   }
 
   /** The bar that comes now. */
   next(): Bar {
-    const opens = this.left <= 0;
-    if (opens) this.open();
-    const chordAt = (bar: number) => chordOn(this.key, this.mode, this.road[mod(bar, this.road.length)]!);
-    // The way home may be another the second time round.
-    if (this.bars === 4 && this.chance(0.55)) this.road = [...this.road.slice(0, 3), this.pick(GOES[this.mode][this.road[2]!]!)];
-    const chord = chordAt(this.bars);
-    const after = chordAt(this.bars + 1);
+    const { seats, manner } = this;
+    const place = this.bars % 4;
+    if (place === 0 && this.bars) this.vary();
+    this.seated();
+    while (this.ahead.length < 2) this.plan();
+    const chord = this.ahead.shift()!;
+    const after = this.ahead[0]!;
+    const wants = (this.coming ?? manner).tempo * (0.975 + this.level * 0.05) * (1 - this.night * 0.035);
+    this.pace += clamp(wants - this.pace, -GLIDE, GLIDE);
+    this.late += (manner.swing - this.late) * 0.15;
+    this.busy += (manner.busy - this.busy) * 0.15;
+
     const notes: Note[] = [];
     const hits: Hit[] = [];
-    const human = (loud: number) => clamp(loud * (0.88 + this.random() * 0.24));
+    const human = (loud: number, much: number) => clamp(loud * (0.88 + this.random() * 0.24) * much, 0.01, 1);
     const swung = (at: number) => {
       // Of two eighths the second comes late, and so do sixteenths, by half as much.
       const half = at % 1;
-      return half === 0.5 ? at + (this.manner.swing - 0.5) * 0.5 : half === 0.25 || half === 0.75 ? at + (this.manner.swing - 0.5) * 0.34 : at;
+      return half === 0.5 ? at + (this.late - 0.5) * 0.5 : half === 0.25 || half === 0.75 ? at + (this.late - 0.5) * 0.34 : at;
     };
-    const lastBar = this.left === 1;
 
     this.keysAt = voice(chord, this.keysAt);
-    if (this.cast.includes("pad")) for (const pitch of this.keysAt) notes.push({ voice: "pad", at: 0, long: 4.2, pitch, loud: human(0.5) });
-    if (this.cast.includes("keys")) {
+    if (seats.pad.much) for (const pitch of this.keysAt) notes.push({ voice: "pad", at: 0, long: 4.2, pitch, loud: human(0.5, seats.pad.much) });
+    if (seats.strings.much) {
+      // One long line over it all, that moves as little as it can.
+      const near = Array.from({ length: 17 }, (_, index) => 69 + index).filter((pitch) => chord.tones.slice(1).includes(mod(pitch)));
+      this.top = near.reduce((best, pitch) => (Math.abs(pitch - this.top) + (pitch === this.top ? 1.2 : 0) < Math.abs(best - this.top) + (best === this.top ? 1.2 : 0) ? pitch : best));
+      notes.push({ voice: "strings", at: 0, long: 4.3, pitch: this.top, loud: human(0.5, seats.strings.much) });
+      if (this.chance(0.4)) notes.push({ voice: "strings", at: 0, long: 4.3, pitch: near.reduce((best, pitch) => (Math.abs(pitch - this.top + 7) < Math.abs(best - this.top + 7) ? pitch : best)) - 12, loud: human(0.4, seats.strings.much) });
+    }
+    if (seats.keys.much) {
       const comp = this.chance(0.75) ? this.comp : this.pick(COMPS);
-      for (const [index, [at, long]] of comp.entries()) for (const [place, pitch] of this.keysAt.entries()) {
+      for (const [index, [at, long]] of comp.entries()) for (const [finger, pitch] of this.keysAt.entries()) {
         // Not always the whole hand.
-        if (index > 0 && place === 0 && this.chance(0.5)) continue;
-        notes.push({ voice: "keys", at: swung(at) + place * 0.018 + this.random() * 0.012, long, pitch, loud: human(index ? 0.44 : 0.56) });
+        if (index > 0 && finger === 0 && this.chance(0.5)) continue;
+        notes.push({ voice: "keys", at: swung(at) + finger * 0.018 + this.random() * 0.012, long, pitch, loud: human(index ? 0.44 : 0.56, seats.keys.much) });
       }
     }
-    if (this.cast.includes("bass")) {
+    if (seats.bass.much) {
       const low = (note: number) => 33 + mod(note - 33);
       const root = low(chord.root);
-      const fifth = chord.tones[2]!;
       for (const [at, long, what] of this.chance(0.8) ? this.bass : this.pick(BASSES)) {
-        const pitch = what === "root" ? root : what === "octave" ? root + 12 : what === "fifth" ? low(fifth) : low(after.root);
-        notes.push({ voice: "bass", at: swung(at), long, pitch, loud: human(at ? 0.6 : 0.75) });
+        const pitch = what === "root" ? root : what === "octave" ? root + 12 : what === "fifth" ? low(chord.tones[2]!) : low(after.root);
+        notes.push({ voice: "bass", at: swung(at), long, pitch, loud: human(at ? 0.6 : 0.75, seats.bass.much) });
       }
     }
-    if (this.cast.includes("lead")) this.sing(chord, notes, human, swung, lastBar);
-    if (this.cast.includes("drums") && !(opens && this.chance(0.3))) this.drum(hits, human, swung, lastBar);
+    if (seats.arp.much) {
+      const rungs = Array.from({ length: 34 }, (_, index) => 57 + index).filter((pitch) => chord.tones.includes(mod(pitch)));
+      if (this.chance(0.4)) this.round[Math.floor(this.random() * this.round.length)] = this.chance(0.25) ? undefined : Math.floor(this.random() * 8);
+      for (let half = 0; half < 8; half++) {
+        const rung = this.round[this.step++ % this.round.length];
+        if (rung === undefined) continue;
+        notes.push({ voice: "arp", by: this.plucks, at: swung(half / 2) + this.random() * 0.01, long: 0.9, pitch: rungs[rung]!, loud: human(half % 2 ? 0.34 : 0.44, seats.arp.much) });
+      }
+    }
+    const says = this.line[place];
+    if (seats.lead.much && says) this.sing("lead", this.singer, says === "a" ? this.motif : says === "b" ? this.other : says === "end" ? tailOf(this.motif) : this.turn(this.motif), chord, notes, (loud) => human(loud, seats.lead.much), swung);
+    // The second speaks when the first is quiet: the end of what was said, and what it thinks of it.
+    if (seats.answer.much && !says && this.chance(0.85)) this.sing("answer", this.second, this.turn(this.chance(0.6) ? tailOf(this.motif) : this.other), chord, notes, (loud) => human(loud * 0.86, seats.answer.much), swung);
+    this.drum(hits, human, swung, this.bars % 8 === 7 && this.chance(0.6));
     this.bars++;
-    this.left--;
-    return { chord, notes, hits, lead: this.lead, opens };
+    return { chord, notes, hits };
   }
 
-  private sing(chord: Chord, notes: Note[], human: (loud: number) => number, swung: (at: number) => number, last: boolean): void {
-    // Says something, says it again a little otherwise, and is quiet.
-    const place = this.bars % 4;
-    if (place === 3 && !this.chance(0.3)) return;
-    if (place === 1 && this.chance(0.45 - this.energy * 0.25)) return;
-    const motif = place === 0 ? this.motif : this.turn(this.motif);
+  private sing(voice: "lead" | "answer", singer: Singer, motif: Motif, chord: Chord, notes: Note[], human: (loud: number) => number, swung: (at: number) => number): void {
     const steps = ladder(chord.tune);
     const chordal = ladder(chord.tones);
     const near = (rungs: ReadonlyArray<number>, pitch: number) => rungs.reduce((best, one) => (Math.abs(one - pitch) < Math.abs(best - pitch) ? one : best));
-    // It comes back to the middle of where it can sing.
-    let index = steps.indexOf(near(chordal, this.last * 0.5 + 76 * 0.5));
+    // It comes back to about where it is at home.
+    let index = steps.indexOf(near(steps, near(chordal, singer.last * 0.5 + singer.high * 0.5)));
     motif.when.forEach(([at, long], one) => {
+      if (at > 3.9) return;
       index = clamp(index + motif.steps[one]!, 0, steps.length - 1);
       let pitch = steps[index]!;
       if (long >= 1 || at % 2 === 0) pitch = near(chordal, pitch);
-      index = steps.indexOf(pitch);
-      if (at + (last ? 0.5 : 0) > 3.9) return;
-      notes.push({ voice: "lead", at: swung(at) + this.random() * 0.015, long, pitch, loud: human(at % 1 === 0 ? 0.62 : 0.5) });
-      this.last = pitch;
+      index = steps.indexOf(near(steps, pitch));
+      notes.push({ voice, by: singer.by, at: swung(at) + this.random() * 0.015, long, pitch, loud: human(at % 1 === 0 ? 0.62 : 0.5) });
+      singer.last = pitch;
     });
   }
 
-  private drum(hits: Hit[], human: (loud: number) => number, swung: (at: number) => number, last: boolean): void {
-    const add = (drum: Drum, at: number, loud: number) => hits.push({ drum, at: swung(at), loud: human(loud) });
-    for (const at of this.kick) if (at === 0 || this.chance(0.9)) add("kick", at, at === 0 ? 0.9 : 0.68);
-    // Somewhat behind, as if it had been thinking of something else.
-    for (const at of [1, 3]) hits.push({ drum: this.rim ? "rim" : "snare", at: at + 0.02 + this.random() * 0.012, loud: human(0.62) });
-    if (this.chance(0.3)) add(this.rim ? "rim" : "snare", this.pick([1.75, 2.25, 3.75]), 0.16);
-    const thin = this.hats === 3;
+  private drum(hits: Hit[], human: (loud: number, much: number) => number, swung: (at: number) => number, fill: boolean): void {
+    const { beat, hats } = this.seats;
+    const add = (drum: Drum, at: number, loud: number, much: number) => hits.push({ drum, at: swung(at), loud: human(loud, much) });
+    const back = this.rim ? "rim" : "snare";
+    if (beat.much) {
+      for (const at of this.kick) if (at === 0 || this.chance(0.9)) add("kick", at, at === 0 ? 0.9 : 0.68, beat.much);
+      // Somewhat behind, as if it had been thinking of something else.
+      for (const at of [1, 3]) hits.push({ drum: back, at: at + 0.02 + this.random() * 0.012, loud: human(0.62, beat.much) });
+      if (this.chance(0.3)) add(back, this.pick([1.75, 2.25, 3.75]), 0.16, beat.much);
+      if (fill) for (const at of this.pick([[3.25, 3.5, 3.75], [2.5, 3.5], [3.5]])) add("snare", at, 0.3 + at * 0.05, beat.much);
+    }
+    if (!hats.much) return;
     for (let half = 0; half < 8; half++) {
       const at = half / 2;
-      if (thin && half % 2) continue;
-      if (this.chance(0.06)) continue;
-      add(this.hats === 2 ? "shaker" : "hat", at, half % 2 ? 0.26 : 0.4);
-      if (this.hats === 1 && this.chance(0.16 + this.energy * 0.2)) add("hat", at + 0.25, 0.15);
+      if ((this.hats === 3 && half % 2) || this.chance(0.06)) continue;
+      add(this.hats === 2 ? "shaker" : "hat", at, half % 2 ? 0.26 : 0.4, hats.much);
+      if (this.hats === 1 && this.chance(0.16 + this.energy * 0.2)) add("hat", at + 0.25, 0.15, hats.much);
     }
-    if (this.chance(0.16)) add("open", 3.5, 0.24);
-    if (last) for (const at of this.pick([[3.25, 3.5, 3.75], [2.5, 3.5], [3.5]])) add("snare", at, 0.3 + at * 0.05);
+    if (this.chance(0.16)) add("open", 3.5, 0.24, hats.much);
   }
+}
+
+/** The last of a tune, and a little longer. */
+function tailOf({ when, steps }: Motif): Motif {
+  const from = Math.max(0, when.length - 2);
+  return { when: when.slice(from).map(([at, long], index, { length }) => [at, index === length - 1 ? Math.min(4 - at, long + 1) : long] as const), steps: [0, ...steps.slice(from + 1)] };
 }
 
 /** Every pitch of these where a tune is sung. */

@@ -94,3 +94,27 @@ export function roomOf(rate: number, seconds: number, seed: number): Sample {
   const low = under(3_400, rate);
   return make(seconds, rate, (t) => low(random() * 2 - 1) * Math.exp(-t * (4.6 / seconds)) * Math.min(1, t * 90) * 0.6);
 }
+
+/** A string that is plucked: a little noise that goes round and round, and gets duller each time. */
+export function stringOf(rate: number, hertz: number): Sample {
+  const random = dice(Math.round(hertz));
+  // The filter in the round is half a sample long itself.
+  const long = rate / hertz - 0.5;
+  const whole = Math.floor(long);
+  const rest = long - whole;
+  const finger = under(2_600, rate);
+  const round = new Float32Array(whole + 1).map(() => finger(random() * 2 - 1));
+  let [place, last] = [0, 0];
+  let most = 0;
+  const sample = make(1.9, rate, (t) => {
+    const next = (place + 1) % round.length;
+    const came = round[place]! * rest + round[next]! * (1 - rest);
+    const kept = (came + last) * 0.5 * 0.9965;
+    last = came;
+    round[place] = kept;
+    place = next;
+    most = Math.max(most, Math.abs(kept));
+    return kept * Math.min(1, t * 700) * Math.exp(-t * 1.3);
+  });
+  return sample.map((value) => (value / most) * 0.9);
+}

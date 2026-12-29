@@ -4,6 +4,8 @@ import { GLOVES, MITT } from "../lib/mitt/gloves";
 import { Actor } from "../lib/savers/actor";
 import { Field } from "../lib/savers/field";
 import { RHYTHM, type Noise } from "../lib/savers/noises";
+import { Passage } from "../lib/savers/passage";
+import { kindAt, Pieces } from "../lib/savers/pieces";
 import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
 import type { Moment, Show, Size } from "../lib/savers/scene";
 import { MANNERS } from "../lib/sound/sound";
@@ -38,6 +40,46 @@ for (const saver of SAVERS) {
           assert.equal(clear(field), 0, `at ${t}`);
         },
       });
+    });
+
+    test("is always somewhere else", () => {
+      const show = saver.begin(DESK, MITT, 11);
+      const seen: Uint32Array[] = [];
+      for (let minute = 0; minute < 40; minute += 8) {
+        play(show, 480, { from: minute * 60 });
+        const field = new Field(DESK.width, DESK.height);
+        show.paint(field, true);
+        for (const before of seen) {
+          const other = field.cells.reduce((count, cell, index) => count + (cell === before[index] ? 0 : 1), 0) / field.cells.length;
+          assert.ok(other > 0.3, `minute ${minute}: ${other.toFixed(2)} of it is new`);
+        }
+        seen.push(field.cells);
+      }
+    });
+
+    test("there is a way from it to any other, and no hole in it", () => {
+      for (const [index, other] of SAVERS.filter(({ id }) => id !== saver.id).entries()) {
+        // Every other time in haste, and on a phone.
+        const haste = index % 2 === 1;
+        const size = haste ? PHONE : DESK;
+        const field = new Field(size.width, size.height);
+        const from = saver.begin(size, MITT, index);
+        play(from, 20 + index * 40);
+        const to = other.begin(size, MITT, index + 1, from.day);
+        const way = new Passage(size, MITT, index, { id: saver.id, show: from }, { id: other.id, show: to }, haste);
+        let next = 0;
+        play({ ...from, go: (moment) => way.go(moment) } as Show, 60, {
+          dt: 0.1,
+          each: () => {
+            if (way.over || way.share < next) return;
+            next += 0.07;
+            way.paint(field, false);
+            assert.equal(clear(field), 0, `to ${other.id}, at ${way.share.toFixed(2)}`);
+            assert.ok(Number.isFinite(way.glove.x) && Number.isFinite(way.glove.y));
+          },
+        });
+        assert.ok(way.over, `to ${other.id}`);
+      }
     });
 
     test("fits a phone, and any glove", () => {
@@ -98,20 +140,64 @@ describe("which one is on", () => {
   const moment = (dt: number): Moment => ({ t: 0, dt, beat: 0, pace: 1, say: () => undefined, work: { seconds: 0, steps: 0, edits: 0 } });
   const small: Size = { width: 192, height: 108 };
 
-  test("they take turns, one dissolving into the next", () => {
-    const reel = new Reel(small, MITT, "any", 0, "train");
+  test("it goes on and on, never back to where it was lately", () => {
+    const reel = new Reel(small, MITT, "any", 4, "train");
     const field = new Field(small.width, small.height);
-    const seen = [reel.saver.id];
-    for (let minute = 0; minute < 80; minute += 0.05) {
-      reel.go(moment(3));
+    const seen: string[] = [reel.saver.id];
+    const bound = new Set<string>();
+    for (let time = 0; time < 9_000; time += reel.bound ? 0.5 : 3) {
+      reel.go(moment(reel.bound ? 0.5 : 3));
+      if (reel.bound) bound.add(`${seen.length} ${reel.bound.id}`);
       if (reel.saver.id !== seen[seen.length - 1]) seen.push(reel.saver.id);
     }
-    assert.deepEqual(seen.slice(0, 7), [...SAVERS.map(({ id }) => id), "train"]);
+    assert.ok(seen.length > 14, seen.join(" "));
+    seen.forEach((id, index) => assert.ok(!seen.slice(Math.max(0, index - 3), index).includes(id), `${id} again: ${seen.join(" ")}`));
+    assert.equal(new Set(seen).size, SAVERS.length);
+    // Never there without having gone there.
+    assert.ok(bound.size >= seen.length - 1);
+
+    // And back, when the person wants that.
+    while (reel.bound) reel.go(moment(0.2));
+    const [before, here] = [seen[seen.length - 2], reel.saver.id];
     reel.turn(-1);
-    reel.go(moment(1));
-    reel.paint(field, false);
-    assert.equal(clear(field), 0);
-    assert.equal(reel.saver.id, SAVERS[(SAVERS.findIndex(({ id }) => id === seen[seen.length - 1]) - 1 + SAVERS.length) % SAVERS.length]!.id);
+    assert.equal(reel.saver.id, here);
+    assert.equal((reel as Reel).bound?.id, before);
+    while (reel.bound) {
+      reel.go(moment(0.2));
+      reel.paint(field, false);
+      assert.equal(clear(field), 0);
+    }
+    assert.equal(reel.saver.id, before);
+    reel.turn(1, true);
+    assert.equal(reel.saver.id, here);
+  });
+
+  test("the time of day goes along", () => {
+    const reel = new Reel(small, MITT, "any", 2, "rain", 0.5);
+    const { day } = reel;
+    reel.turn(1);
+    while (reel.bound) reel.go(moment(0.2));
+    assert.ok(reel.day - day > 0 && reel.day - day < 0.2, `${day} to ${reel.day}`);
+  });
+
+  test("none is there twice until all have been, nor twice within a little while", () => {
+    for (const kinds of [3, 5, 12, 15]) for (const seed of [0, 7, 91]) {
+      const row = Array.from({ length: kinds * 40 }, (_, index) => kindAt(index - kinds * 9, kinds, seed));
+      for (let round = 0; round < 40; round++) assert.equal(new Set(row.slice(round * kinds, (round + 1) * kinds)).size, kinds);
+      const few = Math.floor(kinds / 3);
+      row.forEach((kind, index) => assert.ok(!row.slice(Math.max(0, index - few), index).includes(kind), `${kinds} kinds, place ${index}`));
+    }
+  });
+
+  test("what is behind is forgotten, and is the same when one comes back", () => {
+    let made = 0;
+    const pieces = new Pieces((index) => (made++, index * 3), 4);
+    for (let index = 0; index < 50; index++) assert.equal(pieces.at(index), index * 3);
+    assert.equal(pieces.at(49), 147);
+    assert.equal(made, 50);
+    assert.equal(pieces.at(0), 0);
+    assert.equal(made, 51);
+    assert.deepEqual([...pieces.between(250, 200, 100)].map(([, at, index]) => [at, index]), [[-50, 2], [50, 3], [150, 4]]);
   });
 
   test("a chosen one stays, until the person turns it", () => {

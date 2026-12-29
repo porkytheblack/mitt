@@ -104,7 +104,7 @@ export function SaverSettings({ onSaver }: { onSaver: (scene?: SaverId) => void 
     >
       <Choice label="Comes on by itself" about="While Mitt works and you leave the page alone. You can start one any time with /saver." value={after} choices={AFTER} onPick={(value) => setAfter(value as SaverAfter)} />
       <Choice label="Music" about="Slow and never twice the same, played by the page itself. What the glove does is part of it. M turns it on and off." value={music} choices={MUSIC} onPick={setMusic} />
-      <Choice label="Scene" value={scene} choices={[["any", "One after the other"], ...SAVERS.map(({ id, name }) => [id, name] as const)]} onPick={(value) => setScene(value as SaverChoice)} />
+      <Choice label="Scene" value={scene} choices={[["any", "All of them, on and on"], ...SAVERS.map(({ id, name }) => [id, name] as const)]} onPick={(value) => setScene(value as SaverChoice)} />
       <div className="looks saver-choices" role="radiogroup" aria-label="Scene">
         {SAVERS.map((saver) => (
           <Scene key={saver.id} saver={saver} chosen={scene === saver.id} onChoose={() => setScene(scene === saver.id ? "any" : saver.id)} onShow={() => onSaver(saver.id)} />
