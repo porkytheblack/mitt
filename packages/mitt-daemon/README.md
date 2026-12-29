@@ -378,6 +378,7 @@ Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "
 | `GET /health` | `{ ok, app }` |
 | `GET /daemon/info` | `{ app, pid, startedAt, plugins }` |
 | `GET /daemon/instances`, `POST {root, create?, knownOnly?}` | projects; opening a folder makes its instance once |
+| `POST /daemon/folders {about}` | a project in a folder made for it, for work that is given none: called after `about`, in the folder `newFolders` says, and marked `made` |
 | `GET /daemon/instances/:id`, `PATCH {settings}` | one project, with `agent.context.summary`; merging settings into `agent.context.settings` |
 | `GET /daemon/instances/:id/trust`, `POST {keys}` | what waits for the person, and allowing it (only offered keys) |
 | `GET /daemon/instances/:id/threads`, `POST {title?, workspace?}` | threads, newest first; a new one, in a provisioned workspace if asked |

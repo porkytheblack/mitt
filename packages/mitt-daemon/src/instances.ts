@@ -6,7 +6,7 @@ import { InvalidRequestError, NotFoundError } from "./errors.js";
 import { InTurn } from "./in-turn.js";
 import type { PluginHost } from "./plugin-host.js";
 import type { TrustItem, Workspace } from "./plugin.js";
-import { rootOf, type Opening } from "./roots.js";
+import { newFolder, rootOf, type Opening } from "./roots.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
 import type { Thread } from "./threads.js";
 
@@ -54,6 +54,8 @@ export class Instances {
     private readonly runtime: FoundryRuntime,
     private readonly app: DaemonApp,
     private readonly plugins: PluginHost,
+    /** Where folders are made for work that is given none. */
+    private readonly newFolders: () => Promise<string>,
   ) {}
 
   async list(): Promise<ProjectInstance[]> {
@@ -76,6 +78,12 @@ export class Instances {
     const root = await rootOf(given, opening, async (folder) => (await found(folder)) !== undefined);
     const instance = (await found(root)) ?? toInstance(await this.create(instanceIdFor(root), root))!;
     return this.refreshSummary(instance);
+  }
+
+  /** A project in a folder made for it, called after what the work is about. */
+  async openNew(about: string): Promise<ProjectInstance> {
+    const root = await newFolder(await this.newFolders(), about);
+    return this.refreshSummary(toInstance(await this.create(instanceIdFor(root), root, { made: true }))!);
   }
 
   /** Rewrites the instance's `summary` when what the app says about it has changed. */
@@ -163,13 +171,13 @@ export class Instances {
     return this.refreshSummary(instance).catch(() => instance);
   }
 
-  private async create(id: string, root: string): Promise<AgentInstance> {
+  private async create(id: string, root: string, more: { readonly made?: true } = {}): Promise<AgentInstance> {
     const made = (await this.app.createInstance?.(root)) ?? {};
     return this.runtime.createAgent(this.app.route, {
       id,
       workspaceId: "local",
       name: made.name ?? basename(root),
-      context: { ...made.context, root },
+      context: { ...made.context, ...more, root },
     });
   }
 }
@@ -177,7 +185,7 @@ export class Instances {
 export function toInstance(agent: AgentInstance): ProjectInstance | undefined {
   const root = agent.context.root;
   if (typeof root !== "string") return undefined;
-  return { id: agent.id, root, name: agent.name ?? basename(root), agent };
+  return { id: agent.id, root, name: agent.name ?? basename(root), ...(agent.context.made === true ? { made: true as const } : {}), agent };
 }
 
 export function threadWorkspaceOf(thread: Conversation): ThreadWorkspace | undefined {

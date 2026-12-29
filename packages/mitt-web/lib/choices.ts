@@ -160,9 +160,10 @@ export function useKitChoice(
   const sessionId = place.kind === "session" ? place.sessionId : null;
   const kits = useKits(projectId, version);
   const { choice, choose, kit: next, setKit } = start;
-  const reach = sessionId ? "session" : next ? "next" : "project";
+  // A folder that isn't there yet can't keep a kit: it is chosen for the session.
+  const reach = sessionId ? "session" : next || start.inNewFolder ? "next" : "project";
   const begunWith = kitSettingOf(session?.settings);
-  const kit = begunWith ? kitOfSession(kits, begunWith, info) : reach === "next" ? kits.of(next) : kits.current;
+  const kit = begunWith ? kitOfSession(kits, begunWith, info) : reach === "next" && next ? kits.of(next) : kits.current;
 
   const { use } = kits;
   const wear = useCallback(

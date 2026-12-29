@@ -104,6 +104,8 @@ export interface ProjectInstance {
   readonly id: string;
   readonly root: string;
   readonly name: string;
+  /** The daemon made its folder, for work that was given none. */
+  readonly made?: true;
   readonly agent: AgentInstance;
 }
 

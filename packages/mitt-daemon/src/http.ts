@@ -89,6 +89,7 @@ function daemonRoutes(services: Services): Route[] {
       const roots = new Set((await instances.list()).map((instance) => instance.root));
       return listFolders(queried(request, "path"), (root) => roots.has(root));
     }),
+    route("POST", "/daemon/folders", async (request) => instances.openNew(textOf(await bodyOf(request), "about"))),
     route("POST", "/daemon/instances", async (request) => {
       const body = await bodyOf(request);
       return instances.open(textOf(body, "root"), { ...flagOf(body, "create"), ...flagOf(body, "knownOnly") });

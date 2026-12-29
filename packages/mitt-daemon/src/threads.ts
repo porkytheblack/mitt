@@ -22,7 +22,7 @@ export interface Thread {
 
 /** A thread among every project's: where it belongs, and whether a run of it is under way. */
 export interface ThreadSummary extends Thread {
-  readonly instance: { readonly id: string; readonly name: string; readonly root: string };
+  readonly instance: Pick<ProjectInstance, "id" | "name" | "root" | "made">;
   /** A run of the thread is queued, working, or waiting on the person. */
   readonly running: boolean;
 }
@@ -72,7 +72,7 @@ export class Threads {
       instances.map(async (instance) =>
         (await this.list(instance)).map((thread) => ({
           ...thread,
-          instance: { id: instance.id, name: instance.name, root: instance.root },
+          instance: { id: instance.id, name: instance.name, root: instance.root, ...(instance.made ? { made: instance.made } : {}) },
           running: working.has(thread.id),
         })),
       ),

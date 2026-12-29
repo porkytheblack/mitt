@@ -62,7 +62,7 @@ The mode belongs to the session. The terminal and the web save it as they send, 
 
 You don't need plan mode to get a plan. In every mode Mitt first works out what you want. A clear, small change it just makes. Work with several steps it writes down as a task list you can see, then carries out without waiting. It stops to show you a plan only when your answer would change what it builds: when the request can mean different things, when there are real alternatives, or when the work would delete or reach beyond what you asked. Plan mode is for when you want a plan and no changes.
 
-`mitt web` asks the daemon to serve the web front and prints its address (port 4151 unless you pass `--port`), with a link to a new session in the project you ran it in. The page covers every project: recent sessions down the side, a new session in any folder or [repository on GitHub](#a-repository-on-github), and beside a session its workspace, the files it changed, its git state and what is running. It stays up after the command returns, until `mitt web stop` or `mitt daemon stop`.
+`mitt web` asks the daemon to serve the web front and prints its address (port 4151 unless you pass `--port`), with a link to a new session in the project you ran it in. The page covers every project: recent sessions down the side, a new session in any folder, [a new one](#a-new-folder) or [a repository on GitHub](#a-repository-on-github), and beside a session its workspace, the files it changed, its git state and what is running. It stays up after the command returns, until `mitt web stop` or `mitt daemon stop`.
 
 On the web front, a message you send while Mitt works joins that work the same way. If the work ends first, the message starts the next run in the mode you sent it in. ⌥⏎ sends it after the current work instead, as its own run.
 
@@ -309,6 +309,12 @@ What a sandbox can't do yet:
 - Push. That is yours to do: with a button on the page when the project is [on GitHub](#a-repository-on-github), or merge the branch and push it as yourself.
 - Reach the web with a program that knows no proxy. The way out is one, and package managers, git, curl and most tools find it in `HTTPS_PROXY`. A direct connection doesn't leave the container, such as one to a database elsewhere, and neither do the ports below 1024 other than 80 and 443, such as those for mail and SSH.
 - Hold code that you believe means harm. A sandbox keeps Mitt's work apart from your files and your network. But it has a copy of your project, and unless you list the hosts it may reach, a program in it can send that anywhere.
+
+### A new folder
+
+Work doesn't have to begin with a project. On the web page, choose "A new folder" where you choose the project, and write your message: Mitt makes a folder called after it, `~/Mitt/sessions/make-a-one-page-website` for example, and the session works in there. The next session starts the same way until you choose something else, and so does your first one.
+
+The folder is yours, and a project like any other. Its session is in the sidebar, and to start another in the same folder, search for it where you choose the project. The folder is empty at first, so there is no worktree or sandbox to be had for it. With `repositories.folder` in your config set, `sessions` is made in that folder.
 
 ### A repository on GitHub
 
