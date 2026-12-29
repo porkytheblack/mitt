@@ -6,9 +6,8 @@ import { homePath } from "@/lib/describe";
 import { useWhileLooking } from "@/lib/looking";
 import { useDirection } from "@/lib/motion";
 import type { Repository } from "@/lib/repositories";
-import { choiceOf, type ProjectChoice } from "@/lib/start";
-import type { Project } from "@/lib/types";
-import { Icon, NameTile } from "../ui/Icon";
+import { choiceOf, listedFor, NEW_FOLDER, type ProjectChoice, type Start } from "@/lib/start";
+import { Icon, NameTile, Tile } from "../ui/Icon";
 import { Tray, useAsItOpens, type TrayState } from "../ui/Tray";
 import { Folders } from "./Folders";
 import { Repositories, SignIn } from "./Repositories";
@@ -22,23 +21,19 @@ type Step = (typeof STEPS)[number];
 const TITLES: Readonly<Record<Step, string>> = { projects: "Work in", "sign-in": "A repository on GitHub", repositories: "A repository on GitHub", folders: "Choose a folder" };
 
 function Projects({
-  projects,
-  chosen,
+  start: { projects, choice, inNewFolder },
   hasRepositories,
   onChoose,
   onStep,
 }: {
-  projects: ReadonlyArray<Project>;
-  chosen: string | undefined;
+  start: Start;
   hasRepositories: boolean;
-  onChoose: (choice: ProjectChoice) => void;
+  onChoose: (choice: ProjectChoice | typeof NEW_FOLDER) => void;
   onStep: (step: Step) => void;
 }) {
   const [query, setQuery] = useState("");
-  const shown = useMemo(() => {
-    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return projects.filter((project) => words.every((word) => project.root.toLowerCase().includes(word)));
-  }, [projects, query]);
+  const chosen = choice?.root;
+  const shown = useMemo(() => listedFor(projects, query, chosen), [projects, query, chosen]);
   return (
     <>
       {projects.length > SEARCH_AFTER ? (
@@ -47,8 +42,23 @@ function Projects({
           <input data-autofocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a project" aria-label="Find a project" spellCheck={false} />
         </label>
       ) : null}
-      {projects.length === 0 ? <p className="tray-text">No projects yet. Choose one to begin.</p> : null}
       <ul>
+        {query ? null : (
+          <li>
+            <button type="button" className="choice" aria-current={inNewFolder ? "true" : undefined} onClick={() => onChoose(NEW_FOLDER)}>
+              <Tile kind="quiet" icon="plus" />
+              <span className="choice-text">
+                <span className="choice-name">A new folder</span>
+                <span className="choice-about">Made for this session, and called after it</span>
+              </span>
+              {inNewFolder ? (
+                <span className="choice-mark">
+                  <Icon name="check" />
+                </span>
+              ) : null}
+            </button>
+          </li>
+        )}
         {shown.map((project) => (
           <li key={project.id}>
             <button type="button" className="choice" aria-current={project.root === chosen ? "true" : undefined} onClick={() => onChoose(choiceOf(project))}>
@@ -66,7 +76,7 @@ function Projects({
           </li>
         ))}
       </ul>
-      {projects.length && shown.length === 0 ? <p className="tray-text">No project matches “{query}”.</p> : null}
+      {query && shown.length === 0 ? <p className="tray-text">No project matches “{query}”.</p> : null}
       {hasRepositories ? (
         <button type="button" className="choice choice-more" onClick={() => onStep("repositories")}>
           <Icon name="globe" />
@@ -76,28 +86,26 @@ function Projects({
       ) : null}
       <button type="button" className="choice choice-more" onClick={() => onStep("folders")}>
         <Icon name="folder" />
-        <span className="choice-text">{projects.length ? "Another folder" : "A folder"}</span>
+        <span className="choice-text">{shown.length ? "Another folder" : "A folder of yours"}</span>
         <Icon name="forward" />
       </button>
     </>
   );
 }
 
-/** Where a new session works: one of the daemon's projects, a repository that a host has, or any folder. */
+/** Where a new session works: a folder made for it, one of the daemon's projects, a repository that a host has, or any folder. */
 export function ProjectTray({
   tray,
-  projects,
-  chosen,
+  start,
   hasRepositories,
   onChoose,
   onRepository,
 }: {
   tray: TrayState;
-  projects: ReadonlyArray<Project>;
-  chosen: string | undefined;
+  start: Start;
   /** An older daemon knows of none. */
   hasRepositories: boolean;
-  onChoose: (choice: ProjectChoice) => void;
+  onChoose: (choice: ProjectChoice | typeof NEW_FOLDER) => void;
   onRepository: (repository: Repository) => void;
 }) {
   // Asked as the tray opens, so that it is mostly known by the time somebody wants a repository.
@@ -106,12 +114,11 @@ export function ProjectTray({
   const [asked, setStep] = useState<Step>("projects");
   const step = asked === "repositories" && host && !host.account ? "sign-in" : asked;
   const direction = useDirection(step, STEPS);
-  const canGoBack = projects.length > 0 || hasRepositories;
-  useAsItOpens(tray, () => setStep(canGoBack ? "projects" : "folders"));
+  useAsItOpens(tray, () => setStep("projects"));
   return (
-    <Tray tray={tray} title={TITLES[step]} step={step} direction={direction} width={step === "repositories" ? 440 : 400} onBack={step !== "projects" && canGoBack ? () => setStep("projects") : undefined}>
+    <Tray tray={tray} title={TITLES[step]} step={step} direction={direction} width={step === "repositories" ? 440 : 400} onBack={step !== "projects" ? () => setStep("projects") : undefined}>
       {step === "projects" ? (
-        <Projects projects={projects} chosen={chosen} hasRepositories={hasRepositories} onChoose={onChoose} onStep={setStep} />
+        <Projects start={start} hasRepositories={hasRepositories} onChoose={onChoose} onStep={setStep} />
       ) : step === "sign-in" ? (
         <SignIn host={host!} />
       ) : step === "repositories" ? (

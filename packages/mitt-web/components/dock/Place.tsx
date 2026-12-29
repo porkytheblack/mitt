@@ -77,21 +77,23 @@ export function StartPlace({
   onKeys: () => void;
 }) {
   const place = PLACES[start.workspace];
-  const { choice, coming } = start;
+  const { choice, coming, inNewFolder } = start;
   return (
     <div className="chips">
       <Chip
         icon={coming ? "globe" : "folder"}
         mark={coming ? `${Math.round(coming.done * 100)} %` : undefined}
-        title={choice?.root ?? (coming ? `${coming.id}, on its way here` : "Choose where to work")}
+        title={choice?.root ?? (coming ? `${coming.id}, on its way here` : inNewFolder ? "A folder made for this session. Choose another place to work" : "Choose where to work")}
         onClick={(from) => (projectTray.open ? projectTray.close() : projectTray.show(from))}
       >
-        {choice?.name ?? (coming ? shortName(coming.id) : "Choose a project")}
+        {choice?.name ?? (coming ? shortName(coming.id) : inNewFolder ? "A new folder" : "Choose a project")}
       </Chip>
-      {kit && choice ? <KitChip kit={kit} once={start.kit !== undefined} problem={kitProblem} tray={kitTray} /> : null}
-      <Chip icon={iconOf(start.workspace)} tray="place" title={place.about} onClick={(from) => (placeTray.open ? placeTray.close() : placeTray.show(from))}>
-        {place.inShort}
-      </Chip>
+      {kit && (choice || inNewFolder) ? <KitChip kit={kit} once={start.kit !== undefined} problem={kitProblem} tray={kitTray} /> : null}
+      {inNewFolder ? null : (
+        <Chip icon={iconOf(start.workspace)} tray="place" title={place.about} onClick={(from) => (placeTray.open ? placeTray.close() : placeTray.show(from))}>
+          {place.inShort}
+        </Chip>
+      )}
       <ModelChip onKeys={onKeys} {...model} />
       <WantedChip wanted={start.expects} tray={expectTray} />
     </div>

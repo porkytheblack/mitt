@@ -18,6 +18,9 @@ export interface ProjectChoice {
   readonly forBranch?: true;
 }
 
+/** In place of a project: a folder made for the session as it starts. */
+export const NEW_FOLDER = "new folder";
+
 export const choiceOf = (project: Pick<Project, "id" | "name" | "root">): ProjectChoice => ({ root: project.root, name: project.name, id: project.id });
 
 /** "shop", of "acme/shop". */
@@ -27,12 +30,20 @@ export const shortName = (id: string): string => id.split("/").pop() || id;
 export const usualPlace = (sessions: ReadonlyArray<ListedSession>, root: string | undefined): Workplace =>
   sessions.find(({ instance, settings }) => instance.root === root && !driverOf(settings))?.workspace.kind ?? "project";
 
+/** The projects to choose from. Folders made for a session are there for who looks for them: their sessions lead back to them. */
+export const listedFor = (projects: ReadonlyArray<Project>, query: string, chosen: string | undefined): Project[] => {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return projects.filter(({ root, made }) => (words.length ? words.every((word) => root.toLowerCase().includes(word)) : !made || root === chosen));
+};
+
 export interface Start {
   readonly projects: ReadonlyArray<Project>;
   readonly readProjects: () => void;
-  /** Undefined while nothing is chosen, and while a repository is on its way. */
+  /** Undefined until it is known, for a new folder, and while a repository is on its way. */
   readonly choice: ProjectChoice | undefined;
-  readonly choose: (choice: ProjectChoice) => void;
+  /** It gets a folder of its own, made as it starts. */
+  readonly inNewFolder: boolean;
+  readonly choose: (choice: ProjectChoice | typeof NEW_FOLDER) => void;
   /** The repository that was chosen, while it is on its way. */
   readonly coming: Arrival | undefined;
   /** The same, or why it doesn't come. */
@@ -56,10 +67,15 @@ export interface Start {
   readonly setExpects: (expects: ReadonlyArray<Expectation>) => void;
 }
 
+/** Where the person's latest session worked. In a folder of its own, or without any yet, the next one gets a new folder. */
+export function followOn(latest: ListedSession["instance"] | undefined): ProjectChoice | typeof NEW_FOLDER {
+  return latest && !latest.made ? choiceOf(latest) : NEW_FOLDER;
+}
+
 /** Where the next session starts: the project the address names, else where the latest session worked. */
-export function useStart(place: Place, { listed, sessions = [] }: Pick<SessionsState, "listed" | "sessions">, hub: EventHub): Start {
+export function useStart(place: Place, { listed, sessions }: Pick<SessionsState, "listed" | "sessions">, hub: EventHub): Start {
   const [projects, setProjects] = useState<ReadonlyArray<Project>>([]);
-  const [chosen, setChosen] = useState<ProjectChoice>();
+  const [chosen, setChosen] = useState<ProjectChoice | typeof NEW_FOLDER>();
   const [picked, setWorkspace] = useState<Workplace>();
   const [placeForBranch, setPlaceForBranch] = useState<Workplace>("worktree");
   const [kit, setKit] = useState<string>();
@@ -81,10 +97,11 @@ export function useStart(place: Place, { listed, sessions = [] }: Pick<SessionsS
       live = false;
     };
   }, [asked]);
-  const latest = (listed[0] ?? sessions[0])?.instance;
+  const latest = (listed[0] ?? sessions?.[0])?.instance;
+  const isRead = sessions !== undefined;
   useEffect(() => {
-    if (latest) setChosen((current) => current ?? choiceOf(latest));
-  }, [latest]);
+    if (isRead) setChosen((current) => current ?? followOn(latest));
+  }, [isRead, latest]);
 
   // ── A repository on its way ────────────────────────────────────────────
   const [arrival, setArrival] = useState<Arrival>();
@@ -97,7 +114,7 @@ export function useStart(place: Place, { listed, sessions = [] }: Pick<SessionsS
   }, [hub]);
   const giveUp = useCallback(() => arrivals.current?.giveUp(), []);
   const choose = useCallback(
-    (choice: ProjectChoice) => {
+    (choice: ProjectChoice | typeof NEW_FOLDER) => {
       giveUp();
       setChosen(choice);
     },
@@ -126,19 +143,23 @@ export function useStart(place: Place, { listed, sessions = [] }: Pick<SessionsS
   );
   const tryAgain = useCallback(() => arrival && bring(arrival), [arrival, bring]);
   const coming = arrival?.problem ? undefined : arrival;
+  const inNewFolder = !coming && chosen === NEW_FOLDER;
+  const project = chosen === NEW_FOLDER ? undefined : chosen;
 
   return {
     projects,
     readProjects,
-    choice: coming ? undefined : chosen,
+    choice: coming ? undefined : project,
+    inNewFolder,
     choose,
     coming,
     arrival,
     chooseRepository,
     tryAgain,
     giveUp,
-    root: coming ? arriving : chosen?.root,
-    workspace: picked ?? (coming || chosen?.forBranch ? placeForBranch : usualPlace(sessions, chosen?.root)),
+    root: coming ? arriving : project?.root,
+    // There is nothing in a new folder yet that a copy could start from.
+    workspace: inNewFolder ? "project" : (picked ?? (coming || project?.forBranch ? placeForBranch : usualPlace(sessions ?? [], project?.root))),
     setWorkspace,
     kit,
     setKit,

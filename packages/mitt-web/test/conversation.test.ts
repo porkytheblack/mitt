@@ -4,7 +4,7 @@ import type { Attachment } from "../lib/attachments";
 import { ConversationController, type SessionStart, type Unsent } from "../lib/conversation";
 import type { EventHub } from "../lib/hub";
 import { noticeLine } from "../lib/notices";
-import type { MittEvent, Run, StoredMessage } from "../lib/types";
+import type { ListedSession, MittEvent, Run, StoredMessage } from "../lib/types";
 
 type Stored = Pick<StoredMessage, "sender" | "text">;
 
@@ -74,7 +74,7 @@ class Daemon {
     return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
   };
 
-  private answer(call: string, body: { message?: unknown; event?: { id: string }; root?: string; title?: string }): unknown {
+  private answer(call: string, body: { message?: unknown; event?: { id: string }; root?: string; title?: string; about?: string }): unknown {
     const [, id, events] = /^GET \/(?:api|v1)\/runs\/(\w+)(\/events)?$/.exec(call) ?? [];
     if (id) return events ? this.events.get(id) ?? [] : this.runs.get(id);
     switch (call) {
@@ -84,6 +84,7 @@ class Daemon {
       case "POST /api/events":
         this.injected.push(body.event!.id);
         return { messageId: body.event!.id };
+      case "POST /daemon/folders": return { id: "p1", name: "fix-the-sum", root: `/made/${body.about}`, made: true };
       case "POST /daemon/instances": return { id: "p1", name: "shop", root: body.root };
       case "POST /daemon/instances/p1/threads":
         this.made.push(body.title!);
@@ -413,6 +414,18 @@ describe("stopping a session", () => {
     await talk.stop();
     assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "! Couldn't stop: No."]);
     assert.equal(talk.getState().running, true);
+  });
+});
+
+describe("the first message, given no folder", () => {
+  test("has one made, called after it, and what is written next goes there too", async () => {
+    const created: ListedSession[] = [];
+    const page = new ConversationController(null, daemon.hub, { onCreated: (session) => created.push(session), onSettled: () => undefined, onUnsent: () => undefined });
+    const start: SessionStart = { workspace: "project" };
+    await Promise.all([page.send("Build a lamp shop", "build", { start }), page.send("In blue", "build", { start })]);
+    assert.deepEqual(created.map(({ instance }) => instance), [{ id: "p1", name: "fix-the-sum", root: "/made/Build a lamp shop", made: true }]);
+    assert.deepEqual([daemon.made, daemon.runs.size], [["Build a lamp shop"], 2]);
+    page.dispose();
   });
 });
 

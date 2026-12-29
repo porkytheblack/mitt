@@ -32,6 +32,8 @@ export interface DaemonOptions {
   readonly token?: string;
   /** The largest message, or call of a plugin's or the app's method, in bytes: messages carry attachments. Default 32 MB. Files have a way of their own, without this limit. */
   readonly messageBodyBytes?: number;
+  /** The folder in which it makes one for work that is given none, asked for each time. Default: `folders` in its home. */
+  readonly newFolders?: () => Promise<string>;
   readonly log?: (line: string) => void;
 }
 
@@ -102,7 +104,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       emit,
     });
-    const instances: Instances = new Instances(runtime, options.app, plugins);
+    const instances: Instances = new Instances(runtime, options.app, plugins, options.newFolders ?? (async () => join(paths.home, "folders")));
     const threads: Threads = new Threads(runtime, instances, plugins, options.app.route);
     const turns = new Turns(runtime, instances, threads, plugins, emit);
     const standing = new StandingAgents(runtime, options.app.standing ?? []);

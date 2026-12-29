@@ -32,7 +32,7 @@ import { isArchived } from "@/lib/session-list";
 import { useSessions } from "@/lib/sessions";
 import { useSetup, useSlashCommands } from "@/lib/setup";
 import { useShortcuts } from "@/lib/shortcuts";
-import { useStart, type ProjectChoice } from "@/lib/start";
+import { NEW_FOLDER, useStart, type ProjectChoice } from "@/lib/start";
 import { latestTasks, type Item, type ToolItem } from "@/lib/timeline";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
@@ -221,6 +221,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   // Kits are chosen and added in the settings too, so they are read again once those close.
   const kits = useKitChoice(stage, { session, projectId, start, info: model.info, version: settings === undefined, onSession: sessions.refresh, onProject: setup.reload });
   const { kit } = kits;
+  // What the coding kit proposes is about code that is there already.
+  const asksAboutCode = start.inNewFolder && kit?.id === PLAIN_KIT;
   // The helpers of the project's kit aren't there in a session that began with another.
   const agents = useMemo(() => (setup.setup?.agents ?? []).filter((agent) => agent.on && !agent.shadowed && (!agent.kit || agent.kit === kit?.id)), [setup.setup, kit?.id]);
   const commands = useSlashCommands(setup.setup, commandsOf(project), model.info?.commands);
@@ -299,10 +301,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     requestAnimationFrame(() => (composer.current?.empty() ? composer.current.fill("/make-a-kit ") : composer.current?.focus()));
   }, [start, navigate, settings?.projectId]);
   const chooseProject = useCallback(
-    (chosen: ProjectChoice) => {
+    (chosen: ProjectChoice | typeof NEW_FOLDER) => {
       start.choose(chosen);
       projectTray.close();
-      if (chosen.id) navigate({ kind: "new", projectId: chosen.id }, "replace");
+      const projectId = chosen === NEW_FOLDER ? null : chosen.id;
+      if (projectId !== undefined) navigate({ kind: "new", projectId }, "replace");
       focus();
     },
     [start, projectTray, navigate, focus],
@@ -331,7 +334,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     (text: string, after: boolean, attachments: ReadonlyArray<Attachment>) => {
       const talking = controller.current;
       if (!talking) return;
-      if (!talking.id && !start.root) {
+      const hasPlace = start.root !== undefined || start.inNewFolder;
+      if (!talking.id && !hasPlace) {
         // Nowhere to start it yet: the message waits in the box while a project is chosen.
         composer.current?.restore({ text, files: attachments });
         pickProject();
@@ -342,11 +346,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       sentFrom.current = composer.current?.place();
       follow.jump("instant");
       const chosen = { ...model.pending, ...(start.kit ? { [KIT_SETTING]: start.kit } : {}) };
-      const beginning = start.root && !talking.id ? { start: { root: start.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
+      const beginning = !talking.id ? { start: { root: start.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
       void talking.send(text, mode, { after, attachments, ...beginning });
       focus();
     },
-    [controller, session, archived, sessions, start.root, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
+    [controller, session, archived, sessions, start.root, start.inNewFolder, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
   );
   const stop = useCallback(() => void controller.current?.stop(), [controller]);
   const decide = useCallback<Decide>(
@@ -395,7 +399,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     setMode,
     newSession,
     chooseModel: useCallback(() => modelTray.show(), [modelTray]),
-    chooseKit: useMemo(() => (kit && (sessionId || start.choice) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, kitTray]),
+    chooseKit: useMemo(() => (kit && (sessionId || start.choice || start.inNewFolder) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, start.inNewFolder, kitTray]),
     choosePlace: useMemo(() => (atHome ? () => placeTray.show() : undefined), [atHome, placeTray]),
     settings: openSettings,
     expect,
@@ -509,7 +513,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               <Sky open={atHome} dark={resolveTheme(theme) === "dark"} onTurn={turnTheme} />
               {atHome ? (
                 <div className="above" key="home">
-                  <HomeWords choice={start.choice} coming={start.coming} onPick={pickProject} />
+                  <HomeWords start={start} onPick={pickProject} />
                 </div>
               ) : (
                 <div className="above scroller" key="session" ref={follow.scroller} onScroll={follow.onScroll}>
@@ -579,7 +583,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               {atHome ? (
                 <div className="below">
                   {unsent && !start.arrival ? <p className="problem">{unsent}</p> : null}
-                  <HomeBelow starters={kit?.starters} recents={stage.kind === "home" ? sessions.listed : []} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
+                  <HomeBelow starters={asksAboutCode ? undefined : kit?.starters} anew={start.inNewFolder} recents={stage.kind === "home" ? sessions.listed : []} waiting={sessions.waiting} onOpen={open} onStart={(text) => composer.current?.fill(text)} />
                 </div>
               ) : null}
             </div>
@@ -647,8 +651,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         <Palette open={palette} commands={paletteCommands} onClose={() => setPalette(false)} />
         <ProjectTray
           tray={projectTray}
-          projects={start.projects}
-          chosen={start.choice?.root}
+          start={start}
           hasRepositories={hasPart(daemon, "repositories")}
           onChoose={chooseProject}
           onRepository={chooseRepository}

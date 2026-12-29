@@ -76,6 +76,11 @@ export class DaemonClient {
     return this.request("POST", "/daemon/instances", { root, create, knownOnly });
   }
 
+  /** A project in a folder the daemon makes for it, called after what the work is about. */
+  openNew(about: string): Promise<ProjectInstance> {
+    return this.request("POST", "/daemon/folders", { about });
+  }
+
   instance(id: string): Promise<ProjectInstance> {
     return this.request("GET", `/daemon/instances/${encodeURIComponent(id)}`);
   }

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { startDaemon, type Daemon, type DaemonPlugin } from "mitt-daemon";
 import { browserPlugin, type BrowserPluginOptions } from "mitt-daemon/plugins/browser";
 import { checkpointsPlugin } from "mitt-daemon/plugins/checkpoints";
@@ -37,6 +38,11 @@ const machineProviders = (): MachineProvider[] => [
 /** Where a repository goes that was chosen from its host and isn't on this computer yet: in plain sight, for it is a folder to work in. */
 const COPIES_FOLDER = "~/Mitt";
 
+const copiesFolder = async (): Promise<string> => expandHome((await readUserConfig()).repositories?.folder ?? COPIES_FOLDER);
+
+/** Beside those, where a session gets a folder of its own when it is given none. */
+const newFolders = async (): Promise<string> => join(await copiesFolder(), "sessions");
+
 /** What else than this computer the daemon has to do with, which tests put stand-ins in the place of. */
 export interface Outside {
   /** Where sessions' own machines come from, in place of Docker. */
@@ -51,7 +57,7 @@ export function mittPlugins(config: MittConfig, { machines = machineProviders(),
     checkpointsPlugin(),
     worktreesPlugin(),
     machinesPlugin({ providers: machines, limits: async (provider) => machineLimits((await readUserConfig()).sandboxes, provider) }),
-    repositoriesPlugin({ hosts, folder: async () => expandHome((await readUserConfig()).repositories?.folder ?? COPIES_FOLDER) }),
+    repositoriesPlugin({ hosts, folder: copiesFolder }),
     lspPlugin({ diagnosticsWaitMs: DIAGNOSTICS_WAIT_MS, ...(config.lsp ? { servers: config.lsp.servers } : {}) }),
     mcpPlugin(),
     gitPlugin(),
@@ -90,6 +96,7 @@ export async function runDaemon({ machines, hosts, ...listen }: DaemonListen & O
     home: daemonHome(),
     app: mittApp,
     plugins: mittPlugins(config, { machines, hosts }),
+    newFolders,
     ...listen,
     ...(config.server?.token ? { token: config.server.token } : {}),
   });

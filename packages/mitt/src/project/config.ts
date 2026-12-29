@@ -221,8 +221,9 @@ export const MittConfig = z.object({
   sandboxes: Sandboxes.optional(),
   /**
    * Repositories you choose from GitHub that aren't on this computer yet.
-   * They are copied to `folder`, each as `owner/name`. Default `~/Mitt`. Only
-   * in `~/.config/mitt/config.json`.
+   * They are copied to `folder`, each as `owner/name`. Default `~/Mitt`. A
+   * session that is given no folder gets one there, in `sessions`. Only in
+   * `~/.config/mitt/config.json`.
    */
   repositories: z.object({
     folder: z.string().trim().refine((path) => isAbsolute(expandHome(path)), "must be a full path, or start with ~/"),

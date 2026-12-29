@@ -2,6 +2,7 @@ import { mkdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { InvalidRequestError, ReservedError } from "./errors.js";
+import { slugify } from "./git/index.js";
 
 /** How a project's folder may be chosen. */
 export interface Opening {
@@ -38,6 +39,25 @@ async function makeFolder(dir: string): Promise<boolean> {
     throw new InvalidRequestError(`${dir} can't be made: ${error.code === "EEXIST" || error.code === "ENOTDIR" ? "there is a file in its place" : (error.code ?? error.message)}.`);
   });
   return first !== undefined;
+}
+
+/**
+ * Makes a folder in `parent` for work that was given none, called after what
+ * the work is about. Never one that is there already, whatever is in it.
+ */
+export async function newFolder(parent: string, about: string): Promise<string> {
+  const name = slugify(about) || "work";
+  await makeFolder(parent);
+  for (let nth = 1; ; nth++) {
+    const dir = join(parent, nth === 1 ? name : `${name}-${nth}`);
+    try {
+      await mkdir(dir);
+      return await realpath(dir);
+    } catch (error) {
+      const { code, message } = error as NodeJS.ErrnoException;
+      if (code !== "EEXIST") throw new InvalidRequestError(`${dir} can't be made: ${code ?? message}.`);
+    }
+  }
 }
 
 async function knownOrNew(dir: string, create: boolean | undefined, isKnown: (root: string) => Promise<boolean>): Promise<string> {

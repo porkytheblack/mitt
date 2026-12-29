@@ -212,6 +212,24 @@ describe("projects", () => {
     assert.deepEqual((await client.instance(id)).agent.context.trusted, ["tool:1"]);
   });
 
+  test("work that is given no folder gets one, called after what it is about", async () => {
+    const first = await client.openNew("Build a lamp shop!");
+    const second = await client.openNew("build a lamp shop");
+    const unnamed = await client.openNew("\u{1F4A1}");
+    const folders = await realpath(join(home, "folders"));
+    assert.deepEqual([first, second, unnamed].map(({ root }) => root), ["build-a-lamp-shop", "build-a-lamp-shop-2", "work"].map((name) => join(folders, name)));
+    assert.ok((await stat(first.root)).isDirectory());
+    assert.equal(first.made, true);
+    assert.equal((await client.open(first.root)).made, true, "it stays marked when it is opened again");
+    assert.equal((await client.open(project)).made, undefined);
+
+    const thread = await client.createThread(first.id);
+    assert.equal(thread.workspace.root, first.root);
+    const listed = (await client.recentThreads()).find(({ id }) => id === thread.id);
+    assert.deepEqual(listed?.instance, { id: first.id, name: first.name, root: first.root, made: true });
+    await assert.rejects(client.openNew(""), (error: DaemonError) => error.status === 400);
+  });
+
   test("a relative or missing folder is refused", async () => {
     await assert.rejects(client.open("relative/path"), (error: unknown) => error instanceof DaemonError && error.status === 400);
     await assert.rejects(client.open(join(base, "missing")), (error: unknown) => error instanceof DaemonError && error.status === 400);
@@ -415,7 +433,9 @@ describe("stopping", () => {
     // Started again on the same home, it has the same projects and threads.
     daemon = await startDaemon({ home, app, plugins: [recorder], log: () => undefined });
     client = new DaemonClient(daemon.url, daemon.token);
-    assert.deepEqual((await client.instances()).map((instance) => instance.root).sort(), [join(base, "other-project"), project].sort());
+    const projects = await client.instances();
+    assert.deepEqual(projects.filter(({ made }) => !made).map(({ root }) => root).sort(), [join(base, "other-project"), project].sort());
+    assert.equal(projects.filter(({ made }) => made).length, 3, "folders it made stay marked");
     assert.ok((await client.threads(instanceIdFor(project))).length >= 4);
   });
 

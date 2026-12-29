@@ -30,6 +30,8 @@ export interface Project {
   readonly id: string;
   readonly root: string;
   readonly name: string;
+  /** Mitt made its folder, for a session that was given none. */
+  readonly made?: true;
   /** Foundry's agent instance. */
   readonly agent: { readonly context: { readonly summary?: ProjectSummary; readonly settings?: Settings } };
 }
@@ -351,7 +353,7 @@ export interface Session {
 
 /** A session as the list across every project gives it. */
 export interface ListedSession extends Session {
-  readonly instance: Pick<Project, "id" | "name" | "root">;
+  readonly instance: Pick<Project, "id" | "name" | "root" | "made">;
   /** A run of it is queued or working. */
   readonly running: boolean;
 }

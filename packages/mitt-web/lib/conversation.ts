@@ -42,8 +42,8 @@ export interface ConversationState {
 
 /** Where a new session starts: the first message creates it there. */
 export interface SessionStart {
-  /** The project's folder: opened as a project first if the daemon hasn't yet. One that is on its way is waited for. */
-  readonly root: string | Promise<string>;
+  /** The project's folder: opened as a project first if the daemon hasn't yet. One that is on its way is waited for. Without one, a folder is made for the session. */
+  readonly root?: string | Promise<string>;
   /** In that folder itself, or in a worktree or sandbox of its own. */
   readonly workspace: Workplace;
   /** Settings the session starts with: the model and thinking chosen before it existed. */
@@ -473,13 +473,13 @@ export class ConversationController {
     try {
       if (!start) throw new Error("choose a project for the session first.");
       // Opening it is harmless for a project the daemon has, and makes one of a new folder.
-      const project = await api.reopen(await start.root);
+      const project = start.root === undefined ? await api.openNew(title) : await api.reopen(await start.root);
       const session = await api.createSession(project.id, title, start.workspace);
       if (start.settings && Object.keys(start.settings).length) await api.configureSession(project.id, session.id, start.settings);
       if (start.expects?.length) await api.expect(session.id, start.expects);
       this.project = project.id;
       this.set({ id: session.id });
-      this.hooks.onCreated({ ...session, instance: { id: project.id, name: project.name, root: project.root }, running: true });
+      this.hooks.onCreated({ ...session, instance: { id: project.id, name: project.name, root: project.root, ...(project.made ? { made: project.made } : {}) }, running: true });
       return session.id;
     } catch (error) {
       this.making = undefined;

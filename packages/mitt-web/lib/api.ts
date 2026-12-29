@@ -190,6 +190,8 @@ export const api = {
    * look at its plugins again, so commands added since show up.
    */
   reopen: (root: string) => call<Project>("/daemon/instances", post({ root })),
+  /** A project in a folder made for it, called after what the session is about. */
+  openNew: (about: string) => call<Project>("/daemon/folders", post({ about })),
   /** Everything in the project that runs programs or widens permissions, allowed or waiting. */
   trust: (projectId: string) => call<TrustState[]>(`/daemon/instances/${enc(projectId)}/trust`),
   /** Allows these from the next message on, until their definition changes; returns the new list. */
