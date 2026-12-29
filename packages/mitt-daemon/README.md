@@ -203,7 +203,7 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 | `worktrees` | provisions `worktree` workspaces: a git worktree on its own branch per thread | `list {projectRoot}`, `remove {root}` |
 | `machines` | provisions `sandbox` workspaces: a machine of its own per thread, a container or another computer, on a branch that comes home after every turn. See [Machines](#machines) | `sources`, `list {projectRoot?}`, `state {threadId}`, `changes {threadId}`, `diff {threadId, path?}`, `sleep {threadId}`, `remove {threadId, force?}` |
 | `lsp` | language servers per project, started on demand, stopped when idle; diagnostics after an edit | `diagnostics {root, files}`, `status`, `stop` |
-| `mcp` | MCP connections, held across a thread's runs and stopped when idle. What each server last listed, or why it failed, is kept in a file per definition, so a client can show a server nobody is using | `tools {servers}`, `call {key, tool, input}`, `check {server}` (connects now, or asks the connected one again), `known {keys}` (starts nothing), `status`, `close {key}` |
+| `mcp` | MCP connections, held across a thread's runs and stopped when idle. What each server last listed, or why it failed, is kept in a file per definition, so a client can show a server nobody is using | `tools {servers}`, `call {key, tool, input}`, `check {server}` (connects now, or asks the connected one again), `known {keys}` (starts nothing), `status`, `close {key}`. For [accounts](#accounts-of-mcp-servers): `accounts {url?}`, `signIn {name, url, as?, account?, client?}`, `signInState {id, waitMs?}`, `finishSignIn {id, url}`, `cancelSignIn {id}`, `renameAccount {account, name}`, `signOut {account}` |
 | `browser` | a Chrome per thread for the app's agents, opened when one first asks and kept between its turns, with an empty profile of its own; closed when idle | `open {instanceId, threadId}`, `get {id}`, `release {id}`, `list {instanceId?, threadId?}` |
 | `files` | finds files and folders by part of their name, as someone types it; only reads names | `search {root, query, limit?}` |
 | `git` | a workspace's branch and uncommitted files; only reads (no index lock, no fsmonitor or diff programs) | `status {root}` |
@@ -226,6 +226,23 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 ```
 
 `match` is one or more patterns for a file's name, and `schema` a JSON Schema. `deliver` answers `{ refused: { expected, problem } }` for a value that doesn't fit, and keeps nothing of it. In a list each expectation also says whether it is `met`. The events `outputs.delivered` `{ threadId, output }` and `outputs.expected` `{ threadId, expects }` tell clients of changes. What an app does about a result that is missing is its own affair.
+
+#### Accounts of MCP servers
+
+A server on the web may want whoever uses it to sign in. `mcp.signIn` does what the [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) says of that (OAuth 2.1 with PKCE) and answers `{ id, url }`: the service's page, for the client to open. While someone is on it, the daemon listens at `http://localhost:4157/callback` on this computer alone, where the service sends them back to. `signInState` answers `{ state: "waiting" }`, `{ state: "done", account }` or `{ state: "failed", problem }`, and with `waitMs` waits for that to change. In a browser on another computer the last page can't open; its address, given to `finishSignIn`, does the same.
+
+An account is `{ id, url, name, signedInAt }`, and an address can have several. To use one, send the server with its id as `account` and a `key` of its own:
+
+```jsonc
+{ "key": "linear@3f9c", "name": "linear", "http": { "url": "https://mcp.linear.app/mcp", "headers": {} }, "account": "3f9c…" }
+```
+
+- Tokens are in `accounts/` in the plugin's folder, in files only their owner can read. No method answers with one, and they are sent to the address the person signed in at and to no other.
+- A token that ran out is renewed, once, however many calls wait for it. When that isn't possible any more, `tools` and `check` answer with `signIn: true`, and `signIn` with `account` signs the same account in again.
+- Some services only let in apps they know. `signIn` then answers `{ needsClient: true, redirectUrl, problem }`: the person makes an app there that sends people back to `redirectUrl`, and `client: { clientId, clientSecret? }` signs in with it. The plugin keeps that with the account and nowhere else.
+- `signOut` deletes the tokens, and tells the service so where it takes that.
+
+`mcpPlugin` takes `clientName`, which is what a service shows as asking, `signInPort` and `signInOpenMs`, how long somebody has (15 minutes).
 
 A plugin's options are set when the daemon starts. `browserPlugin` also takes a function that returns them, read each time a browser opens, for settings a person can change while the daemon runs.
 
@@ -446,4 +463,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `standing.test.ts` covers agents without a project, and threads that are told of others, also across a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. `gateway.test.ts` sends large and broken connections through both ends of a gateway, and asks it for what it must refuse. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `standing.test.ts` covers agents without a project, and threads that are told of others, also across a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. `gateway.test.ts` sends large and broken connections through both ends of a gateway, and asks it for what it must refuse. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. `mcp-accounts.test.ts` signs people in to a service on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
