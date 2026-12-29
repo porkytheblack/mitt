@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { driverOf } from "./drivers";
 import { pictureOf } from "./mitt/canvas";
+import { gloveNow } from "./preferences";
 import { usePreference } from "./preferences";
 import { isFromIt, type Partner } from "./partner";
 import type { ListedSession } from "./types";
@@ -54,7 +55,7 @@ const wordOf = ({ session, kind }: News, computer: string | undefined): Word => 
 
 function tell({ title, body, mood, tag }: Word, onOpen: () => void): void {
   try {
-    const notification = new Notification(title, { body, icon: pictureOf(mood, 4), tag });
+    const notification = new Notification(title, { body, icon: pictureOf(mood, 4, gloveNow()), tag });
     notification.onclick = () => {
       window.focus();
       onOpen();

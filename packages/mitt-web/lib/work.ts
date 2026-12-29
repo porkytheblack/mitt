@@ -77,7 +77,7 @@ const DOING: Partial<Record<TileKind, Mood>> = {
 };
 
 /** The call going on now: the last one without a result, unless something was said since. */
-function current(items: ReadonlyArray<Item>): ToolItem | undefined {
+export function current(items: ReadonlyArray<Item>): ToolItem | undefined {
   for (let index = items.length - 1; index >= 0; index--) {
     const item = items[index]!;
     if (item.kind === "tool") return item.result ? undefined : item;

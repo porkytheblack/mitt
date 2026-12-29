@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef } from "react";
 import { draw } from "@/lib/mitt/canvas";
 import { BODY_BOX, FRAME, REST, type Pose } from "@/lib/mitt/draw";
 import { samePose } from "@/lib/mitt/life";
-import { lengthOf, poseAt, REELS, stillOf, type Mood } from "@/lib/mitt/moods";
+import { MITT, wayOf, type Glove } from "@/lib/mitt/gloves";
+import { lengthOf, poseAt, stillOf, type Mood } from "@/lib/mitt/moods";
 import { useReducedMotion } from "@/lib/motion";
+import { useGlove } from "@/lib/preferences";
 
 // The glove, playing one mood where it is put. Pictures are painted at one
 // canvas pixel to each of its own and scaled up by CSS, so it stays crisp at
@@ -47,8 +49,10 @@ export function usePlay(tick: (now: number) => number): () => void {
   return useCallback(() => wake.current(), []);
 }
 
-/** The glove in one mood. `scale` is how many CSS pixels one of its own takes. */
-export function Mitt({ mood, scale = 2, grounded = true, thread, className }: { mood: Mood; scale?: number; grounded?: boolean; thread?: string; className?: string }) {
+/** The glove in one mood. `scale` is how many CSS pixels one of its own takes; without a `glove` it is the one the person chose. */
+export function Mitt({ mood, scale = 2, grounded = true, thread, glove, className }: { mood: Mood; scale?: number; grounded?: boolean; thread?: string; glove?: Glove; className?: string }) {
+  const chosen = useGlove();
+  const worn = glove ?? chosen;
   const canvas = useRef<HTMLCanvasElement>(null);
   const playing = useRef<{ mood: Mood; since: number }>(undefined);
   const drawn = useRef<Pose>(undefined);
@@ -56,22 +60,23 @@ export function Mitt({ mood, scale = 2, grounded = true, thread, className }: { 
   const wake = usePlay((now) => {
     if (!canvas.current) return 200;
     if (playing.current?.mood !== mood) playing.current = { mood, since: now };
-    const { then } = REELS[mood];
+    const reel = wayOf(worn, mood);
+    const { then } = reel;
     const elapsed = now - playing.current.since;
-    const length = lengthOf(mood);
+    const length = lengthOf(reel);
     const over = then !== undefined && elapsed >= length;
-    const shown = over ? poseAt(then, elapsed - length) : poseAt(mood, elapsed);
-    const pose = reduced ? stillOf(mood) : shown.pose;
+    const shown = over ? poseAt(wayOf(worn, then), elapsed - length) : poseAt(reel, elapsed);
+    const pose = reduced ? stillOf(reel) : shown.pose;
     if (!samePose(drawn.current, pose)) {
       drawn.current = pose;
-      draw(canvas.current, pose, grounded, thread);
+      draw(canvas.current, pose, grounded, thread, worn);
     }
     return reduced ? 10_000 : Math.max(16, shown.until - (over ? elapsed - length : elapsed));
   });
   useEffect(() => {
     drawn.current = undefined;
     wake();
-  }, [wake, mood, reduced, thread]);
+  }, [wake, mood, reduced, thread, worn]);
   return (
     <canvas
       ref={canvas}
@@ -84,11 +89,11 @@ export function Mitt({ mood, scale = 2, grounded = true, thread, className }: { 
   );
 }
 
-/** The glove standing still, cropped to itself: the mark beside the wordmark. */
+/** The first glove standing still, cropped to itself: the mark beside the wordmark, whichever glove is about. */
 export function MittMark({ scale = 1 }: { scale?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (canvas.current) draw(canvas.current, { ...REST, eyes: "happy", mouth: "smile" }, false);
+    if (canvas.current) draw(canvas.current, { ...REST, eyes: "happy", mouth: "smile" }, false, undefined, MITT);
   }, []);
   return (
     <span className="mitt-mark" style={{ width: BODY_BOX.width * scale, height: BODY_BOX.height * scale }} aria-hidden>

@@ -44,6 +44,47 @@
   cursor: grabbing;
 }
 
+/* What it climbs a message by. */
+.mitt-rope {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 0;
+  background: repeating-linear-gradient(var(--rope) 0 5px, color-mix(in srgb, var(--rope) 66%, #000) 5px 7px);
+}
+
+/* Why it does what it is doing, for whoever points at it while it tells a story. */
+.mitt-body[data-why]:hover::after {
+  content: attr(data-why);
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: max-content;
+  max-width: 230px;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  pointer-events: none;
+}
+
+.mitt-body[data-why][data-side="left"]:hover::after {
+  right: auto;
+  left: 0;
+}
+
+/* Up on a message there may be no room above it. */
+.mitt-body[data-why][data-side="beside"]:hover::after {
+  right: auto;
+  bottom: auto;
+  top: 0;
+  left: calc(100% + 8px);
+}
+
 .mitt-body[data-resizing],
 .mitt-body[data-resizing] > .mitt {
   transition: width 0.5s var(--glide), height 0.5s var(--glide), left 0.5s var(--glide), top 0.5s var(--glide), transform 0.5s var(--glide);

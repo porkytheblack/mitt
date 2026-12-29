@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
+import { gloveOf, type Glove } from "./mitt/gloves";
 import { curve, reducedMotion } from "./motion";
 
 // Layout preferences live in localStorage and on <html> as data attributes,
@@ -19,6 +20,8 @@ export const PREFERENCES = {
   panel: { key: "mitt:panel", attribute: "data-panel", fallback: "auto" },
   /** Whether the glove is about. */
   mitt: { key: "mitt:mitt", attribute: "data-mitt", fallback: "on" },
+  /** Which glove it is: see lib/mitt/gloves.ts. */
+  glove: { key: "mitt:glove", attribute: "data-glove", fallback: "mitt" },
   /** Whether the system's notifications tell what happens while the page is out of sight. */
   alerts: { key: "mitt:alerts", attribute: "data-alerts", fallback: "off" },
 } as const;
@@ -28,15 +31,21 @@ export function resolveTheme(theme: Theme): "light" | "dark" {
   return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-const onTheme = (changed: () => void) => {
+const onAttribute = (attribute: string) => (changed: () => void) => {
   const watcher = new MutationObserver(changed);
-  watcher.observe(document.documentElement, { attributeFilter: [PREFERENCES.theme.attribute] });
+  watcher.observe(document.documentElement, { attributeFilter: [attribute] });
   return () => watcher.disconnect();
 };
+const onTheme = onAttribute(PREFERENCES.theme.attribute);
+const onGlove = onAttribute(PREFERENCES.glove.attribute);
 
 /** The theme on the page now, for what is painted by code rather than CSS. */
 export const useShownTheme = (): "light" | "dark" =>
   useSyncExternalStore(onTheme, () => (document.documentElement.getAttribute(PREFERENCES.theme.attribute) === "dark" ? "dark" : "light"), () => "light");
+
+/** The glove the person chose, wherever one is on the page. */
+export const gloveNow = (): Glove => gloveOf(document.documentElement.getAttribute(PREFERENCES.glove.attribute));
+export const useGlove = (): Glove => useSyncExternalStore(onGlove, gloveNow, () => gloveOf(undefined));
 
 /** Runs before React: applies the stored preferences to <html>. */
 export const preferenceScript = `(function(){try{var d=document.documentElement,s=localStorage;
@@ -47,6 +56,7 @@ d.setAttribute("data-theme",t);
 d.setAttribute("data-sidebar",s.getItem("${PREFERENCES.sidebar.key}")||(innerWidth<820?"closed":"${PREFERENCES.sidebar.fallback}"));
 d.setAttribute("data-zen",s.getItem("${PREFERENCES.zen.key}")||"${PREFERENCES.zen.fallback}");
 d.setAttribute("data-mitt",s.getItem("${PREFERENCES.mitt.key}")||"${PREFERENCES.mitt.fallback}");
+d.setAttribute("data-glove",s.getItem("${PREFERENCES.glove.key}")||"${PREFERENCES.glove.fallback}");
 d.setAttribute("data-alerts",s.getItem("${PREFERENCES.alerts.key}")||"${PREFERENCES.alerts.fallback}");
 var p=s.getItem("${PREFERENCES.panel.key}");if(!p||p==="open")p=innerWidth<1180?"closed":"${PREFERENCES.panel.fallback}";
 d.setAttribute("data-panel",p);}catch(e){}})();`;

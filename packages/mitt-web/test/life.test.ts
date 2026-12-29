@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { gloveOf, GLOVES } from "../lib/mitt/gloves";
 import { Life, type Moment } from "../lib/mitt/life";
+import { STORIES, type Story } from "../lib/mitt/stories";
 
 /** Lives through `ms`, looking whenever it says there is something new. */
 function live(life: Life, from: number, ms: number): Array<Moment & { readonly now: number }> {
@@ -57,5 +59,73 @@ describe("the glove's own life", () => {
     const seen = live(life, 0, 60_000);
     assert.equal(new Set(seen.map(({ x, y, pose }) => JSON.stringify([x, y, pose]))).size, 1);
     assert.ok(seen.length <= 61);
+  });
+});
+
+describe("the glove in a story", () => {
+  const TOLD = Object.keys(STORIES) as Story[];
+
+  test("each glove sees each story through, on its ledge, and goes back to what is true", () => {
+    for (const glove of GLOVES) {
+      for (const story of TOLD) {
+        const life = onLedge(new Life({ random: () => 0.5, glove }));
+        life.setBase("read", 0);
+        assert.ok(life.tell(story, 0, { x: 60, stand: 72, height: 90 }), `${glove.id}: ${story}`);
+        // The work goes on meanwhile, and doesn't cut it short.
+        life.setBase("run", 500);
+        assert.ok(life.telling, `${glove.id}: ${story}`);
+        const seen = live(life, 0, 40_000);
+        assert.ok(seen.every(({ x, y }) => x >= 0 && x <= 200 && y >= 0), `${glove.id}: ${story} leaves its ledge`);
+        assert.deepEqual([life.telling, life.doing, seen.at(-1)!.y, seen.at(-1)!.rope], [false, "run", 0, 0], `${glove.id}: ${story}`);
+      }
+    }
+  });
+
+  test("a question ends a story at once, on the ground or off it", () => {
+    for (const story of TOLD) {
+      const life = onLedge(new Life({ random: () => 0.5 }));
+      life.setBase("run", 0);
+      life.tell(story, 0, { x: 60, stand: 72, height: 90 });
+      live(life, 0, 5_000);
+      life.setBase("ask", 5_000);
+      assert.equal(life.telling, false, story);
+      live(life, 5_000, 2_000);
+      assert.equal(life.doing, "ask", story);
+    }
+  });
+
+  test("it climbs to the edge of a message, goes where that goes, and falls when it is gone", () => {
+    const life = onLedge(new Life({ random: () => 0.5 }));
+    life.tell("climb", 0, { x: 60, stand: 72, height: 90 });
+    const up = live(life, 0, 7_000);
+    assert.deepEqual([life.doing, up.at(-1)!.x, up.at(-1)!.y], ["perch", 72, 90]);
+    assert.ok(up.some(({ rope }) => rope === 90), "by a line");
+    life.hold({ x: 60, stand: 72, height: 120 }, 7_000);
+    assert.equal(life.at(7_010).y, 120);
+    life.hold(undefined, 7_020);
+    assert.equal(life.doing, "fall");
+    assert.equal(live(life, 7_020, 3_000).at(-1)!.y, 0);
+  });
+
+  test("it isn't told one while it is held, or in the middle of another", () => {
+    const life = onLedge(new Life());
+    assert.ok(life.tell("yoyo", 0));
+    assert.ok(!life.tell("hammer", 100));
+    life.carry(50, 20, 200);
+    assert.ok(!life.telling);
+    assert.ok(!life.tell("hammer", 300));
+    assert.ok(!onLedge(new Life()).tell("climb", 0), "nothing to climb");
+  });
+
+  test("the pilot comes down by parachute, and the astronaut in no hurry", () => {
+    const falls = (id: string) => {
+      const life = onLedge(new Life({ glove: gloveOf(id) }));
+      life.carry(60, 100, 0);
+      life.drop(10);
+      return live(life, 10, 9_000).find(({ y }) => y === 0)!.now;
+    };
+    assert.ok(falls("pilot") > falls("mitt") * 1.8);
+    assert.ok(falls("astronaut") > falls("mitt") * 1.8);
+    assert.ok(falls("biker") < falls("mitt"));
   });
 });

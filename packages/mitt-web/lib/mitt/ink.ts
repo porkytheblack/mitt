@@ -36,11 +36,19 @@ export const INK = {
   Z: "#8f97a3",
   J: "#ffe08a",
   Q: "#f5f1e8",
+  /** What a glove may have of its own: its eyes and their glint, what it wears and the shade of that, and what glows on it. */
+  e: "#2b1509",
+  w: "#ffffff",
+  p: "#e8604a",
+  q: "#b23f2d",
+  g: "#f7b415",
   /** The shadow it stands on. */
   U: "rgba(52, 28, 12, 0.16)",
 } as const;
 
 export type Ink = keyof typeof INK;
+/** The paint a glove has instead of the first one's. */
+export type Inks = Readonly<Partial<Record<Ink, string>>>;
 
 /** A picture being painted: `width` × `height` pixels, each an ink or clear. */
 export class Picture {

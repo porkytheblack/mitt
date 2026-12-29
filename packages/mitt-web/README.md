@@ -48,7 +48,7 @@ pnpm typecheck && pnpm lint && pnpm test
 
 - **One thing at a time.** A choice opens in a tray that grows from the control you pressed, says one thing, and changes height as it goes on. Its title has the way back beside it. `useTray(name)` holds one and `Tray` draws it; the control is marked `data-tray="<name>"`.
 - **Nothing jumps.** What stays on the page travels to its new place (`travel`, `useReorder`), what goes stays until it has gone (`usePresence`), and tabs move the way you chose (`useDirection`). Leaving is quicker than arriving.
-- **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work.
+- **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work, and a handful of times a day, while you wait, it gets up to something ([below](#what-it-gets-up-to)).
 - **Looking wakes nothing.** A session's sandbox may be asleep, or gone. What it changed, its branch and its state are read from what the daemon keeps at home, so only a message starts it (`lib/sandbox.ts`).
 - **What runs can be seen and stopped.** Commands and subagents of the turn, and what a session left running after it, are in the strip over the message box and under Tasks, each with its Stop (`lib/commands.ts`, `components/panel/Going.tsx`).
 - **You don't wait for a download.** A repository that isn't on this computer yet is copied while you write. What you send stays in line until it is there, and goes back to the box when you give the copy up (`lib/start.ts`, `lib/repositories.ts`).
@@ -65,6 +65,41 @@ Colours come from the tokens, never from a component. A class starts with its fe
 It walks upside down on its fingers. A `Pose` says where its fingers, thumb, eyes and cuff are, and `lib/mitt/draw.ts` paints it pixel by pixel. `lib/mitt/moods.ts` holds its moods: short reels of poses, each something true of the session (it reads, it runs a command, it waits on you) or something you did (dropped a file, picked it up).
 
 To give it a new mood, add its name to `Mood` and its reel to `REELS`, with the frame to hold when motion is reduced, then say when it happens in `lib/moments.ts`. Settings → Appearance puts it away.
+
+### Six gloves
+
+Settings → Appearance also says which glove it is. They share one rig and one job, so a mood means the same on each. What differs is who does it: its paint and what it wears, its temper (how fast it walks, how long it can sit still, how it falls), and its own way with some of the moods.
+
+| | |
+| --- | --- |
+| **Mitt**, the work glove | Steady and glad to help. |
+| **Nappa**, the leather glove | Unhurried and a little vain. Polishes its button, lifts its cuff to you, takes a bow. |
+| **Diesel**, the biker glove | Restless. Stamps where others run, and hates being tickled. |
+| **Luna**, the astronaut's glove | Hops, floats, sleeps off the ground, and comes down slowly. |
+| **Null**, the hacker glove | Hood up, awake for hours, types with its visor down. |
+| **Ace**, the pilot's glove | Salutes, enjoys being picked up, and comes down by parachute. |
+
+A glove is one entry in `lib/mitt/gloves.ts`: `inks`, `dress`, `temper` and `ways`. A mood it has no way of its own with, it does as Mitt does. The tests go through every mood of every glove.
+
+### What it gets up to
+
+A story is a longer thing it does while you wait. Each has one reason, something true of the work, and pointing at the glove says which.
+
+| Story | When |
+| --- | --- |
+| Plays with a yo-yo | Mitt has been thinking for 40 seconds and nothing moves |
+| Revs a motorbike, then rides it | One command has taken 45 seconds (Diesel's favourite) |
+| Climbs a message and reads it | The work has gone on for 3 minutes |
+| Takes the wheel | The same (Nappa's favourite) |
+| Hammers a nail in | Six files changed in one run (Mitt's favourite) |
+| Lands on a bug | A check or command that failed in this run passes now |
+| Flies a plane over the message box | Long work, Ace only |
+| Reads everything at once, in green | Fourteen files read in one run, Null only |
+| Plants a flag | Work of 5 minutes ended well, Luna only |
+
+They are kept rare on purpose, since a surprise that comes every time is a loading animation. A reason mostly comes to nothing. After one story there is none for 25 minutes, and the same one doesn't come back for 20 hours, whichever session you are in. None starts while you type or look at another window, and a question for you ends one at once.
+
+`lib/mitt/stories.ts` has the stories, their words and how rare they are, `lib/mitt/cues.ts` what in a run gives rise to them, and `lib/mitt/life.ts` sees one through. A new one needs an entry in `STORIES` and a reel.
 
 ## What it can't do
 
