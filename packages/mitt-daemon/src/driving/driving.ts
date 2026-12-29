@@ -180,7 +180,7 @@ export class Driving {
   /** Stops what a thread is doing, and voids what it waits for and what it hasn't read. */
   async stop(threadId: string): Promise<{ readonly stopped: boolean }> {
     const { runtime, threads, standing } = this.services;
-    if (!standing.withThread(threadId)) await threads.find(threadId);
+    if (!(await standing.withThread(threadId))) await threads.find(threadId);
     return this.asked.run(threadId, async () => ({ stopped: await stopThread(runtime, this.looks, threadId) }));
   }
 
@@ -215,7 +215,7 @@ export class Driving {
   /** The thread that is to be told of another one: a project's, or a standing agent's. */
   private async listening(threadId: string): Promise<{ readonly agentId: string; readonly conversationId: string }> {
     const { standing, threads } = this.services;
-    const agentId = standing.withThread(threadId)?.id ?? (await threads.find(threadId)).instance.id;
+    const agentId = (await standing.withThread(threadId))?.id ?? (await threads.find(threadId)).instance.id;
     return { agentId, conversationId: threadId };
   }
 }

@@ -16,7 +16,7 @@ export { sniffImage, type ImageInfo } from "../media.js";
 export { nthName, relativeName } from "../names.js";
 export type { Opening } from "../roots.js";
 export { settingsOf, type Settings } from "../settings.js";
-export type { StandingState } from "../standing-agents.js";
+export type { StandingState, StandingThread } from "../standing-agents.js";
 export type { Disk, StorageReport, StoredProject, StoredThread } from "../storage/index.js";
 export { daemonPaths, readInfo, type DaemonPaths } from "../state.js";
 export { terminalAddress } from "../terminal-address.js";

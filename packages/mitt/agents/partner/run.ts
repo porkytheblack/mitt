@@ -1,15 +1,11 @@
 import type { IGloveRunnable } from "glove-core";
 import type { AgentHandlerContext } from "glove-foundry";
 import { shownIn } from "../../src/partner/clock.js";
-import { DEAD_LINK_NOTE, NOTHING_TO_TELL, SEND_MESSAGE_TOOL, mittNote } from "../../src/protocol.js";
+import { DEAD_LINK_NOTE, mittNote } from "../../src/protocol.js";
 import { INSTEAD_OF_DEAD, deadAddresses } from "./addresses.js";
+import { BRIEF, isBriefHere } from "./brief.js";
 import { contextOf, forgetRun, type PartnerContext } from "./run-context.js";
 import { countOpened } from "./terminals.js";
-
-const BRIEF = [
-  `It is time for the morning brief. Look at what there is: sessions that finished, failed or wait, what you were to follow up today, and what you know matters to your user.`,
-  `If something in it is worth their time, send one short message with ${SEND_MESSAGE_TOOL}: what needs them first, then what is new. If nothing is, send nothing, and end with ${NOTHING_TO_TELL} alone.`,
-].join(" ");
 
 /**
  * One turn: begun by the person, by the clock, or by news of a session. What
@@ -34,7 +30,7 @@ async function begin(run: PartnerContext, ctx: AgentHandlerContext): Promise<str
   const { timeZone, briefOn } = await run.preferences();
   switch (run.due) {
     case "brief":
-      return briefOn ? lastWords(ctx.defaultRun(mittNote("brief", BRIEF), { from: "host" })) : null;
+      return briefOn && (await isBriefHere(run, ctx)) ? lastWords(ctx.defaultRun(mittNote("brief", BRIEF), { from: "host" })) : null;
     case "reminder": {
       const { scheduledFor } = ctx.request.source!;
       const when = scheduledFor ? `, due ${shownIn(timeZone, new Date(scheduledFor))}` : "";

@@ -107,8 +107,10 @@ export interface AppCall {
     get(id: string): Promise<StandingState>;
     /** Changes an agent's name and settings, given what it is now. Changes to one agent happen one after another. */
     configure(id: string, change: (current: StandingState) => StandingChange): Promise<StandingState>;
-    /** Tells an agent something: it joins the turn under way, or starts one. */
-    tell(id: string, news: AgentNews): Promise<void>;
+    /** Has it go to one of its threads, or to a new one. */
+    open(id: string, threadId?: string): Promise<StandingState>;
+    /** Tells an agent something, in the thread it is at unless another is named: it joins the turn under way, or starts one. */
+    tell(id: string, news: AgentNews, threadId?: string): Promise<void>;
   };
   /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
   plugin<T = unknown>(method: string, params: unknown): Promise<T>;

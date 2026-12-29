@@ -58,8 +58,8 @@ interface Heard extends SentMessage {
 }
 
 /** What it has sent the person, oldest first: all they see of it. */
-async function sent(): Promise<Heard[]> {
-  const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 });
+async function sent(conversation = threadId): Promise<Heard[]> {
+  const { messages } = await client.foundry.conversationTranscript(PARTNER, conversation, { limit: 500 });
   const results = new Map(messages.flatMap(({ tool_results = [] }) => tool_results.map((one) => [one.call_id, one.result] as const)));
   return messages.flatMap(({ tool_calls = [] }) =>
     tool_calls.flatMap(({ id, tool_name, input_args }) => {
@@ -325,6 +325,25 @@ try {
     assert.match(knows!.text, /tea without milk/);
     assert.equal((await readFile(join(daemonPaths(daemonHome()).data, "memory.sqlite"))).subarray(0, 6).toString(), "SQLite");
     await idle();
+  });
+
+  await check("a new conversation begins afresh, knows what it remembers, and each hears of the sessions it began", async () => {
+    const [, asks] = await after(2, () => say(`in ${project}: Publish what is left.`));
+    await idle();
+    const before = (await sent()).length;
+    const { threadId: other, threads } = await client.callApp<{ threadId: string; threads: { id: string; title?: string }[] }>("partner.open", {});
+    assert.deepEqual(threads.find(({ id }) => id === threadId)?.title, "Hello");
+    assert.deepEqual(await sent(other), []);
+    await client.foundry.send(PARTNER, other, "what do you know of me?");
+    const [knows] = await until("an answer there", async () => (await sent(other)).length > 0 && sent(other));
+    assert.match(knows!.text, /tea without milk/);
+    await idle();
+    assert.equal((await sent()).length, before);
+    const [ended] = await after(1, () => client.stopThread(asks!.session!.id));
+    assert.deepEqual([ended!.text, ended!.session?.id], ["It didn't get to the end.", asks!.session!.id]);
+    await idle();
+    assert.equal((await sent(other)).length, 1);
+    assert.equal((await client.callApp<{ threadId: string }>("partner.open", { threadId })).threadId, threadId);
   });
 
   await check("its name and the time of the brief change at once, whoever changes them", async () => {

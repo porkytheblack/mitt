@@ -1,18 +1,29 @@
-import type { AgentInstance, FoundryRuntime } from "glove-foundry";
+import type { AgentInstance, Conversation, FoundryRun, FoundryRuntime } from "glove-foundry";
 import { NotFoundError } from "./errors.js";
 import { InTurn } from "./in-turn.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
 
-/** An agent of the app that belongs to no project: there is one of it, with one thread that goes on for as long as the daemon's data does. */
+/** An agent of the app that belongs to no project: there is one of it, whose threads go on for as long as the daemon's data does. */
 export interface StandingAgent {
   /** The definition it is an instance of, such as "assistant". */
   readonly route: string;
-  /** Names it for clients, and its thread. It stays the same: under another one it is another agent, with nothing said yet. */
+  /** Names it for clients, and its first thread. It stays the same: under another one it is another agent, with nothing said yet. */
   readonly id: string;
   /** What it is called until someone calls it something else. */
   readonly name: string;
   /** What its settings begin as. */
   readonly settings?: Settings;
+}
+
+/** One of a standing agent's threads. They have their own messages; its name, its settings and what the app keeps for it are the same in all. */
+export interface StandingThread {
+  readonly id: string;
+  readonly title?: string;
+  readonly createdAt: string;
+  /** When something last began in it. */
+  readonly updatedAt: string;
+  /** A run in it is queued, working, or waiting on the person. */
+  readonly running: boolean;
 }
 
 /** A standing agent as clients see it. */
@@ -22,10 +33,13 @@ export interface StandingState {
   readonly name: string;
   /** The Foundry workspace it is in, by itself. */
   readonly workspaceId: string;
+  /** The thread it is at: the one opened last. It hears there of what belongs to no thread. */
   readonly threadId: string;
+  /** All of its threads, the latest first. */
+  readonly threads: ReadonlyArray<StandingThread>;
   /** What clients keep on it for the app to read. */
   readonly settings: Settings;
-  /** A run of it is queued, working, or waiting on the person. */
+  /** A run of it is queued, working, or waiting on the person, in any thread. */
   readonly running: boolean;
 }
 
@@ -44,7 +58,16 @@ export interface AgentNews {
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-const threadOf = (id: string): string => `${id}-thread`;
+/** The thread it has from the start. */
+const firstOf = (id: string): string => `${id}-thread`;
+
+/** Where its instance keeps which thread it is at. */
+const AT = "thread";
+
+/** Nothing was ever said in it: a turn moves its time on. */
+const isUnused = ({ createdAt, updatedAt }: Pick<Conversation, "createdAt" | "updatedAt">): boolean => createdAt === updatedAt;
+
+const isUnderWay = ({ status }: Pick<FoundryRun, "status">): boolean => status === "pending" || status === "running";
 
 /** The app's agents without a project. Each is a Foundry instance in a workspace of its own, made the first time the daemon starts with it. */
 export class StandingAgents {
@@ -55,13 +78,13 @@ export class StandingAgents {
     private readonly agents: ReadonlyArray<StandingAgent>,
   ) {}
 
-  /** Makes those that aren't there yet, with their threads. */
+  /** Makes those that aren't there yet, with a thread each. */
   async prepare(): Promise<void> {
     for (const { route, id, name, settings } of this.agents) {
       const found = (await this.runtime.listAgentInstances(route)).some((instance) => instance.id === id);
       if (!found) await this.runtime.createAgent(route, { id, workspaceId: `standing-${id}`, name, context: { settings: mergeSettings({}, settings ?? {}) } });
       const threads = await this.runtime.listConversations(id);
-      if (!threads.some((thread) => thread.id === threadOf(id))) await this.runtime.createConversation(id, { id: threadOf(id) });
+      if (!threads.some((thread) => thread.id === firstOf(id))) await this.runtime.createConversation(id, { id: firstOf(id) });
     }
   }
 
@@ -74,8 +97,20 @@ export class StandingAgents {
   }
 
   /** The agent whose thread this is, if it is one's. */
-  withThread(threadId: string): Pick<StandingAgent, "id"> | undefined {
-    return this.agents.find(({ id }) => threadOf(id) === threadId);
+  async withThread(threadId: string): Promise<Pick<StandingAgent, "id"> | undefined> {
+    for (const agent of this.agents) if (await this.has(agent, threadId)) return agent;
+    return undefined;
+  }
+
+  /** Goes to one of its threads, or to a new one: that is an empty one it has already, if there is one. */
+  async open(id: string, threadId?: string): Promise<StandingState> {
+    const agent = this.known(id);
+    return this.changes.run(id, async () => {
+      const at = threadId === undefined ? await this.unused(agent) : await this.owned(agent, threadId);
+      const { context } = await this.instanceOf(agent);
+      await this.runtime.configureAgent(id, { context: { ...context, [AT]: at } });
+      return this.stateOf(agent);
+    });
   }
 
   /** Changes its name and settings, one change after another. `change` is given what it is now. */
@@ -92,9 +127,25 @@ export class StandingAgents {
     });
   }
 
-  /** Tells it something. News with an id it has had before is no news. */
-  async tell(id: string, news: AgentNews): Promise<void> {
-    await this.runtime.emitEvent({ agentId: this.known(id).id, conversationId: threadOf(id) }, news, { whenIdle: "wake" });
+  /** Tells it something, in the thread it is at unless it belongs to another. News with an id it has had before is no news. */
+  async tell(id: string, news: AgentNews, threadId?: string): Promise<void> {
+    const agent = this.known(id);
+    const conversationId = threadId === undefined ? (await this.stateOf(agent)).threadId : await this.owned(agent, threadId);
+    await this.runtime.emitEvent({ agentId: id, conversationId }, news, { whenIdle: "wake" });
+  }
+
+  private async has({ id }: StandingAgent, threadId: string): Promise<boolean> {
+    return (await this.runtime.listConversations(id)).some((thread) => thread.id === threadId);
+  }
+
+  private async owned(agent: StandingAgent, threadId: string): Promise<string> {
+    if (!(await this.has(agent, threadId))) throw new NotFoundError(`The standing agent ${agent.id} has no thread ${threadId}.`);
+    return threadId;
+  }
+
+  private async unused({ id }: StandingAgent): Promise<string> {
+    const found = (await this.runtime.listConversations(id)).find(isUnused);
+    return (found ?? (await this.runtime.createConversation(id))).id;
   }
 
   private known(id: string): StandingAgent {
@@ -110,15 +161,21 @@ export class StandingAgents {
   }
 
   private async stateOf(agent: StandingAgent): Promise<StandingState> {
-    const [instance, runs] = await Promise.all([this.instanceOf(agent), this.runtime.listRuns(agent.route)]);
+    const [instance, conversations, runs] = await Promise.all([this.instanceOf(agent), this.runtime.listConversations(agent.id), this.runtime.listRuns(agent.route)]);
+    const working = new Set(runs.filter((run) => run.agentId === agent.id && isUnderWay(run)).map(({ conversationId }) => conversationId));
+    const threads = conversations
+      .map(({ id, title, createdAt, updatedAt }) => ({ id, ...(title ? { title } : {}), createdAt, updatedAt, running: working.has(id) }))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    const at = threads.find(({ id }) => id === instance.context[AT]);
     return {
       id: agent.id,
       route: agent.route,
       name: instance.name ?? agent.name,
       workspaceId: instance.workspaceId,
-      threadId: threadOf(agent.id),
+      threadId: at?.id ?? firstOf(agent.id),
+      threads,
       settings: settingsOf(instance.context),
-      running: runs.some(({ agentId, status }) => agentId === agent.id && (status === "pending" || status === "running")),
+      running: working.size > 0,
     };
   }
 }

@@ -65,6 +65,12 @@ export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
 /** The source of the event that tells it that what it goes by has changed. */
 export const PREFERENCES_SOURCE = "mitt:preferences";
 
+/**
+ * Where an event comes from that asks the person's own agent for the morning
+ * brief: the clock rang in another conversation than the one they are in.
+ */
+export const BRIEF_SOURCE = "mitt:brief";
+
 /** The tools by which an agent finds MCP servers, and puts one before the person. Only the person adds it. */
 export const FIND_SERVERS_TOOL = "find_servers";
 export const SUGGEST_SERVER_TOOL = "suggest_server";

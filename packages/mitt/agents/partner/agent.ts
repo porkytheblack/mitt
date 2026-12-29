@@ -16,16 +16,16 @@ import { SCHEDULE_TOOLS, partnerSchedules } from "./schedules.js";
 import { TERMINAL_TOOLS } from "./terminals.js";
 import { partnerTools } from "./tools/index.js";
 
-/** Its conversation never ends, and every message carries what came before: that is summed up sooner than a session's. */
+/** Its conversations may go on for months, and every message carries what came before: that is summed up sooner than a session's. */
 const COMPACT_AT = 60_000;
 
 const NOT_FOR_THE_MODEL: ReadonlySet<string> = new Set([...SCHEDULE_TOOLS, "glove_post_to_inbox"]);
 
 /**
  * The person's own agent. There is one instance, which the daemon keeps
- * without a project, and one conversation. It speaks to the person with
- * `send_message`, the terminals it opens and, when a turn had neither, its
- * last words. It gives work on files to sessions of the coder, and hears from
+ * without a project, and as many conversations as the person begins. It
+ * speaks to them with `send_message`, the terminals it opens and, when a turn
+ * had neither, its last words. It gives work on files to sessions of the coder, and hears from
  * the daemon how those get on. This file only assembles it.
  */
 export default defineAgent({

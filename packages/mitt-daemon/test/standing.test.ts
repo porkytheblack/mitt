@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
-import { DaemonClient, DaemonError } from "../src/client/index.js";
+import { DaemonClient, DaemonError, type StandingState } from "../src/client/index.js";
 import { THREAD_NEWS, daemonPaths, startDaemon, type Daemon, type DaemonApp, type DaemonPlugin, type PluginContext, type ThreadNews } from "../src/index.js";
 
 let base: string;
@@ -26,7 +26,11 @@ const app: DaemonApp = {
       const { instanceId, threadId, ...news } = params as { instanceId: string; threadId: string; id: string; source: string; content: string };
       return tell(instanceId, threadId, news);
     },
-    "helper.tell": async (params, { standing }) => standing.tell("helper", params as { id: string; source: string; content: string }),
+    "helper.tell": async (params, { standing }) => {
+      const { threadId, ...news } = params as { threadId?: string; id: string; source: string; content: string };
+      return standing.tell("helper", news, threadId);
+    },
+    "helper.open": async (params, { standing }) => standing.open("helper", (params as { threadId?: string }).threadId),
   },
 };
 
@@ -90,9 +94,10 @@ const nobodyIsTold = () => until("the watches to end", async () => (await readdi
 
 describe("an agent without a project", () => {
   test("is there with one thread, before anybody speaks to it, and is no project", async () => {
-    const { running, ...is } = await helper();
+    const { running, threads, ...is } = await helper();
     assert.deepEqual(is, { id: "helper", route: "talker", name: "Helper", workspaceId: "standing-helper", threadId: "helper-thread", settings: { mood: "good" } });
     assert.equal(running, false);
+    assert.deepEqual(threads.map(({ id, title, running }) => [id, title, running]), [["helper-thread", undefined, false]]);
     assert.deepEqual(await client.instances(), []);
     assert.deepEqual(await client.recentThreads(), []);
   });
@@ -120,6 +125,59 @@ describe("an agent without a project", () => {
     await until("it to run", async () => (await helper()).running);
     assert.deepEqual(await client.stopThread("helper-thread"), { stopped: true });
     await until("it to stop", async () => !(await helper()).running);
+  });
+});
+
+describe("the threads of an agent without a project", () => {
+  const open = (threadId?: string) => client.callApp<StandingState>("helper.open", threadId ? { threadId } : {});
+  const ran = (threadId: string) => until("its turn to end", async () => (await client.threadRuns(threadId)).some(({ status }) => status === "completed"));
+
+  test("a new one is empty, and there is only ever one that is", async () => {
+    const { threadId, threads } = await open();
+    assert.notEqual(threadId, "helper-thread");
+    assert.deepEqual(new Set(threads.map(({ id }) => id)), new Set([threadId, "helper-thread"]));
+    assert.deepEqual(await client.threadRuns(threadId), []);
+    assert.equal((await open()).threadId, threadId, "nothing was said in it yet");
+    await open("helper-thread");
+    assert.equal((await open()).threadId, threadId);
+  });
+
+  test("each has its own messages, and the agent stays where it was opened last", async () => {
+    const { threadId } = await open();
+    await client.foundry.send("helper", threadId, "say hello");
+    await ran(threadId);
+    const heard = async (id: string) => JSON.stringify((await client.foundry.conversationTranscript("helper", id, { limit: 50 })).messages);
+    assert.doesNotMatch(await heard("helper-thread"), /say hello/);
+
+    await daemon.stop();
+    await start();
+    const back = await helper();
+    assert.deepEqual([back.threadId, back.threads[0]!.id], [threadId, threadId], "the latest comes first");
+    assert.notEqual((await open()).threadId, threadId, "one that was used isn't new");
+    assert.equal((await open("helper-thread")).threadId, "helper-thread");
+    await assert.rejects(open("nobody"), refused(404, /has no thread nobody/));
+  });
+
+  test("it is told things where it is, or in the thread they belong to", async () => {
+    const { threadId } = await open();
+    await client.callApp("helper.tell", { id: "news-here", source: "threads", content: "say here" });
+    await client.callApp("helper.tell", { id: "news-there", source: "threads", content: "say there", threadId: "helper-thread" });
+    await assert.rejects(client.callApp("helper.tell", { id: "news-lost", source: "threads", content: "say lost", threadId: "nobody" }), refused(404, /has no thread nobody/));
+    const records = await Effect.runPromise(daemon.runtime.data.listEvents!());
+    const where = new Map(records.filter(({ event }) => event.source === "threads").map(({ event, target }) => [event.id, target.conversationId]));
+    assert.deepEqual(Object.fromEntries(where), { "news-here": threadId, "news-there": "helper-thread" });
+    await until("both turns to end", async () => !(await helper()).running);
+    await open("helper-thread");
+  });
+
+  test("only the one at work says so, and it is stopped by itself", async () => {
+    const { threadId } = await open();
+    await client.foundry.send("helper", threadId, `hold ${join(base, "never")}`);
+    await until("it to run", async () => (await helper()).running);
+    assert.deepEqual((await helper()).threads.filter(({ running }) => running).map(({ id }) => id), [threadId]);
+    assert.deepEqual(await client.stopThread(threadId), { stopped: true });
+    await until("it to stop", async () => !(await helper()).running);
+    await open("helper-thread");
   });
 });
 

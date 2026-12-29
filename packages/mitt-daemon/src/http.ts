@@ -171,7 +171,8 @@ function daemonRoutes(services: Services): Route[] {
         standing: {
           get: (id) => standing.get(id),
           configure: (id, change) => standing.configure(id, change),
-          tell: (id, news) => standing.tell(id, news),
+          open: (id, threadId) => standing.open(id, threadId),
+          tell: (id, news, threadId) => standing.tell(id, news, threadId),
         },
         plugin: async <T>(name: string, params: unknown) => (await plugins.call(name, params, signal)) as T,
       };

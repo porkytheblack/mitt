@@ -208,6 +208,15 @@ describe("a server the person's own agent suggests", () => {
     assert.deepEqual([(await get(other)).project, (await get(other)).everywhere], [{ id: "shop", name: "shop" }, false]);
   });
 
+  test("is told of in the conversation it was put in, whichever they are in by then", async (t) => {
+    const { card, add, api } = await place(t);
+    const { threadId } = await api.call<{ threadId: string }>("partner.open", {});
+    const which = await card({ ...NOTES, asks: [] }, { threadId });
+    await api.call("partner.open", partner);
+    await add(which);
+    assert.match(api.told[0]!, new RegExp(`^${threadId} mitt:server .*Your sessions have them`));
+  });
+
   test("brings the one a session put before them along", async (t) => {
     const { card, add, api } = await place(t);
     const [inSession, here] = [await card({ ...NOTES, asks: [] }), await card({ ...NOTES, asks: [] }, partner)];

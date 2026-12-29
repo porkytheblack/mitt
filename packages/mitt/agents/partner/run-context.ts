@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import type { AgentAssemblyContext } from "glove-foundry";
-import type { DaemonClient } from "mitt-daemon/client";
+import type { DaemonClient, StandingState } from "mitt-daemon/client";
 import { driverOf } from "../../src/client/driver.js";
 import type { Link } from "../../src/client/link.js";
 import { runningDaemon } from "../../src/client/local.js";
@@ -23,12 +23,15 @@ import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
 /** How it is told of its sessions. What only the person may allow, the daemon keeps for them, whatever they let it answer. */
 export const listenerOf = ({ answers, initiative }: PartnerPreferences): Listener => ({ approve: answers, initiative });
 
-/** What the person set, as it is now. */
-export async function preferencesNow(client: DaemonClient): Promise<PartnerPreferences> {
+/** The agent as the daemon has it now. */
+async function stateNow(client: DaemonClient): Promise<StandingState> {
   const state = (await client.standing()).find(({ id }) => id === PARTNER);
   if (!state) throw new Error("The daemon doesn't know this agent.");
-  return preferencesOf(state);
+  return state;
 }
+
+/** What the person set, as it is now. */
+export const preferencesNow = async (client: DaemonClient): Promise<PartnerPreferences> => preferencesOf(await stateNow(client));
 
 /** One run of the person's agent: what it reaches, and whether the person had word from it. */
 export interface PartnerContext {
@@ -50,6 +53,8 @@ export interface PartnerContext {
   readonly due?: "brief" | "reminder";
   /** What the person set, as it is now. */
   preferences(): Promise<PartnerPreferences>;
+  /** The conversation they are in, which needn't be this one. */
+  conversation(): Promise<string>;
   /** Nothing was put before them since the turn began, or since anything reached it: its last words will be. */
   untold: boolean;
 }
@@ -109,6 +114,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     schedules: ownSchedules(ctx),
     due: dueNow(ctx),
     preferences: () => preferencesNow(client),
+    conversation: async () => (await stateNow(client)).threadId,
     untold: true,
   };
 }

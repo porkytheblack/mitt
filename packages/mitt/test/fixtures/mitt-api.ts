@@ -46,9 +46,11 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
   const agent: { name: string; settings: Settings } = { name: "Mitt", settings: {} };
   const told: string[] = [];
   const sayNews = (who: string, { source, content, metadata }: AgentNews) => `${who} ${source}${metadata ? ` ${JSON.stringify(metadata)}` : ""} ${content}`;
+  const conversations = [`${PARTNER}-thread`];
   const standing = (id: string): StandingState => {
     if (id !== PARTNER) throw new NotFoundError(`No standing agent ${id}.`);
-    return { ...agent, id, route: id, workspaceId: `standing-${id}`, threadId: `${id}-thread`, running: false };
+    const at = new Date(0).toISOString();
+    return { ...agent, id, route: id, workspaceId: `standing-${id}`, threadId: conversations.at(-1)!, threads: conversations.map((thread) => ({ id: thread, createdAt: at, updatedAt: at, running: false })), running: false };
   };
 
   const project = (id: string): Kept => {
@@ -81,7 +83,13 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
         Object.assign(agent, { name, settings: mergeSettings(agent.settings, settings) });
         return standing(id);
       },
-      tell: async (id, news) => void told.push(news.source === SERVER_SOURCE ? sayNews(standing(id).id, news) : `${standing(id).id} ${news.source}`),
+      async open(id, threadId = `${id}-${conversations.length + 1}`) {
+        const at = conversations.indexOf(threadId);
+        if (at >= 0) conversations.splice(at, 1);
+        conversations.push(threadId);
+        return standing(id);
+      },
+      tell: async (id, news, threadId = standing(id).threadId) => void told.push(news.source === SERVER_SOURCE ? sayNews(threadId === `${id}-thread` ? id : threadId, news) : `${id} ${news.source}`),
     },
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,

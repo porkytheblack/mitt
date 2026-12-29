@@ -9,7 +9,7 @@ daemon ── runs one app's Foundry runtime, serves its API, holds the plugins
   └─ project ── a folder, with an instance of the app's agent definition for it
        └─ thread ── a Foundry conversation, in the project or in a workspace a plugin provisions
             └─ turn ── one run: plugins hear it start, see files change, and hear it end
-  └─ standing agent ── an agent of the app without a project, with one thread
+  └─ standing agent ── an agent of the app without a project, with threads of its own
 ```
 
 ## Start one
@@ -107,7 +107,7 @@ interface AppCall {
   configure(instanceId, (settings) => changes): Promise<ProjectInstance>;
   refreshSummary(instanceId?): Promise<void>;      // describe one project again, or every one
   tell(instanceId, threadId, news): Promise<void>; // joins the turn under way, or starts one
-  standing: { get, configure, tell };              // the app's standing agents
+  standing: { get, configure, open, tell };        // the app's standing agents
   plugin(method, params): Promise<unknown>;        // a plugin's method, such as "mcp.check"
 }
 ```
@@ -140,9 +140,9 @@ const app: DaemonApp = {
 };
 ```
 
-There is one instance of each, of its own definition, with one thread. The daemon makes them as it starts, so clients can show and message them before anything was said. They are no projects: they have no folder, plugins don't hear of their turns, and lists of projects and threads leave them out. `GET /daemon/standing` answers with each one's `id`, `route`, `name`, `workspaceId`, `threadId`, `settings` and whether it is `running`, and its thread is read and written to through Foundry's API like any conversation.
+There is one instance of each, of its own definition, with a thread to begin with. The daemon makes them as it starts, so clients can show and message them before anything was said. They are no projects: they have no folder, plugins don't hear of their turns, and lists of projects and threads leave them out. `GET /daemon/standing` answers with each one's `id`, `route`, `name`, `workspaceId`, `settings`, `threads` and whether it is `running`, and its threads are read and written to through Foundry's API like any conversation. `threadId` is the thread it is at, which is the one opened last. Every thread has its own messages, while the instance, and so the agent's name, settings and memory, is the same in all of them.
 
-An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, and `tell(id, { id, source, content, metadata? })`, which hands the agent an event. It joins the turn under way or starts one, and an event with an id it has had is dropped.
+An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, `open(id, threadId?)`, which goes to that thread or, without one, to a new one, and `tell(id, { id, source, content, metadata? }, threadId?)`, which hands the agent an event, in the thread it is at unless another is named. It joins the turn under way or starts one, and an event with an id it has had is dropped.
 
 ### Terminals
 

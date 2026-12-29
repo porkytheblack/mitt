@@ -2,22 +2,26 @@ import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import type { Message } from "glove-core";
 import { z } from "zod";
 import { DaemonError, type ThreadNews, type ThreadState } from "mitt-daemon/client";
+import { BRIEF, isBriefHere } from "../agents/partner/brief.js";
 import { sessionNews } from "../agents/partner/news.js";
 import { partnerPrompt } from "../agents/partner/prompt.js";
 import type { PartnerContext } from "../agents/partner/run-context.js";
 import { preferencesTool } from "../agents/partner/tools/preferences.js";
 import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
+import { openingOf } from "../src/partner/conversations.js";
 import { memoryOf } from "../src/partner/memory.js";
 import { preferencesOf } from "../src/partner/preferences.js";
 import { knownServices } from "../src/partner/services.js";
 import { knownSkills } from "../src/partner/skills.js";
 import type { Listener } from "../src/mcp/say.js";
 import { toolsFor, type Setting } from "../src/mcp/tools.js";
-import { PREFERENCES_SOURCE } from "../src/protocol.js";
+import { BRIEF_SOURCE, PARTNER, PREFERENCES_SOURCE, mittNote } from "../src/protocol.js";
 import type { WebConfig } from "../src/project/web-config.js";
+import { FileStore } from "../src/state/file-store.js";
 import { refusal, scene } from "./fixtures/mitt-api.js";
 
 describe("times as the person says them", () => {
@@ -52,7 +56,9 @@ describe("what the person's agent goes by", () => {
     const { api } = await scene(t);
     await api.call("partner.set", { name: "Ada", person: "Sam", timeZone: "Europe/Rome" });
     await api.call("partner.set", { brief: "07:15", briefOn: false });
-    assert.deepEqual(await api.call("partner.get"), { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true });
+    const { threads, ...now } = await api.call<{ threads: object[] }>("partner.get");
+    assert.equal(threads.length, 1);
+    assert.deepEqual(now, { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true });
     const { person, brief } = await api.call<{ person?: string; brief: string }>("partner.set", { person: null, brief: null });
     assert.deepEqual([person, brief], [undefined, "08:00"]);
     assert.deepEqual(api.told, Array(3).fill(`partner ${PREFERENCES_SOURCE}`));
@@ -82,6 +88,41 @@ describe("what the person's agent goes by", () => {
     const { set_preferences: own } = Object.fromEntries([preferencesTool({} as PartnerContext)].map((tool) => [tool.name, tool]));
     const taken = own!.inputSchema as z.ZodObject;
     assert.deepEqual(Object.keys(taken.shape).sort(), ["brief", "briefOn", "name", "person", "timeZone"]);
+  });
+});
+
+describe("the person's conversations with it", () => {
+  const theirs = (text: string): Message => ({ sender: "user", text });
+
+  test("go by what they said first in them", async (t) => {
+    const { api } = await scene(t);
+    interface View { threadId: string; threads: { id: string; title?: string }[] }
+    const { threadId, threads } = await api.call<View>("partner.open", {});
+    assert.notEqual(threadId, "partner-thread");
+    assert.deepEqual(threads.map(({ id, title }) => [id, title]), [["partner-thread", undefined], [threadId, undefined]]);
+    await (await FileStore.open("partner-thread")).appendMessages([theirs("Find me\na lamp"), theirs("And a shade")]);
+    const back = await api.call<View>("partner.open", { threadId: "partner-thread" });
+    assert.deepEqual([back.threadId, back.threads.find(({ id }) => id === "partner-thread")!.title], ["partner-thread", "Find me a lamp"]);
+    await assert.rejects(api.call("partner.open", { thread: "partner-thread" }), refusal(/thread/));
+  });
+
+  test("don't go by what it was told, nor by what is in a file", () => {
+    const news = theirs('<events count="1"><event source="daemon:thread">done</event></events>');
+    const file = '<attachment name="lamps.txt">\nAll of them\n</attachment>';
+    assert.equal(openingOf([]), undefined);
+    assert.equal(openingOf([news, theirs(mittNote("brief", "It is time.")), { sender: "agent", text: "Hello" }]), undefined);
+    assert.equal(openingOf([news, theirs(`Which is best?\n\n${file}`)]), "Which is best?");
+    assert.equal(openingOf([theirs(`${file}\n<attachment name="shade.glb" path="/tmp/shade.glb" bytes="3" />`)]), "lamps.txt, shade.glb");
+  });
+
+  test("the brief comes in the one they are in", async () => {
+    const asked: unknown[] = [];
+    const daemon = { foundry: { emitEvent: async (...all: unknown[]) => void asked.push(all) } } as unknown as PartnerContext["daemon"];
+    const rings = (conversationId: string) => isBriefHere({ conversation: async () => "new", daemon }, { conversationId, runId: "r1" });
+    assert.equal(await rings("new"), true);
+    assert.deepEqual(asked, []);
+    assert.equal(await rings("old"), false);
+    assert.deepEqual(asked, [[{ agentId: PARTNER, conversationId: "new" }, { id: `${BRIEF_SOURCE}:r1`, source: BRIEF_SOURCE, content: BRIEF }, { whenIdle: "wake" }]]);
   });
 });
 

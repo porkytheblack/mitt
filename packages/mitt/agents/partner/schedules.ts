@@ -40,7 +40,7 @@ export interface OwnSchedules {
 }
 
 /**
- * Foundry's schedule tools, held to this agent and its one thread: as they
+ * Foundry's schedule tools, held to this agent and the conversation it is in: as they
  * are they would let a model put a message in any agent's conversation.
  */
 export function ownSchedules(ctx: AgentAssemblyContext): OwnSchedules {

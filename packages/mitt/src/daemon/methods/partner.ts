@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import { NotFoundError, type AppCall, type AppMethod, type StandingState } from "mitt-daemon";
 import { z } from "zod";
 import { chooseModel } from "../../models/index.js";
+import { conversationsOf } from "../../partner/conversations.js";
 import { forget, memoryOf, remembered } from "../../partner/memory.js";
 import { PreferencesChange, asSettings, preferencesOf } from "../../partner/preferences.js";
 import { readUserConfig } from "../../project/config.js";
 import { PARTNER, PREFERENCES_SOURCE } from "../../protocol.js";
 import { paramsOf, readable } from "./params.js";
 
-/** The agent as its page shows it: where it is spoken to, whether it is busy, and what it goes by. */
-const shown = (state: StandingState) => ({ threadId: state.threadId, running: state.running, ...preferencesOf(state) });
+/** The agent as its page shows it: the conversation it is in, all it has, whether it is busy, and what it goes by. */
+const shown = async (state: StandingState) => ({ threadId: state.threadId, threads: await conversationsOf(state.threads), running: state.running, ...preferencesOf(state) });
 
 const memoryIn = async ({ standing }: AppCall) => {
   const { id, workspaceId } = await standing.get(PARTNER);
@@ -17,10 +18,13 @@ const memoryIn = async ({ standing }: AppCall) => {
 };
 
 const Entry = z.strictObject({ id: z.string().min(1) });
+const Conversation = z.strictObject({ threadId: z.string().min(1).optional() });
 
 /** The person's own agent. */
 export const partnerMethods: Readonly<Record<string, AppMethod>> = {
   "partner.get": async (_params, { standing }) => shown(await standing.get(PARTNER)),
+  /** Goes to another conversation with it: `{ threadId? }`, a new one without. */
+  "partner.open": async (params, { standing }) => shown(await standing.open(PARTNER, paramsOf(Conversation, params).threadId)),
   /**
    * Changes what it goes by: `{ name?, person?, timeZone?, brief?, briefOn?,
    * model?, thinking?, initiative?, answers?, instructions? }`, each `null`

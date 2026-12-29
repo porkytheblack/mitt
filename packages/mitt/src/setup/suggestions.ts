@@ -145,7 +145,7 @@ const sameServer = (place: ServerPlace, { http, stdio }: McpServer): boolean =>
 /** Puts a server before the person. One they have already is only brought up when it wants something of them. */
 export async function suggest(call: AppCall, asked: Asked): Promise<Made> {
   const { threadId, projectId, why, everywhere = true } = asked;
-  const partner = (await call.standing.get(PARTNER)).threadId === threadId;
+  const partner = (await call.standing.get(PARTNER)).threads.some(({ id }) => id === threadId);
   if (!partner) await call.thread(projectId ?? "", threadId);
   const scope = await openScope(call, projectId);
   const base = { id: randomBytes(6).toString("hex"), threadId, ...(projectId ? { projectId } : {}), ...(partner ? { partner: true as const } : {}), why: line(why, 300), at: new Date().toISOString() };
@@ -295,7 +295,7 @@ export async function declineSuggested(call: AppCall, asked: Named): Promise<Sug
 async function settled(call: AppCall, suggestion: Suggestion, content: string, now?: ServerView): Promise<SuggestionView> {
   const { id, threadId, projectId, partner, state } = suggestion;
   const news = { id: `${SERVER_SOURCE}:${id}:${state}`, source: SERVER_SOURCE, content, ...(state === "done" ? { metadata: { server: suggestion.name } } : {}) };
-  await (partner ? call.standing.tell(PARTNER, news) : call.tell(projectId!, threadId, news));
+  await (partner ? call.standing.tell(PARTNER, news, threadId) : call.tell(projectId!, threadId, news));
   await recordsOf(threadId).write(suggestion);
   return shown(call, suggestion, now);
 }
