@@ -43,7 +43,8 @@ export function mittTools({ places, config, redact, viewer, current, background,
   if (Object.keys(config.checks ?? {}).length > 0) tools.push(runChecksTool(ws, config));
   const seeing: AnyTool[] = viewer && !off.includes("vision") ? [redacting(viewImageTool(places, viewer), redact)] : [];
   // Reading the web changes nothing here, so plan mode keeps it; web_fetch
-  // asks first for any host the person hasn't listed.
-  const web = off.includes("web") ? [] : webTools(config.web).map((tool) => redacting(tool, redact));
+  // asks first for any host the person hasn't listed, and a longer research
+  // for what it costs.
+  const web = off.includes("web") ? [] : webTools(config.web, current).map((tool) => redacting(tool, redact));
   return [...readOnlyTools(places, redact), ...seeing, ...web, ...tools.map((tool) => redacting(tool, redact))];
 }

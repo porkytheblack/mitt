@@ -8,10 +8,9 @@ import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
 import { AUTO_KINDS, AUTO_PROFILES, autoSettings, type AutoConfig, type AutoSettings } from "./auto-settings.js";
-import { maskedUrl, unmaskedUrl } from "./masked.js";
-import { webConfigSchema } from "./net.js";
 import { RemoteChanges, changedRemotes, remoteViews, type RemoteView } from "./remotes.js";
 import { SandboxChanges, sandboxesView, type SandboxesView } from "./sandboxes.js";
+import { WebChanges, changedWeb, webView, type WebView } from "./web-changes.js";
 
 /**
  * A change to the person's own config, from the CLI or a client of the
@@ -59,21 +58,8 @@ export const ConfigChange = z.object({
   }).strict().optional(),
   /** The machines of sessions that have one of their own. `null` puts a setting back to its default. */
   sandboxes: SandboxChanges.optional(),
-  /**
-   * What of the web is read without asking, and who searches it. `search:
-   * null` turns searching off. Brave and Tavily take a key, and the one in use
-   * keeps the key it has when none is given; SearXNG takes the address of the
-   * person's own instance.
-   */
-  web: z.object({
-    hosts: z.array(z.string().trim().min(1)).max(500).optional(),
-    search: z.object({
-      provider: z.enum(["brave", "tavily", "searxng"]),
-      // The web settings' own check says what is wrong with either (see net.ts).
-      apiKey: z.string().trim().nullable().optional(),
-      url: z.string().trim().optional(),
-    }).strict().nullable().optional(),
-  }).strict().optional(),
+  /** What of the web is read without asking, and the services asked about it. */
+  web: WebChanges.optional(),
   /** Mitt on other computers, by name. The token a remote has is kept when none is given, unless its address now leads elsewhere. */
   remotes: RemoteChanges.optional(),
 }).strict();
@@ -126,13 +112,6 @@ export interface BrowserView {
   /** The first browser of a kind Mitt can drive that is installed here. */
   readonly found?: string;
   readonly idleMinutes: number;
-}
-
-/** What of the web Mitt reads without asking, and who it searches with. */
-export interface WebView {
-  readonly hosts: ReadonlyArray<string>;
-  /** `keySet` says whether it has a key, never which. SearXNG has an address in place of one. */
-  readonly search?: { readonly provider: string; readonly keySet: boolean; readonly url?: string };
 }
 
 /** Auto mode as set, as it runs, and what may be chosen. */
@@ -200,15 +179,6 @@ async function browserView(config: MittConfig): Promise<BrowserView> {
   const { headless = true, executable, idleMinutes = IDLE_MINUTES } = config.browser || {};
   const found = await findChrome();
   return { on: browserOn(config), headless, ...(executable ? { executable } : {}), ...(found ? { found } : {}), idleMinutes };
-}
-
-function webView(web: MittConfig["web"]): WebView {
-  const search = web?.search;
-  return {
-    hosts: web?.allow ?? [],
-    // An address can hold a password.
-    ...(search ? { search: { provider: search.provider, keySet: "apiKey" in search, ...("url" in search ? { url: maskedUrl(search.url) } : {}) } } : {}),
-  };
 }
 
 /** The auto settings the person set, without the models it runs on. */
@@ -301,19 +271,8 @@ function changeSandboxes(config: MittConfig, { docker = {} }: NonNullable<Config
   config.sandboxes = isEmpty(settings) ? undefined : { docker: settings };
 }
 
-function changeWeb(config: MittConfig, { hosts, search }: NonNullable<ConfigChange["web"]>): void {
-  const web = { ...config.web };
-  if (hosts?.length) web.allow = [...new Set(hosts)];
-  else if (hosts) delete web.allow;
-  if (search === null) delete web.search;
-  else if (search) {
-    const kept = web.search?.provider === search.provider ? web.search : undefined;
-    const url = search.url === undefined ? undefined : unmaskedUrl(search.url, kept && "url" in kept ? kept.url : undefined);
-    web.search = changed<object>(kept, { ...search, url }) as typeof web.search;
-  }
-  // Said on its own, without the file and the field, for a client to show where it was typed.
-  const checked = webConfigSchema.safeParse(web);
-  if (!checked.success) throw new Error(checked.error.issues.map((issue) => issue.message).join("\n"));
+function changeWeb(config: MittConfig, changes: WebChanges): void {
+  const web = changedWeb(config.web, changes);
   config.web = isEmpty(web) ? undefined : web;
 }
 

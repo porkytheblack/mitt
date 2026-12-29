@@ -31,6 +31,10 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
     case "web":
     case "web_fetch":
     case "web_search":
+    case "research_start":
+    case "research_result":
+    case "x_search":
+    case "x_read":
       return { kind: "web", icon: "globe" };
     case "explorer":
     case "glove_invoke_subagent":

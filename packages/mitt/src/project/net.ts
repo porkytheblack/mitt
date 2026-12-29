@@ -3,8 +3,7 @@ import https from "node:https";
 import { isIP } from "node:net";
 import type { Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import { assertReachable, bareHost, checkedAddresses, isHostPattern, NotPublicError, pinnedLookup, type ResolvedAddress, type Resolver } from "mitt-daemon/hosts";
-import { z } from "zod";
+import { assertReachable, bareHost, checkedAddresses, NotPublicError, pinnedLookup, type ResolvedAddress, type Resolver } from "mitt-daemon/hosts";
 
 /**
  * Mitt's way onto the web. A page the agent reads may tell it to fetch
@@ -18,41 +17,6 @@ import { z } from "zod";
 
 /** What Mitt calls itself on the web, and nothing about who runs it. */
 export const USER_AGENT = "Mitt";
-
-// ── Settings ───────────────────────────────────────────────────────────────
-
-function apiKey(provider: string) {
-  const error = `${provider} search needs apiKey: your ${provider} API key`;
-  return z.string({ error }).min(1, { error });
-}
-
-/**
- * Mitt's web settings. Only in the user's `~/.config/mitt/config.json`,
- * never a project's mitt.json: a search key is a credential, and a host a
- * project could add to `allow` would be fetched without asking.
- */
-export const webConfigSchema = z.object({
-  /** The provider `web_search` asks. Unset: no `web_search`. */
-  search: z.discriminatedUnion("provider", [
-    z.object({ provider: z.literal("brave"), apiKey: apiKey("Brave") }).strict(),
-    z.object({ provider: z.literal("tavily"), apiKey: apiKey("Tavily") }).strict(),
-    /** A SearXNG instance, e.g. `http://localhost:8888`, with the json format enabled. */
-    z.object({
-      provider: z.literal("searxng"),
-      url: z.url({ protocol: /^https?$/, error: "searxng search needs url: the http(s) address of your SearXNG instance" }),
-    }).strict(),
-  ]).optional(),
-  /**
-   * Hosts `web_fetch` reads without asking: `"docs.python.org"`, or
-   * `"*.mozilla.org"` for every subdomain (not mozilla.org itself). A host
-   * listed by name may also resolve to a private or loopback address;
-   * a `*.` pattern never lets one through.
-   */
-  allow: z.array(z.string().refine(isHostPattern, {
-    error: (issue) => `${JSON.stringify(issue.input)} is not a host: write "docs.python.org" or "*.mozilla.org", without scheme, port or path`,
-  })).optional(),
-}).strict().optional();
-export type WebConfig = z.infer<typeof webConfigSchema>;
 
 // ── Fetching ───────────────────────────────────────────────────────────────
 

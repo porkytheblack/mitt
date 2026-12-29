@@ -15,7 +15,7 @@ process.env.MITT_HOME = join(scratch, "home");
 
 const { FileStore, meterConversation } = await import("../src/state/file-store.js");
 const { configView, updateUserConfig } = await import("../src/project/user-config.js");
-const { readProjectConfig, readUserConfig } = await import("../src/project/config.js");
+const { ConfigDocument, readProjectConfig, readUserConfig } = await import("../src/project/config.js");
 const { modelCatalogue, modelInfo, modelOf } = await import("../src/models/catalogue.js");
 const { contextBudget, maxOutputOf, thinkingLevels } = await import("../src/models/index.js");
 const { sessionChoiceOf, sessionModel } = await import("../src/models/session.js");
@@ -137,7 +137,7 @@ describe("the person's config, changed from a client", () => {
     const written = JSON.parse(await readFile(file(), "utf8")) as Record<string, unknown>;
     assert.deepEqual(written.auto, { confidence: 0.9 }, "what the change doesn't touch stays as it was");
     assert.deepEqual(Object.keys(written), ["version", "model", "providers", "auto"], "the version it is in first, then the person's own order");
-    assert.equal(written.version, 1);
+    assert.equal(written.version, ConfigDocument.latest);
     assert.equal((written.providers as Record<string, { apiKey?: string }>).openrouter?.apiKey, key);
   });
 
@@ -168,8 +168,8 @@ describe("the person's config, changed from a client", () => {
     assert.deepEqual(await readProjectConfig(project), { checks: { test: "true" } });
     await writeFile(join(project, "mitt.json"), JSON.stringify({ checks: { test: "true" } }));
     assert.deepEqual(await readProjectConfig(project), { checks: { test: "true" } });
-    await writeFile(join(project, "mitt.json"), JSON.stringify({ version: 2, checks: {} }));
-    await assert.rejects(readProjectConfig(project), /mitt\.json is version 2/);
+    await writeFile(join(project, "mitt.json"), JSON.stringify({ version: ConfigDocument.latest + 1, checks: {} }));
+    await assert.rejects(readProjectConfig(project), new RegExp(`mitt\\.json is version ${ConfigDocument.latest + 1}`));
   });
 
   test("an endpoint is set and cleared", async () => {

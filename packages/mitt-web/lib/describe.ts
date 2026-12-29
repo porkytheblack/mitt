@@ -80,6 +80,18 @@ export function describe(tool: ToolItem, settled = false): Line {
       return { verb: pick("Exploring", "Explored", "Explore"), target: text(input.prompt) || text(input.name) };
     case "bash_output":
       return { verb: input.stop ? pick("Stopping", "Stopped", "Stop") : pick("Reading", "Read", "Read"), target: `background ${text(input.id)}` };
+    case "web_search":
+      return { verb: pick("Searching", "Searched", "Search"), target: `the web for “${text(input.query)}”`, ...(input.service ? { detail: text(input.service) } : {}) };
+    case "web_fetch":
+      return { verb: pick("Reading", "Read", "Read"), target: text(input.url) };
+    case "research_start":
+      return { verb: pick("Starting research", "Started research", "Research"), target: text(input.question) };
+    case "research_result":
+      return { verb: pick("Waiting for", "Looked for", "Look for"), target: "the research", detail: text(input.id) };
+    case "x_search":
+      return { verb: pick("Searching", "Searched", "Search"), target: `X for “${text(input.query)}”` };
+    case "x_read":
+      return { verb: pick("Reading", "Read", "Read"), target: text(input.person) ? `${text(input.person)} on X` : text(input.post) || "a post on X" };
     case "browser_navigate":
       return { verb: pick("Opening", "Opened", "Open"), target: text(input.url), ...pageTitle(tool) };
     case "browser_back":

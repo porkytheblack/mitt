@@ -1,46 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import type { ConfigView, SearchProvider } from "@/lib/types";
+import type { ConfigView } from "@/lib/types";
 import { Unfold } from "../motion";
 import { Switch } from "../ui/Switch";
-import { Tray, useTray } from "../ui/Tray";
-import { Group, Hosts, KeyNote, Line, minutes, Pick, Problem, useConfigChange } from "./parts";
-
-const SEARCH: Readonly<Record<SearchProvider, { readonly name: string; readonly about: string }>> = {
-  brave: { name: "Brave Search", about: "With an API key" },
-  tavily: { name: "Tavily", about: "With an API key" },
-  searxng: { name: "SearXNG", about: "One you run yourself" },
-};
+import { Group, Hosts, Line, minutes, Pick, Problem, useConfigChange } from "./parts";
+import { WebServices } from "./WebServices";
 
 const IDLE = [5, 15, 30, 60, 120];
-
-function SearchForm({ provider, busy, problem, onSave }: { provider: SearchProvider; busy: boolean; problem: string | undefined; onSave: (value: string) => void }) {
-  const own = provider === "searxng";
-  return (
-    <form
-      className="form"
-      autoComplete="off"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const value = String(new FormData(event.currentTarget).get("value") ?? "").trim();
-        if (value) onSave(value);
-      }}
-    >
-      <label className="field">
-        <span>{own ? "Its address" : "API key"}</span>
-        <input name="value" type={own ? "url" : "password"} placeholder={own ? "http://localhost:8888" : ""} data-autofocus spellCheck={false} />
-      </label>
-      {own ? <p className="form-note">With its JSON format switched on.</p> : <KeyNote>It goes to your config file, readable only by you.</KeyNote>}
-      <Problem>{problem}</Problem>
-      <div className="tray-actions">
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? "Saving…" : `Search with ${SEARCH[provider].name}`}
-        </button>
-      </div>
-    </form>
-  );
-}
 
 interface GroupProps<Part> {
   readonly value: Part;
@@ -99,74 +65,22 @@ function ReadingGroup({ value: { hosts }, onConfig }: GroupProps<NonNullable<Con
   );
 }
 
-function SearchGroup({ value: { search }, onConfig }: GroupProps<NonNullable<ConfigView["web"]>>) {
-  const { busy, problem, setProblem, save } = useConfigChange(onConfig);
-  const [provider, setProvider] = useState<SearchProvider>();
-  const tray = useTray("search");
-  return (
-    <Group title="Searching the web" about={search ? undefined : "Without one of these, Mitt can read pages but not search for them."}>
-      <ul>
-        {(Object.keys(SEARCH) as SearchProvider[]).map((id) => {
-          const used = search?.provider === id;
-          return (
-            <li key={id}>
-              <Line label={SEARCH[id].name} about={used && search.url ? search.url : SEARCH[id].about}>
-                {used ? (
-                  <>
-                    <span className="pill" data-tone="ok">
-                      In use
-                    </span>
-                    <button type="button" className="button small quiet" disabled={busy} onClick={() => void save({ web: { search: null } })}>
-                      Stop using it
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    className="button small"
-                    onClick={(event) => {
-                      setProvider(id);
-                      setProblem(undefined);
-                      tray.show(event.currentTarget);
-                    }}
-                  >
-                    Use it
-                  </button>
-                )}
-              </Line>
-            </li>
-          );
-        })}
-      </ul>
-      {tray.open ? null : <Problem>{problem}</Problem>}
-      <Tray tray={tray} title={provider ? SEARCH[provider].name : ""} width={380}>
-        <div className="tray-pad">
-          {provider ? (
-            <SearchForm
-              provider={provider}
-              busy={busy}
-              problem={problem}
-              onSave={(value) =>
-                void save({ web: { search: provider === "searxng" ? { provider, url: value } : { provider, apiKey: value } } }).then((saved) => {
-                  if (saved) tray.close();
-                })
-              }
-            />
-          ) : null}
-        </div>
-      </Tray>
-    </Group>
-  );
-}
+const OLDER = "This daemon is from before these settings. Restart it to have them: mitt daemon stop, then mitt daemon start.";
 
-/** The browser the agent drives, and what of the web it reads. */
+/** The browser the agent drives, what of the web it reads, and who it asks about the rest. */
 export function BrowserSection({ config: { browser, web }, onConfig }: { config: ConfigView; onConfig: (config: ConfigView) => void }) {
-  if (!browser || !web) return <p className="set-empty">This daemon is from before these settings. Restart it to have them: mitt daemon stop, then mitt daemon start.</p>;
+  if (!browser || !web) return <p className="set-empty">{OLDER}</p>;
   return (
     <>
       <BrowserGroup value={browser} onConfig={onConfig} />
       <ReadingGroup value={web} onConfig={onConfig} />
-      <SearchGroup value={web} onConfig={onConfig} />
+      {web.services ? (
+        <WebServices value={web} services={web.services} onConfig={onConfig} />
+      ) : (
+        <Group title="Searching and research">
+          <p className="set-empty">{OLDER}</p>
+        </Group>
+      )}
     </>
   );
 }

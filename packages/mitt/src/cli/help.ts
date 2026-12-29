@@ -61,7 +61,8 @@ Config: mitt.json at the project root, ~/.config/mitt/config.json for you.
 Model: "model" (provider/model); keys and endpoints under "providers" in your config.
 Checks: "checks" in mitt.json; Mitt runs them when a turn changes files and sends
   the agent back to fix failures ("verify": { "checks", "rounds" } or false).
-Web: "web": { "search": { "provider", "apiKey" }, "allow": [hosts] } in your config.
+Web: "web": { "services": { exa, parallel, brave, tavily, x: { "apiKey" }, searxng: { "url" } },
+  "search": the one web_search asks, "allow": [hosts] } in your config.
 Language servers: "lsp": { "servers": [...] } in your config, besides those installed.
 Auto mode: "auto": { "classifier", "decider", "confidence" } in your config; both
   models default to "model". Credentials, Mitt's config, anything outside the

@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MittConfig } from "./config.js";
 import { isSecretName } from "./permissions.js";
+import { webKeys } from "./web-config.js";
 
 /** Masks known secret values in text a tool returns, before the model or the transcript sees it. */
 export type Redactor = (text: string) => string;
@@ -54,8 +55,7 @@ export async function secretValues(config: MittConfig, root: string, env: NodeJS
     }
   }
   for (const { token } of [config.server ?? {}, ...Object.values(config.remotes ?? {})]) if (token) values.add(token);
-  const search = config.web?.search;
-  if (search && "apiKey" in search && search.apiKey.length >= MIN_LENGTH) values.add(search.apiKey);
+  for (const key of webKeys(config.web)) if (key.length >= MIN_LENGTH) values.add(key);
   for (const [name, value] of Object.entries(env)) {
     const secret = credentialValue(name, value);
     if (secret) values.add(secret);

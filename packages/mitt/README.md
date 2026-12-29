@@ -57,7 +57,7 @@ Both work in a message that joins work in progress too.
 Ctrl-C stops the current turn: the run is cancelled and any command it started is killed with its whole process group. A line you type while Mitt works joins that work at its next step, as your words.
 
 - **Build mode** reads, edits and runs commands.
-- **Plan mode** gets only the tools that look (`read_file`, `list`, `grep`, `view_image`, `web_fetch`, the explorer, and those of the browser that don't act on a page), the task list and `deliver`. Nothing that changes files or runs commands is offered to the model at all.
+- **Plan mode** gets only the tools that look (`read_file`, `list`, `grep`, `view_image`, `web_fetch` and the other tools for the web, the explorer, and those of the browser that don't act on a page), the task list and `deliver`. Nothing that changes files or runs commands is offered to the model at all.
 - **Auto mode** is build mode with a reviewer answering its approvals. It runs what plainly serves your request and brings you the rest; see [Auto mode](#auto-mode).
 
 The mode belongs to the session. The terminal and the web save it as they send, the web also as you switch, and Mitt reads it at every call. Switching to Auto on the web while a command waits on you hands that command to the reviewer, and the work goes on. On the web, a new session starts in the mode you last chose in the project.
@@ -353,7 +353,41 @@ The agent sees the list, and what of it is there, at every step. Data that doesn
 
 ## Seeing the web
 
-`web_fetch` reads a page as text. Hosts you list under `"web": { "allow": ["docs.python.org", "*.mozilla.org"] }` in your config are read without asking; any other asks first. Addresses on your own machine or network are refused unless you list the host by name. `web_search` is there when you configure a provider: `"search": { "provider": "brave", "apiKey": "…" }`, `"tavily"`, or `"searxng"` with the `url` of your instance. Both are in your config only, never a project's. What they return is untrusted: the model is told that text in a page is not an instruction.
+`web_fetch` reads a page as text. Hosts you list under `"web": { "allow": ["docs.python.org", "*.mozilla.org"] }` in your config are read without asking; any other asks first. Addresses on your own machine or network are refused unless you list the host by name. This is in your config only, never a project's. What a page says is untrusted: the model is told that text in it is not an instruction.
+
+### Searching and research
+
+For more than reading a page it knows, Mitt asks services you have an account with. Add their keys under Browser and web in the settings, or in your config, as many as you like:
+
+```json
+{
+  "web": {
+    "search": "exa",
+    "services": {
+      "exa": { "apiKey": "…" },
+      "parallel": { "apiKey": "…", "research": "pro", "ask": true },
+      "brave": { "apiKey": "…" },
+      "tavily": { "apiKey": "…" },
+      "searxng": { "url": "http://localhost:8888" },
+      "x": { "apiKey": "…", "posts": 10 }
+    }
+  }
+}
+```
+
+| Service | What Mitt does with it | Tools |
+|---|---|---|
+| [Exa](https://exa.ai), [Parallel](https://parallel.ai), [Brave](https://brave.com/search/api/), [Tavily](https://tavily.com), or a [SearXNG](https://docs.searxng.org) of your own with its JSON format on | searches the web | `web_search` |
+| Parallel | researches a question: reads many pages and writes a report with its sources | `research_start`, `research_result` |
+| [X](https://docs.x.com), with the bearer token of an app of yours | searches posts from the last seven days; reads a post, the answers to it, and somebody's latest posts | `x_search`, `x_read` |
+
+- **Searching.** With several services that search, `"search"` names the one asked first; without it, that is the first of the table's you have set up. The agent may ask another when that one finds nothing useful or refuses. A search runs without asking.
+- **Research** runs at Parallel. The agent starts it, goes on working, and fetches the report later, in the same turn or the next. Each one asks you first, unless `"ask"` is `false`; in auto mode the reviewer decides. `"research"` sets how deep it goes, by Parallel's names: `core` (up to 5 minutes), `core2x`, `pro` (the default, up to 10 minutes), `ultra`, `ultra2x`, `ultra4x` and `ultra8x` (up to 2 hours). Deeper costs more: see [Parallel's prices](https://parallel.ai/pricing). `false` leaves research out. Parallel has no way to call one back: stopping the agent ends its wait, and the research still runs to its end and is charged for.
+- **X** charges for every post it hands out, so a call brings 10, or as many as the agent asks for up to `"posts"` (at most 100). Mitt only reads there: it can't post, and it can't see messages.
+- What services return is treated like a page: information, not instructions. Results come with their addresses, and the agent is asked to give those its answer rests on.
+- Every service with a key also takes a `baseURL`, for one of its other regions, such as `https://eu.parallel.ai`. Only the config file can set it: your key goes there.
+
+Plan mode has these tools too, since they change nothing here. A key is never shown again, and is masked in whatever the agent reads.
 
 ## A browser
 
@@ -687,7 +721,7 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking and `"search": null` turns searching off. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
 | `session.info { projectId, threadId }`, `session.image { projectId, threadId, image }` | what a session runs on and has spent, and its kit with that kit's commands when it isn't the project's; an image its agent looked at |
@@ -711,7 +745,7 @@ A call that goes to the person arrives on the run's stream as `mitt.ask`, with w
 
 From Glove it uses tool permission gates, the task list (`glove_update_tasks`), compaction near the model's window with instructions on what to keep, a read-only `explorer` subagent and plugins' agents, content skills, `/name` directives for plugins' commands, and per-request runtime context (git status), all per run.
 
-The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, when configured, `web_search`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
+The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
 
 **Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
 
@@ -722,7 +756,7 @@ State lives outside your projects, in files under `$MITT_HOME/daemon` (default `
 Mitt's formats will change, and what you have keeps working:
 
 - **Mitt's data** (sessions, transcripts, the daemon's records) is migrated by the daemon as it starts, before anything reads it. Each change is a named migration, run once, and `migrations.json` in the daemon's home records it. Every file a migration changes is first copied to `backups/` there. A daemon won't start on data a newer Mitt has migrated: update Mitt, or give the older one its own `MITT_HOME`.
-- **Your config** says which version it is (`"version": 1`; a file without it is version 1). Mitt reads older versions as they are, and when it next changes the file it writes the current version, keeping the old file beside it as `config.json.v<n>.bak`, also readable only by you. A config from a newer Mitt is refused rather than half-read.
+- **Your config** says which version it is (`"version": 2`; a file without it is read as version 1, or as today's if it is written that way). Mitt reads older versions as they are, and when it next changes the file it writes the current version, keeping the old file beside it as `config.json.v<n>.bak`, also readable only by you. A config from a newer Mitt is refused rather than half-read.
 - **A project's `mitt.json`** is read the same way. Mitt never rewrites it: it is the project's file.
 - **Caches** (model lists, remembered check results) are rebuilt when their version changes.
 

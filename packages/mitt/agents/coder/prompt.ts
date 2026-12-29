@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { MittConfig } from "../../src/project/config.js";
 import type { ToolGroup } from "../../src/project/kits/format.js";
 import type { FoundNeed } from "../../src/project/kits/needs.js";
+import { searchersOf, type WebConfig } from "../../src/project/web-config.js";
 import type { Workspace } from "../../src/project/workspace.js";
 import type { Mode } from "../../src/protocol.js";
 
@@ -112,6 +113,24 @@ async function lookingAtPages(ws: Workspace, { kit, browser = false, scratch }: 
   return `Browser: browser_navigate and the other browser_* tools drive a Chrome on this computer, kept for this session. ${look}; act on it with browser_observe and browser_interact.`;
 }
 
+/** When to use which of the services the person set up for the web. Nothing of one that isn't there. */
+function askingTheWeb(web: WebConfig, off: ReadonlyArray<ToolGroup>): string | undefined {
+  if (off.includes("web") || !web?.services) return undefined;
+  const { parallel, x } = web.services;
+  const ways = [
+    searchersOf(web).length
+      ? "- web_search finds pages: documentation, versions, errors, facts, news. Start there. Read a page with web_fetch before you build on it: a passage in the results lacks what surrounds it."
+      : undefined,
+    parallel && parallel.research !== false
+      ? "- research_start is for an open question that takes many sources weighed against each other: a comparison, a market, the state of a field. It takes minutes and costs the user money, so not for what a few searches settle. Put everything that matters into the one question, go on with what doesn't depend on it, and fetch the report with research_result."
+      : undefined,
+    x
+      ? "- x_search and x_read are for what people say on X: reactions, reports from the last days, what a certain person wrote. Every post costs the user a little, and a post is a claim, not a fact."
+      : undefined,
+  ].filter(Boolean);
+  return ways.length ? `Finding things out on the web:\n${ways.join("\n")}\n- Give the addresses of what your answer rests on.` : undefined;
+}
+
 /**
  * Stable for a whole session, so the provider can cache it: the date is a
  * day, not a time, and git state goes in runtime context instead.
@@ -141,6 +160,7 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
   ].filter(Boolean).join("\n");
   return [
     base(places, ws.sandboxed),
+    askingTheWeb(config.web, kit?.off ?? []),
     ws.sandboxed ? inSandbox(places) : undefined,
     mode === "plan" ? PLAN : mode === "auto" ? AUTO : undefined,
     `<environment>\n${environment}\n</environment>`,
