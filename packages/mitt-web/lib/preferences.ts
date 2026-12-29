@@ -25,7 +25,7 @@ export const PREFERENCES = {
   /** Whether the system's notifications tell what happens while the page is out of sight. */
   alerts: { key: "mitt:alerts", attribute: "data-alerts", fallback: "off" },
   /** After how many minutes a saver comes on by itself, which one, and when it plays: see lib/savers. */
-  saver: { key: "mitt:saver", attribute: "data-saver", fallback: "3" },
+  saver: { key: "mitt:saver", attribute: "data-saver", fallback: "1" },
   scene: { key: "mitt:scene", attribute: "data-scene", fallback: "any" },
   music: { key: "mitt:music", attribute: "data-music", fallback: "asked" },
 } as const;

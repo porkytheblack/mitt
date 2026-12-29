@@ -16,10 +16,10 @@ const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 /** From when each counts, and how much more of it makes it news again. */
 const QUIET_MS = 40 * SECOND;
-const SLOW_MS = 45 * SECOND;
-const LONG_MS = { from: 3 * MINUTE, every: 15 * MINUTE } as const;
-const CHANGED = { from: 6, every: 12 } as const;
-const READ = { from: 14, every: 25 } as const;
+const SLOW_MS = 30 * SECOND;
+const LONG_MS = { from: 2 * MINUTE, every: 5 * MINUTE } as const;
+const CHANGED = { from: 4, every: 8 } as const;
+const READ = { from: 10, every: 15 } as const;
 
 /** What happened since the message the run began with. */
 export function runOf(items: ReadonlyArray<Item>): ReadonlyArray<Item> {

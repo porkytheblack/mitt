@@ -32,3 +32,15 @@ export function useNow(interval: number): number {
   }, [interval]);
   return now;
 }
+
+/** Whether it is so, or was until just now: for what goes on after a pause shorter than this. */
+export function useLasting(on: boolean, ms: number): boolean {
+  const [lasting, setLasting] = useState(on);
+  if (on && !lasting) setLasting(true);
+  useEffect(() => {
+    if (on) return;
+    const timer = setTimeout(() => setLasting(false), ms);
+    return () => clearTimeout(timer);
+  }, [on, ms]);
+  return on || lasting;
+}

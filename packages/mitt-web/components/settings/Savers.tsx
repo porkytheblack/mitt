@@ -12,6 +12,7 @@ import { Icon } from "../ui/Icon";
 import { Choice, Group } from "./parts";
 
 const AFTER: ReadonlyArray<readonly [SaverAfter, string]> = [
+  ["1", "After a minute"],
   ["3", "After 3 minutes"],
   ["10", "After 10 minutes"],
   ["off", "Only when I ask"],

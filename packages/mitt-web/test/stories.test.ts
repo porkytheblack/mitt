@@ -31,21 +31,21 @@ describe("what gives rise to a story", () => {
 
   test("many files changed, or read", () => {
     const many = (name: string, count: number) => [said("a"), ...Array.from({ length: count }, (_, index) => call(`${index}`, name, OK))];
-    assert.deepEqual(cues(many("edit_file", 5)), []);
-    assert.deepEqual(cues(many("edit_file", 6)), ["building"]);
-    assert.deepEqual(cues(many("read_file", 14)), ["digging"]);
+    assert.deepEqual(cues(many("edit_file", 3)), []);
+    assert.deepEqual(cues(many("edit_file", 4)), ["building"]);
+    assert.deepEqual(cues(many("read_file", 10)), ["digging"]);
     const marks = (count: number) => cuesIn(many("edit_file", count), AT)[0]!.mark;
-    assert.equal(marks(6), marks(17));
-    assert.notEqual(marks(17), marks(18), "and again after many more");
+    assert.equal(marks(4), marks(11));
+    assert.notEqual(marks(11), marks(12), "and again after many more");
   });
 
   test("a call that takes its time, thinking that does, and work that does", () => {
     const slow = [said("a"), call("1", "bash", undefined, { startedAt: new Date(0).toISOString() })];
-    assert.deepEqual(cues(slow, { now: 44_000 }), []);
-    assert.deepEqual(cues(slow, { now: 46_000 }), ["slow"]);
+    assert.deepEqual(cues(slow, { now: 29_000 }), []);
+    assert.deepEqual(cues(slow, { now: 31_000 }), ["slow"]);
     assert.deepEqual(cues([said("a")], { stillMs: 41_000 }), ["quiet"]);
     assert.deepEqual(cues([said("a"), { kind: "text", key: "t", text: "So", streaming: true }], { stillMs: 41_000 }), []);
-    assert.deepEqual(cues([said("a")], { goneMs: 181_000 }), ["long"]);
+    assert.deepEqual(cues([said("a")], { goneMs: 121_000 }), ["long"]);
     // A message sent into the work doesn't begin it again.
     assert.deepEqual(cues([said("a"), call("1", "run_checks", { status: "error" }), said("b", { joined: true }), call("2", "run_checks", OK)]), ["fixed"]);
   });
@@ -54,7 +54,7 @@ describe("what gives rise to a story", () => {
 describe("whether it is told", () => {
   const ask = (cue: Cue, told: Told = {}, more = {}) => storyFor(cue, { glove: "mitt", told, now: 100 * HOUR, random: () => 0, ...more });
 
-  test("never soon after another, and not the same one that day", () => {
+  test("never soon after another, and the same one only hours later", () => {
     assert.equal(ask("slow"), "rev");
     assert.equal(ask("slow", { yoyo: 100 * HOUR - BETWEEN + 1 }), undefined);
     assert.equal(ask("slow", { yoyo: 100 * HOUR - BETWEEN }), "rev");
@@ -64,26 +64,26 @@ describe("whether it is told", () => {
     assert.equal(ask("slow", { rev: 200 * HOUR }), "rev");
   });
 
-  test("mostly not at all", () => {
-    for (const cue of new Set(Object.values(STORIES).map((story) => story.cue))) assert.equal(ask(cue, {}, { random: () => 0.61 }), undefined, cue);
+  test("now and then not at all", () => {
+    for (const cue of new Set(Object.values(STORIES).map((story) => story.cue))) assert.equal(ask(cue, {}, { random: () => 0.91 }), undefined, cue);
   });
 
-  test("a day of long work has a handful of them, and never two alike", () => {
+  test("a day of long work has a couple of them every hour, and none again before its time", () => {
     let seed = 7;
     const random = () => (seed = (seed * 16_807) % 2_147_483_647) / 2_147_483_647;
     const cues: Cue[] = ["quiet", "digging", "slow", "building", "long", "fixed"];
     for (const { id: glove } of GLOVES) {
       const told: Partial<Record<Story, number>> = {};
-      const seen: Story[] = [];
+      let seen = 0;
       for (let minute = 0; minute < 8 * 60; minute += 2) {
         const now = 100 * HOUR + minute * 60_000;
         const story = storyFor(cues[(minute / 2) % cues.length]!, { glove, told, now, random });
         if (!story) continue;
+        assert.ok(now - (told[story] ?? -Infinity) >= AGAIN, `${glove}: ${story} again`);
         told[story] = now;
-        seen.push(story);
+        seen++;
       }
-      assert.ok(seen.length >= 3 && seen.length <= 8, `${glove}: ${seen.length}`);
-      assert.equal(new Set(seen).size, seen.length);
+      assert.ok(seen >= 8 && seen <= 24, `${glove}: ${seen}`);
     }
   });
 

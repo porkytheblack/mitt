@@ -321,7 +321,7 @@ export function Saver({
   const taken = asking || letter !== undefined || ending !== undefined;
 
   return (
-    <div className="saver" ref={box} role="dialog" aria-modal="true" aria-label={scene ? `${scene.name}, while ${job.name} is worked on` : "While you wait"} tabIndex={-1} data-near={bar || taken ? "" : undefined} data-theme="dark" onPointerMove={stir}>
+    <div className="saver" ref={box} role="dialog" aria-modal="true" aria-label={scene ? `${scene.name}, while the work goes on` : "While you wait"} tabIndex={-1} data-near={bar || taken ? "" : undefined} data-theme="dark" onPointerMove={stir}>
       <canvas className="saver-scene" ref={canvas} onPointerDown={press} aria-hidden />
       <div className="saver-shade" data-on={ending ? "ending" : taken ? "" : undefined} aria-hidden />
 

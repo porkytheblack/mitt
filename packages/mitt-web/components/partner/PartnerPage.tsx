@@ -32,6 +32,8 @@ interface PartnerPageProps extends LetterSessions {
   /** What its messages ask the person to allow in a project. */
   readonly trust: LetterTrust;
   readonly hub: HubStatus;
+  /** It is at work, or a session it gave work to is. */
+  readonly works: boolean;
   /** Whether the glove is on the page. */
   readonly glove: boolean;
   /** The daemon can take any file as it is. */
@@ -47,7 +49,7 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, sides, box, trust, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+function Conversation({ partner, view, sides, box, trust, hub, works, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
   const { threadId = "", letters, state, loading, open, send, stop, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow(threadId);
@@ -59,8 +61,11 @@ function Conversation({ partner, view, sides, box, trust, hub, glove, anyFile, o
   const [writing, setWriting] = useState(false);
   const { asks } = sessions;
   const asking = useMemo(() => letters.some((letter) => letter.kind === "sent" && (trust.of(letter).length > 0 || letter.asks.some(({ id }) => asks.has(id)))), [letters, asks, trust]);
-  const mood = useMood(state, writing);
-  useMoments(state, mitt);
+  // What its sessions do for it is its work too.
+  const work = useMemo(() => ({ ...state, running: works }), [state, works]);
+  const itself = useMood(work, writing);
+  const mood = running ? itself : writing ? "watch" : asking ? "ask" : works && itself === "think" ? "help" : itself;
+  useMoments(work, mitt);
   const onWriting = useCallback((spot: Spot | undefined) => {
     setWriting(spot !== undefined);
     mitt.current?.watch(spot);
@@ -162,7 +167,7 @@ function Conversation({ partner, view, sides, box, trust, hub, glove, anyFile, o
             </div>
           ) : null}
           <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
-            {glove ? <MittStage ref={mitt} mood={asking && !running && !writing ? "ask" : mood} scale={mittScale(MITT_IN_SESSION)} thread={undefined} /> : null}
+            {glove ? <MittStage ref={mitt} mood={mood} scale={mittScale(MITT_IN_SESSION)} thread={undefined} /> : null}
             <LetterBox
               ref={box}
               draft={threadId}

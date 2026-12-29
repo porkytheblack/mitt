@@ -48,11 +48,11 @@ export const STORIES: Readonly<Record<Story, Telling>> = {
 
 const MINUTE = 60_000;
 /** At least this long between two stories, whichever they are. */
-export const BETWEEN = 25 * MINUTE;
+export const BETWEEN = 8 * MINUTE;
 /** And this long before the same one again. */
-export const AGAIN = 20 * 60 * MINUTE;
+export const AGAIN = 3 * 60 * MINUTE;
 /** How often a cue comes to a story at all, even when one is due. */
-const CHANCE: Readonly<Record<Cue, number>> = { quiet: 0.2, slow: 0.35, long: 0.4, building: 0.35, digging: 0.35, fixed: 0.6, landed: 0.6 };
+const CHANCE: Readonly<Record<Cue, number>> = { quiet: 0.4, slow: 0.7, long: 0.9, building: 0.7, digging: 0.7, fixed: 0.9, landed: 0.9 };
 
 /** When each was last told, in milliseconds since 1970. */
 export type Told = Readonly<Partial<Record<Story, number>>>;

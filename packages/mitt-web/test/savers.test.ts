@@ -8,6 +8,7 @@ import { Passage } from "../lib/savers/passage";
 import { kindAt, Pieces } from "../lib/savers/pieces";
 import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
 import type { Moment, Show, Size } from "../lib/savers/scene";
+import { isTime } from "../lib/savers/use-saver";
 import { MANNERS } from "../lib/sound/sound";
 import type { Item, ToolItem } from "../lib/timeline";
 
@@ -246,4 +247,15 @@ test("the hammer falls on the beat, whoever swings it and however fast the music
       for (const blow of blows) assert.ok(Math.abs(blow * 2 - Math.round(blow * 2)) < 0.25, `${glove.id} at ${blow.toFixed(2)}`);
     }
   }
+});
+
+test("one comes on by itself once the page was left alone for long enough, and stays away for a while when it was sent away", () => {
+  const minute = 60_000;
+  const now = 100 * minute;
+  assert.equal(isTime({ now, touched: now - minute + 1, after: 1 }), false);
+  assert.equal(isTime({ now, touched: now - minute, after: 1 }), true);
+  assert.equal(isTime({ now, touched: now - 9 * minute, after: 10 }), false);
+  assert.equal(isTime({ now, touched: 0, after: 0 }), false, "only when it is asked for");
+  assert.equal(isTime({ now, touched: now - 5 * minute, sentAway: now - 5 * minute, after: 1 }), false);
+  assert.equal(isTime({ now, touched: now - 10 * minute, sentAway: now - 10 * minute, after: 1 }), true);
 });

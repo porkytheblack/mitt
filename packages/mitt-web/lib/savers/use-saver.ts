@@ -7,9 +7,16 @@ import type { SaverId } from "./savers";
 // they have left the page alone for a while and the agent is still at it.
 
 /** How long nobody touches the page before it comes on, in minutes, or only when asked. */
-export type SaverAfter = "3" | "10" | "off";
+export type SaverAfter = "1" | "3" | "10" | "off";
 const LOOK_MS = 5_000;
-const TOUCHES = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"] as const;
+const MINUTE = 60_000;
+/** Whoever sends one away is there, and has something to look at. */
+const AWAY_MS = 10 * MINUTE;
+const TOUCHES = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+
+/** Whether one comes on by itself now. `after` is in minutes, and 0 for never. */
+export const isTime = ({ now, touched, sentAway = -Infinity, after }: { readonly now: number; readonly touched: number; readonly sentAway?: number | undefined; readonly after: number }): boolean =>
+  after > 0 && now - touched >= after * MINUTE && now - sentAway >= AWAY_MS;
 
 export interface Shown {
   /** The person asked for it, rather than that it came by itself. */
@@ -31,9 +38,12 @@ export function useSince(running: boolean): number | undefined {
   return since;
 }
 
-/** `may`: the agent works, and has nothing to ask. */
-export function useSaver(may: boolean): SaverState {
+/** `works`: the agent is at it. `asked`: it waits for an answer, which is no time to begin. */
+export function useSaver(works: boolean, asked: boolean): SaverState {
   const [shown, setShown] = useState<Shown>();
+  const sentAway = useRef<number>(undefined);
+  const latest = useRef({ works, asked });
+  latest.current = { works, asked };
   // Where the person was on the page, to be there again after it.
   const before = useRef<Element | null>(null);
   const start = useCallback((next: Shown) => {
@@ -43,28 +53,40 @@ export function useSaver(may: boolean): SaverState {
   useEffect(() => {
     if (!shown && before.current instanceof HTMLElement && document.activeElement === document.body) before.current.focus({ preventScroll: true });
   }, [shown]);
-  const waits = may && !shown;
+  const waits = works && !shown;
   useEffect(() => {
     if (!waits) return;
     let last = Date.now();
     const touched = () => {
       last = Date.now();
     };
+    // A browser may tell of a pointer that rests, when what is under it changes.
+    let spot = "";
+    const moved = ({ screenX, screenY }: PointerEvent) => {
+      const next = `${screenX} ${screenY}`;
+      if (next !== spot) touched();
+      spot = next;
+    };
     const timer = setInterval(() => {
-      const after = Number(preferenceNow("saver"));
       // Out of sight it isn't looked at, and coming back to the page is a touch.
       if (document.hidden || anythingOpen()) touched();
-      else if (after && Date.now() - last >= after * 60_000) start({ byHand: false });
+      else if (!latest.current.asked && isTime({ now: Date.now(), touched: last, sentAway: sentAway.current, after: Number(preferenceNow("saver")) || 0 })) start({ byHand: false });
     }, LOOK_MS);
-    for (const touch of TOUCHES) window.addEventListener(touch, touched, { capture: true, passive: true });
+    const options = { capture: true, passive: true } as const;
+    window.addEventListener("pointermove", moved, options);
+    for (const touch of TOUCHES) window.addEventListener(touch, touched, options);
     return () => {
       clearInterval(timer);
-      for (const touch of TOUCHES) window.removeEventListener(touch, touched, { capture: true });
+      window.removeEventListener("pointermove", moved, options);
+      for (const touch of TOUCHES) window.removeEventListener(touch, touched, options);
     };
   }, [waits, start]);
   return {
     shown,
     show: useCallback((first) => start({ byHand: true, ...(first ? { first } : {}) }), [start]),
-    hide: useCallback(() => setShown(undefined), []),
+    hide: useCallback(() => {
+      if (latest.current.works) sentAway.current = Date.now();
+      setShown(undefined);
+    }, []),
   };
 }

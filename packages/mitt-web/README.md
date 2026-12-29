@@ -50,7 +50,7 @@ pnpm typecheck && pnpm lint && pnpm test
 
 - **One thing at a time.** A choice opens in a tray that grows from the control you pressed, says one thing, and changes height as it goes on. Its title has the way back beside it. `useTray(name)` holds one and `Tray` draws it; the control is marked `data-tray="<name>"`.
 - **Nothing jumps.** What stays on the page travels to its new place (`travel`, `useReorder`), what goes stays until it has gone (`usePresence`), and tabs move the way you chose (`useDirection`). Leaving is quicker than arriving.
-- **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work, and a handful of times a day, while you wait, it gets up to something ([below](#what-it-gets-up-to)).
+- **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work, and now and then, while you wait, it gets up to something ([below](#what-it-gets-up-to)).
 - **Looking wakes nothing.** A session's sandbox may be asleep, or gone. What it changed, its branch and its state are read from what the daemon keeps at home, so only a message starts it (`lib/sandbox.ts`).
 - **What runs can be seen and stopped.** Commands and subagents of the turn, and what a session left running after it, are in the strip over the message box and under Tasks, each with its Stop (`lib/commands.ts`, `components/panel/Going.tsx`).
 - **You don't wait for a download.** A repository that isn't on this computer yet is copied while you write. What you send stays in line until it is there, and goes back to the box when you give the copy up (`lib/start.ts`, `lib/repositories.ts`).
@@ -90,16 +90,16 @@ A story is a longer thing it does while you wait. Each has one reason, something
 | Story | When |
 | --- | --- |
 | Plays with a yo-yo | Mitt has been thinking for 40 seconds and nothing moves |
-| Revs a motorbike, then rides it | One command has taken 45 seconds (Diesel's favourite) |
-| Climbs a message and reads it | The work has gone on for 3 minutes |
+| Revs a motorbike, then rides it | One command has taken 30 seconds (Diesel's favourite) |
+| Climbs a message and reads it | The work has gone on for 2 minutes |
 | Takes the wheel | The same (Nappa's favourite) |
-| Hammers a nail in | Six files changed in one run (Mitt's favourite) |
+| Hammers a nail in | Four files changed in one run (Mitt's favourite) |
 | Lands on a bug | A check or command that failed in this run passes now |
 | Flies a plane over the message box | Long work, Ace only |
-| Reads everything at once, in green | Fourteen files read in one run, Null only |
-| Plants a flag | Work of 5 minutes ended well, Luna only |
+| Reads everything at once, in green | Ten files read in one run, Null only |
+| Plants a flag | Work of 3 minutes ended well, Luna only |
 
-They are kept rare on purpose, since a surprise that comes every time is a loading animation. A reason mostly comes to nothing. After one story there is none for 25 minutes, and the same one doesn't come back for 20 hours, whichever session you are in. None starts while you type or look at another window, and a question for you ends one at once.
+They are kept seldom on purpose, since a surprise that comes every time is a loading animation. A reason may come to nothing. After one story there is none for 8 minutes, and the same one doesn't come back for 3 hours, whichever session you are in. In the chat with your agent, what its sessions do counts as its work. None starts while you type or look at another window, and a question for you ends one at once.
 
 `lib/mitt/stories.ts` has the stories, their words and how rare they are, `lib/mitt/cues.ts` what in a run gives rise to them, and `lib/mitt/life.ts` sees one through. A new one needs an entry in `STORIES` and a reel.
 
@@ -118,7 +118,7 @@ It is one journey without an end. No scene begins again: what comes next is made
 | **Small worlds** | One little planet after the other, of books, of cheese, of clocks, each with somebody living on it | Something grows for every file changed |
 | **The works** | A house full of machines for marbles, hall after hall, playing along | Every step lets a marble go |
 
-- **It comes when nobody is there.** After 3 minutes without a touch while the agent works, or at once with `/saver`. Started by hand it also takes the browser's full screen and keeps the display awake.
+- **It comes when nobody is there.** After a minute without a touch while the agent works, or at once with `/saver`. In the chat with your agent that includes the sessions it gave work to. Sent away, it stays away for 10 minutes. Started by hand it also takes the browser's full screen and keeps the display awake.
 - **A question comes to the middle.** The scene goes dim, the glove leaves it to stand on the card, and <kbd>Y</kbd>, <kbd>N</kbd> and <kbd>A</kbd> answer as they do over the message box. A question of any other session comes up too, with its name.
 - **It ends when the work does**, once it has said how that went. <kbd>Esc</kbd> ends it before, and never stops the work or answers a question. With no question up, any other key does the same.
 - **Arrows go on to another scene, or back, <kbd>M</kbd> is for the music.** Moving the pointer shows what the work is at. The glove can be pressed.

@@ -16,7 +16,7 @@ const HOLD_MS = 600;
 /** Work this long ends in confetti. */
 const LONG_WORK_MS = 90_000;
 /** Work this long may end in a story about it. */
-const HAUL_MS = 5 * 60_000;
+const HAUL_MS = 3 * 60_000;
 /** How often the work is looked through for a story. */
 const CUES_MS = 5_000;
 

@@ -30,6 +30,7 @@ import { isCover, type Place, type Section, type StagePlace } from "@/lib/routes
 import { useRunCounts } from "@/lib/runs";
 import { useSandbox } from "@/lib/sandbox";
 import { useSaver, useSince } from "@/lib/savers/use-saver";
+import { useLasting } from "@/lib/time";
 import { isArchived, isOwn } from "@/lib/session-list";
 import { useSessions } from "@/lib/sessions";
 import { useSetup, useSlashCommands } from "@/lib/setup";
@@ -89,6 +90,8 @@ function NoSaver({ onClose }: { onClose: () => void }) {
 const COMPACT_AT = 150_000;
 
 const NO_ASKS: ReadonlyArray<ToolItem> = [];
+/** So long after a session is done, the agent it works for may still go on with what came of it. */
+const HANDOVER_MS = 4_000;
 const waitingCalls = (items: ReadonlyArray<Item>): ToolItem[] => items.filter((item): item is ToolItem => item.kind === "tool" && item.approval?.status === "pending");
 
 function lastSaid(items: ReadonlyArray<Item>): string | undefined {
@@ -406,9 +409,13 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
 
   // ── The whole screen, while it works ───────────────────────────────────
   const asks = useMemo(() => waitingCalls(items), [items]);
-  const agentWorks = partner.state.running || (partner.view && partner.threadId ? workingFor(partner.view, partner.threadId, sessions.sessions ?? [], []).length > 0 : false);
+  const itsSessions = partner.view && partner.threadId ? workingFor(partner.view, partner.threadId, sessions.sessions ?? [], []) : [];
+  // Once one is done, it takes a moment until the agent hears of it and goes on.
+  const sessionsWork = useLasting(itsSessions.length > 0, HANDOVER_MS);
+  const agentWorks = partner.state.running || sessionsWork;
   const working = atPartner && partner.view ? agentWorks : running;
-  const saver = useSaver(working && asks.length === 0 && sessions.asks.size === 0);
+  const asked = atPartner ? itsSessions.some(({ id }) => sessions.waiting.has(id)) : asks.length > 0;
+  const saver = useSaver(working, asked);
   const since = useSince(working);
   const saverOn = saver.shown !== undefined;
   /** What any other session waits for comes up in it too: nobody looks at the list on the left. */
@@ -660,6 +667,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               box={letterBox}
               trust={letterTrust}
               hub={hubStatus}
+              works={agentWorks}
               onMenu={toggleSidebar}
               onSettings={() => openSettings("agent")}
               sessions={sessions.sessions}
