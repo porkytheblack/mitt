@@ -30,9 +30,52 @@ const ANSWER_HEADERS = ["content-type", "content-length", "content-range", "cont
  */
 function inert(sent) {
   const headers = { "x-content-type-options": "nosniff", "content-security-policy": [sent["content-security-policy"], "sandbox"].filter(Boolean) };
+  return withAnswer(headers, sent);
+}
+
+function withAnswer(headers, sent) {
   for (const name of ANSWER_HEADERS) if (sent[name] !== undefined) headers[name] = sent[name];
   return headers;
 }
+
+/**
+ * A web page a session handed over is the exception: it runs, at an address
+ * of its own, `v2-<result>.<session>.localhost`, which browsers look for on
+ * this computer. To the browser that is another site than Mitt's, so what the
+ * page does there reaches nothing here.
+ */
+const RESULT_PAGE = /^v([1-9]\d{0,8})-([a-z0-9]{1,48})\.([a-z0-9-]{1,63})\.localhost$/;
+
+/** Whether a request is for one of those addresses, whichever it names. */
+export const isForPage = ({ headers }, port) => (headers.host ?? "").endsWith(`.localhost:${port}`);
+
+/** What the daemon is asked for when a browser asks for this of a result's page; undefined when it is no address of one. */
+export function pageFile({ headers, url = "/" }, port) {
+  const [, version, id, threadId] = RESULT_PAGE.exec((headers.host ?? "").slice(0, -`:${port}`.length)) ?? [];
+  if (!threadId) return undefined;
+  try {
+    const path = decodeURIComponent(url.split(/[?#]/, 1)[0]).replace(/^\/+/, "");
+    return `/daemon/files/outputs.page?${new URLSearchParams({ threadId, id, version, path })}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * How such a page is answered. It may load what it needs from the web, as
+ * any page may, but nothing from the servers of this computer, and only
+ * Mitt's own page shows it in a frame.
+ */
+export const running = (port) => (sent) =>
+  withAnswer(
+    {
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+      "cross-origin-resource-policy": "same-origin",
+      "content-security-policy": `default-src 'self' https: wss: data: blob: 'unsafe-inline' 'unsafe-eval'; form-action 'self' https:; frame-ancestors http://127.0.0.1:${port} http://localhost:${port}`,
+    },
+    sent,
+  );
 
 /**
  * Where a daemon listens and the token it wants, from its home. Read fresh
@@ -77,14 +120,16 @@ export function refusal({ method, headers }, port) {
  * `path` goes to the daemon's own address as it is. It is never read as an
  * address itself: "//elsewhere/x" would name another host, which would get the
  * token and answer from this page's address.
+ *
+ * `marked` gives the headers the browser gets, from those the daemon sent.
  */
-export const passOn = (req, res, { url, token }, path) =>
+export const passOn = (req, res, { url, token }, path, marked = inert) =>
   new Promise((resolve, reject) => {
     const headers = { ...req.headers, authorization: `Bearer ${token}` };
     for (const name of OWN_HEADERS) delete headers[name];
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
     const upstream = send({ ...urlToHttpOptions(url), path: url.pathname.replace(/\/+$/, "") + path, method: req.method, headers }, (answer) => {
-      res.writeHead(answer.statusCode ?? 502, inert(answer.headers));
+      res.writeHead(answer.statusCode ?? 502, marked(answer.headers));
       // Broken off on one side, it ends on the other: the page sees that a stream stopped, and asks again.
       pipeline(answer, res, () => resolve());
     });

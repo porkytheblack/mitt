@@ -22,7 +22,7 @@ pnpm dev                          # http://127.0.0.1:4151, or the next free port
 pnpm dev --port 4170 --daemon-home /tmp/try/daemon    # another daemon's home
 ```
 
-A daemon started with `MITT_DEMO=1` answers from a script instead of a model, which costs nothing and does the same every time. `--demo` says which: `fix-sum`, `plan`, `denied`, `slow`, `mcp`, `verify` and the others in `mitt/src/models/demo-scripts.ts`.
+A daemon started with `MITT_DEMO=1` answers from a script instead of a model, which costs nothing and does the same every time. `--demo` says which: `fix-sum`, `plan`, `denied`, `slow`, `mcp`, `verify`, `gallery` and the others in `mitt/src/models/demo-scripts.ts`.
 
 ```bash
 pnpm dev --demo fix-sum
@@ -50,6 +50,7 @@ pnpm typecheck && pnpm lint && pnpm test
 - **Nothing jumps.** What stays on the page travels to its new place (`travel`, `useReorder`), what goes stays until it has gone (`usePresence`), and tabs move the way you chose (`useDirection`). Leaving is quicker than arriving.
 - **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work.
 - **Looking wakes nothing.** A session's sandbox may be asleep, or gone. What it changed, its branch and its state are read from what the daemon keeps at home, so only a message starts it (`lib/sandbox.ts`).
+- **What runs can be seen and stopped.** Commands and subagents of the turn, and what a session left running after it, are in the strip over the message box and under Tasks, each with its Stop (`lib/commands.ts`, `components/panel/Going.tsx`).
 - **You don't wait for a download.** A repository that isn't on this computer yet is copied while you write. What you send stays in line until it is there, and goes back to the box when you give the copy up (`lib/start.ts`, `lib/repositories.ts`).
 - **What you wrote isn't lost.** A message sent while the agent works is only an outline until the agent has read it (`lib/waiting.ts`). If the work is stopped first, the daemon goes away, or the message can't be sent, it goes back to the box with its files. One that a hook of yours refuses stays in the thread with the reason.
 - **It rests when you do.** The glove naps after a while, the sky stands still while you use another window, and nothing moves in a hidden tab.
@@ -70,4 +71,4 @@ To give it a new mood, add its name to `Mood` and its reel to `REELS`, with the 
 - **The browser never has the daemon's token.** `gate.mjs` adds it on the way, and sends it to the daemon's own address only.
 - **Another site can't use it.** The server listens on this computer only, answers its own address only, and refuses whatever another site asks for. No other site can show the page in a frame.
 - **A key goes one way.** Settings sends it to the daemon, which says from then on only that there is one.
-- **What the agent made can't run here.** A page or drawing it hands over is shown in a frame without scripts, and every answer from the daemon carries a policy that forbids them. That holds for a daemon on another computer too, whatever it answers.
+- **What the agent made can't run as this page.** Every answer from the daemon carries a policy that forbids scripts, so a drawing or a file is only looked at. A web page it hands over does run, at an address of its own (`v1-<result>.<session>.localhost`), which to the browser is another site: it can't read this page or ask the daemon for anything. That holds for a daemon on another computer too, whatever it answers.

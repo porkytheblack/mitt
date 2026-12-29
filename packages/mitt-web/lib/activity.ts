@@ -13,9 +13,14 @@ const SUBAGENT = "glove_invoke_subagent";
 export interface BackgroundTask {
   readonly key: string;
   readonly kind: "command" | "subagent";
+  /** What it is for, as Mitt put it, or what it does. */
   readonly label: string;
+  /** What runs, where the label doesn't say. */
+  readonly command?: string;
   /** When it started, for its elapsed time; unknown for a call the page didn't see begin. */
   readonly startedAt?: string;
+  /** The call's own id, by which it can be stopped. */
+  readonly callUid?: string;
 }
 
 const working = (item: Item): item is ToolItem => item.kind === "tool" && Boolean(item.running) && (item.approval === undefined || item.approval.status === "approved");
@@ -26,7 +31,8 @@ export function activeTasks(items: ReadonlyArray<Item>): BackgroundTask[] {
     const kind = tool.name === SUBAGENT ? "subagent" : COMMANDS.has(tool.name) ? "command" : undefined;
     if (!kind) return [];
     const line = describe(tool);
-    return [{ key: tool.key, kind, label: line.target || line.verb, ...(tool.startedAt ? { startedAt: tool.startedAt } : {}) }];
+    const said = tool.name === "bash" && typeof tool.input.description === "string" ? tool.input.description.trim() : "";
+    return [{ key: tool.key, kind, label: said || line.target || line.verb, ...(said ? { command: line.target } : {}), ...(tool.startedAt ? { startedAt: tool.startedAt } : {}), ...(tool.uid ? { callUid: tool.uid } : {}) }];
   });
 }
 

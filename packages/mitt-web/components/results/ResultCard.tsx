@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext } from "react";
-import { aboutOf, lookOf, LOOKS, resultUrl, SessionResults, titleOf, type Output } from "@/lib/results";
+import { aboutOf, lookOf, LOOKS, pageUrl, resultUrl, SessionResults, titleOf, type Output } from "@/lib/results";
 import { Icon, Tile } from "../ui/Icon";
 import { canPreview, Preview } from "./Preview";
 
@@ -11,6 +11,17 @@ export function DownloadLink({ sessionId, output, wide = false }: { sessionId: s
     <a className={wide ? "button primary" : "icon-button"} href={resultUrl(sessionId, output, true)} download={name} {...(wide ? {} : { "aria-label": `Download ${name}`, title: "Download" })}>
       <Icon name="download" />
       {wide ? "Download" : null}
+    </a>
+  );
+}
+
+/** Opens a web page in a tab of its own; nothing for any other result. */
+export function PageLink({ sessionId, output, wide = false }: { sessionId: string; output: Output; wide?: boolean }) {
+  if (lookOf(output) !== "page") return null;
+  return (
+    <a className={wide ? "button" : "button small"} href={pageUrl(sessionId, output)} target="_blank" rel="noreferrer" title="Opens in a new tab">
+      <Icon name="globe" />
+      Open
     </a>
   );
 }
@@ -40,9 +51,10 @@ export function ResultCard({ output, latest = output.version, fresh = false }: {
             v{output.version}
           </span>
         ) : null}
+        {results && !replaced ? <PageLink sessionId={results.sessionId} output={output} /> : null}
         {results ? <DownloadLink sessionId={results.sessionId} output={output} /> : null}
         {results && !replaced ? (
-          <button type="button" className="icon-button" aria-label={`Open ${titleOf(output)}`} title="Open" onClick={() => results.open(output.id)}>
+          <button type="button" className="icon-button" aria-label={`See ${titleOf(output)} whole`} title="See it whole" onClick={() => results.open(output.id)}>
             <Icon name="expand" />
           </button>
         ) : null}

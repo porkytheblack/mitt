@@ -32,6 +32,8 @@ export interface Output {
   readonly size?: { readonly width: number; readonly height: number };
   /** A folder, handed over as a zip: how many files are in it. */
   readonly entries?: number;
+  /** A folder that is a web page with all it needs: the page it opens with. */
+  readonly page?: string;
   /** A JSON value; a large one is read as a file. */
   readonly value?: unknown;
   readonly version: number;
@@ -85,8 +87,9 @@ export const LOOKS: Readonly<Record<Look, { readonly label: string; readonly kin
   file: { label: "File", kind: "quiet", icon: "file" },
 };
 
-export function lookOf({ kind, name, mediaType, entries }: Pick<Output, "kind" | "name" | "mediaType" | "entries">): Look {
+export function lookOf({ kind, name, mediaType, entries, page }: Pick<Output, "kind" | "name" | "mediaType" | "entries" | "page">): Look {
   if (kind === "json") return "data";
+  if (page !== undefined) return "page";
   if (entries !== undefined) return "folder";
   if (isModel(name)) return "model";
   const [type = "", detail = ""] = mediaType.split(";")[0]!.split("/");
@@ -199,6 +202,13 @@ export interface ShownResults {
 }
 
 export const SessionResults = createContext<ShownResults | null>(null);
+
+/**
+ * Where a web page that was handed over runs: an address of its own, so its
+ * scripts work and still reach nothing of Mitt's (gate.mjs).
+ */
+export const pageUrl = (sessionId: string, { id, version }: Pick<Output, "id" | "version">, { protocol, port }: Pick<Location, "protocol" | "port"> = window.location): string =>
+  `${protocol}//v${version}-${id}.${sessionId}.localhost${port ? `:${port}` : ""}/`;
 
 /** Where a result's bytes are. A named version never changes, so the browser keeps it. */
 export const resultUrl = (sessionId: string, { id, version }: Pick<Output, "id" | "version">, download = false): string => api.resultUrl(sessionId, id, version, download);

@@ -23,6 +23,7 @@ import type {
   UndoResult,
   Workplace,
 } from "./types";
+import type { SessionCommand } from "./commands";
 import type { Changes, LookedAt, PluginDetails, PluginLook, SkillLook, TakenAt, UpdateState } from "./additions";
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
@@ -202,6 +203,16 @@ export const api = {
   // ── What a session hands back, and what is handed to it (lib/results.ts) ──
   results: (sessionId: string) => plugin<SessionResultsList>("outputs.list", { threadId: sessionId }),
   expect: (sessionId: string, expects: ReadonlyArray<Expectation>) => plugin<{ expects: ReadonlyArray<Wanted> }>("outputs.expect", { threadId: sessionId, expects }),
+  // ── What sessions have running (lib/commands.ts) ─────────────────────────
+  commands: async () => (await plugin<{ commands: ReadonlyArray<SessionCommand> }>("commands.list", {})).commands,
+  commandOutput: async (sessionId: string, id: string) => (await plugin<{ output: string }>("commands.tail", { threadId: sessionId, id })).output,
+  stopCommand: (sessionId: string, id: string) => plugin<unknown>("commands.stop", { threadId: sessionId, id }),
+  stopCommands: (sessionId: string) => plugin<unknown>("commands.stop", { threadId: sessionId }),
+  /** Stops one call of the turn under way, which goes on without it. */
+  stopCall: async (sessionId: string, callUid: string) => {
+    const { stopping } = await plugin<{ stopping: boolean }>("calls.stop", { threadId: sessionId, callUid });
+    if (!stopping) throw new Error("That can't be stopped by itself. Stop the whole turn instead.");
+  },
   /** Puts a file where the session's agent can open it, as it is. */
   upload: async (sessionId: string, file: File): Promise<Upload> => {
     const query = new URLSearchParams({ threadId: sessionId, name: file.name });

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { isRunning, leftBy, nameOf, type SessionCommand } from "@/lib/commands";
 import { useComputer } from "@/lib/computer";
 import { driverOf } from "@/lib/drivers";
 import type { HubStatus } from "@/lib/hub";
@@ -21,6 +22,7 @@ function SessionRow({
   current,
   pinned,
   waiting,
+  left,
   now,
   onOpen,
   onPin,
@@ -31,6 +33,8 @@ function SessionRow({
   current: boolean;
   pinned: boolean;
   waiting: boolean;
+  /** What it has running in the background. */
+  left: ReadonlyArray<SessionCommand>;
   now: number;
   onOpen: () => void;
   onPin: () => void;
@@ -58,6 +62,12 @@ function SessionRow({
           <span className="session-about">
             <span>{session.instance.name}</span>
             <WorkspaceMark workspace={session.workspace} />
+            {left.length ? (
+              <span className="workspace-mark session-left" title={`Running in the background: ${left.map(nameOf).join(", ")}`}>
+                <Icon name="terminal" />
+                <span className="aside">Something runs in the background</span>
+              </span>
+            ) : null}
             {driver ? (
               <span className="session-from" title={`${driver} started it`}>
                 from {driver}
@@ -110,6 +120,8 @@ export interface SidebarProps {
   readonly currentId: string | null;
   readonly pinned: ReadonlySet<string>;
   readonly waiting: ReadonlySet<string>;
+  /** What sessions left running, by session. */
+  readonly commands: ReadonlyMap<string, ReadonlyArray<SessionCommand>>;
   readonly daemon: DaemonInfo | undefined;
   readonly hub: HubStatus;
   readonly onHome: () => void;
@@ -125,7 +137,7 @@ export interface SidebarProps {
 }
 
 /** Every project's sessions, the newest first, with what needs the person at a glance. */
-export function Sidebar({ partner, sessions, currentId, pinned, waiting, daemon, hub, onHome, onNew, onOpen, onPin, onRename, onArchive, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
+export function Sidebar({ partner, sessions, currentId, pinned, waiting, commands, daemon, hub, onHome, onNew, onOpen, onPin, onRename, onArchive, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
   const now = useNow(30_000);
   const computer = useComputer();
   const [query, setQuery] = useState("");
@@ -141,6 +153,7 @@ export function Sidebar({ partner, sessions, currentId, pinned, waiting, daemon,
       current={session.id === currentId}
       pinned={pinned.has(session.id)}
       waiting={waiting.has(session.id)}
+      left={leftBy(commands, session.id).filter(isRunning)}
       now={now}
       onOpen={() => onOpen(session)}
       onPin={() => onPin(session.id)}

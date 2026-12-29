@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import type { BackgroundTask } from "@/lib/activity";
+import { isRunning, type SessionCommand } from "@/lib/commands";
 import type { ChangedFile } from "@/lib/changes";
 import { useDirection, usePresence } from "@/lib/motion";
 import { PANEL, PANEL_APPS, type PanelApp } from "@/lib/panel";
@@ -52,6 +53,7 @@ export interface SidePanelProps {
   readonly onExpect: (() => void) | undefined;
   readonly tasks: ReadonlyArray<Task>;
   readonly going: ReadonlyArray<BackgroundTask>;
+  readonly commands: ReadonlyArray<SessionCommand>;
   readonly running: boolean;
   /** An approval waits for the person. */
   readonly waiting: boolean;
@@ -62,7 +64,7 @@ export interface SidePanelProps {
 
 /** The session's panel: a rail of apps, always there, and the open one's card beside it. */
 export function SidePanel(props: SidePanelProps) {
-  const { app, onApp, session, project, changed, status, sandbox, repository, results, result, onResult, onExpect, tasks, going, running, waiting, counts, onSettings } = props;
+  const { app, onApp, session, project, changed, status, sandbox, repository, results, result, onResult, onExpect, tasks, going, commands, running, waiting, counts, onSettings } = props;
   const inSandbox = session.workspace.kind === "sandbox";
   const [diff, setDiff] = useState<ChangedFile>();
   const { ref, present, state } = usePresence<HTMLDivElement>(app !== undefined);
@@ -73,7 +75,7 @@ export function SidePanel(props: SidePanelProps) {
     setDiff(undefined);
   }
   const shown = app ?? last;
-  const badges: Readonly<Record<PanelApp, number>> = { changes: changed.length, results: results.outputs.length, tasks: going.length, where: 0 };
+  const badges: Readonly<Record<PanelApp, number>> = { changes: changed.length, results: results.outputs.length, tasks: going.length + commands.filter(isRunning).length, where: 0 };
 
   const opened = results.outputs.find((output) => output.id === result);
   const one: Page | undefined =
@@ -97,7 +99,7 @@ export function SidePanel(props: SidePanelProps) {
   const bodies: Readonly<Record<PanelApp, () => ReactNode>> = {
     changes: () => (inSandbox ? <ChangedFiles changed={changed} onOpen={setDiff} /> : <ChangesApp changed={changed} status={status} onOpen={setDiff} />),
     results: () => <ResultsApp sessionId={session.id} results={results} onOpen={onResult} onExpect={onExpect} />,
-    tasks: () => <TasksApp tasks={tasks} going={going} counts={counts} running={running} waiting={waiting} />,
+    tasks: () => <TasksApp sessionId={session.id} tasks={tasks} going={going} commands={commands} counts={counts} running={running} waiting={waiting} />,
     where: () =>
       inSandbox ? (
         <SandboxWhere project={project} workspace={session.workspace} known={sandbox} repository={repository} running={running} />

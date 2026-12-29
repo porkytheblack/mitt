@@ -3,7 +3,7 @@
 import { useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 import { languageOf, numberedLines } from "@/lib/describe";
 import { useNear } from "@/lib/near";
-import { lookOf, LOOKS, resultUrl, titleOf, type Look, type Output } from "@/lib/results";
+import { lookOf, LOOKS, pageUrl, resultUrl, titleOf, type Look, type Output } from "@/lib/results";
 import { parseTable } from "@/lib/table";
 import { useTextFile, type TextFile } from "@/lib/text-file";
 import { FileView } from "../chat/Code";
@@ -21,6 +21,7 @@ const GLIMPSE_ROWS = 7;
 const WHOLE_ROWS = 1000;
 
 interface Seen {
+  readonly sessionId: string;
   readonly src: string;
   readonly output: Output;
   /** All of it, in the panel; otherwise a glimpse, in the thread. */
@@ -63,8 +64,8 @@ const VIEWS: Readonly<Partial<Record<Look, (seen: Seen) => ReactNode>>> = {
   video: ({ src }) => <video src={src} controls playsInline preload="metadata" />,
   audio: ({ src }) => <audio src={src} controls preload="metadata" />,
   pdf: ({ src, whole }) => <PdfPages src={src} {...(whole ? {} : { pages: 1 })} />,
-  // The daemon serves it so that nothing in it runs; the frame makes sure of it.
-  page: ({ src, output }) => <iframe src={src} title={titleOf(output)} sandbox="" loading="lazy" />,
+  // It runs at an address of its own, which is another site to the browser: "same-origin" is that one.
+  page: ({ sessionId, output }) => <iframe src={pageUrl(sessionId, output)} title={titleOf(output)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" loading="lazy" />,
   writing: (seen) => <Text {...seen}>{(text) => <Markdown text={text} />}</Text>,
   table: (seen) => <Text {...seen}>{(text) => <Table text={text} whole={seen.whole} />}</Text>,
   text: (seen) => <Text {...seen}>{(text) => <FileView lines={numberedLines(text)} language={languageOf(seen.output.name)} />}</Text>,
@@ -93,7 +94,7 @@ export function Preview({ sessionId, output, whole = false }: { sessionId: strin
           <p>There is nothing to show for this kind of file here. Download it to open it.</p>
         </div>
       ) : near || whole ? (
-        view({ src: resultUrl(sessionId, output), output, whole })
+        view({ sessionId, src: resultUrl(sessionId, output), output, whole })
       ) : null}
     </div>
   );

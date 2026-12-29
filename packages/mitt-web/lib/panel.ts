@@ -17,7 +17,7 @@ export type PanelChoice = PanelApp | "closed" | "auto";
 export const PANEL: Readonly<Record<PanelApp, { readonly label: string; readonly about: string; readonly kind: TileKind; readonly icon: IconName }>> = {
   changes: { label: "Changes", about: "Files this session changed", kind: "edit", icon: "pencil" },
   results: { label: "Results", about: "What was handed over", kind: "mitt", icon: "inbox" },
-  tasks: { label: "Tasks", about: "What is going on right now", kind: "shell", icon: "terminal" },
+  tasks: { label: "Tasks", about: "What is running, and the way to stop it", kind: "shell", icon: "terminal" },
   where: { label: "Where", about: "The folder and branch it works in", kind: "quiet", icon: "machine" },
 };
 

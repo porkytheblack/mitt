@@ -79,6 +79,12 @@ button.strip-line:hover {
   color: var(--text);
 }
 
+.strip-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
 .strip-count {
   flex-shrink: 0;
   font-size: 12.5px;
@@ -224,25 +230,12 @@ button.strip-line:hover {
 }
 
 .status-going {
-  padding: 8px 18px 12px;
+  padding: 0 10px 10px 18px;
+}
+
+.status-tasks + .status-going {
+  padding-top: 6px;
   border-top: 1px solid var(--line);
-  font-size: 13px;
-}
-
-.status-going li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 26px;
-  color: var(--text-2);
-}
-
-.status-what {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ── The question that waits ──────────────────────────────────────────────── */

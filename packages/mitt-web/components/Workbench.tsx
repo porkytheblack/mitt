@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeTasks } from "@/lib/activity";
+import { isRunning, leftBy, useCommands } from "@/lib/commands";
 import { useAlerts, usePartnerAlerts } from "@/lib/alerts";
 import { api, titleFrom } from "@/lib/api";
 import type { Attachment } from "@/lib/attachments";
@@ -177,6 +178,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const repository = useSessionRepository(session && hasPart(daemon, "repositories") ? session.id : undefined, hub);
   const changes = useTurnChanges(here, hub);
   const git = useGitStatus(here?.workspace.root, hub);
+  const commandsLeft = useCommands(hub);
   const counts = useRunCounts(sessionId, hub);
   const images = useMemo(() => (sessionId && projectId ? { projectId, sessionId } : null), [sessionId, projectId]);
 
@@ -423,6 +425,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const asks = useMemo(() => waitingCalls(items), [items]);
   const tasks = useMemo(() => latestTasks(items), [items]);
   const going = useMemo(() => activeTasks(items), [items]);
+  const ownCommands = leftBy(commandsLeft, sessionId);
+  const inBackground = useMemo(() => ownCommands.filter(isRunning), [ownCommands]);
   const said = useMemo(() => lastSaid(items), [items]);
   const footers = useMemo<RunFooters | undefined>(
     () => (session ? { session, records: changes.records, notices: state.notices, marks: state.marks, onChanged: changes.reload } : undefined),
@@ -456,6 +460,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               currentId={covered ? null : sessionId}
               pinned={pinned}
               waiting={sessions.waiting}
+              commands={commandsLeft}
               daemon={daemon}
               hub={hubStatus}
               onHome={goHome}
@@ -529,7 +534,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                     onChanges={() => showApp("changes")}
                     onSettings={() => openSettings("sandboxes")}
                   />
-                  <StatusStrip tasks={tasks} going={going} running={running} />
+                  <StatusStrip key={`status ${sessionId}`} sessionId={sessionId} tasks={tasks} going={going} commands={inBackground} running={running} />
                   <Composer
                     ref={composer}
                     draft={sessionId ?? (start.kit ? "kit" : "new")}
@@ -632,6 +637,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             onExpect={expect}
             tasks={tasks}
             going={going}
+            commands={ownCommands}
             running={running}
             waiting={state.waiting}
             counts={counts}

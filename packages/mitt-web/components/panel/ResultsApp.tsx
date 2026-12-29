@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { aboutOf, lookOf, LOOKS, resultUrl, titleOf, type Output, type Results, type Wanted } from "@/lib/results";
 import { agoInWords } from "@/lib/time";
-import { DownloadLink } from "../results/ResultCard";
+import { DownloadLink, PageLink } from "../results/ResultCard";
 import { Preview } from "../results/Preview";
 import { Icon, Tile } from "../ui/Icon";
 import { PanelEmpty } from "./parts";
@@ -119,6 +119,7 @@ export function ResultWhole({ sessionId, output }: { sessionId: string; output: 
         ) : (
           <span className="panel-sub">Handed over {agoInWords(output.at)}</span>
         )}
+        <PageLink sessionId={sessionId} output={shown} wide />
         <DownloadLink sessionId={sessionId} output={shown} wide />
       </div>
     </div>

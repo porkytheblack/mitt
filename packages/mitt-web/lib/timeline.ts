@@ -267,7 +267,13 @@ export function applyEvents(items: ReadonlyArray<Item>, events: ReadonlyArray<Mi
         closeText();
         const uid = str(data.uid);
         const id = str(data.id);
-        if (findTool(next, (tool) => (uid !== undefined && tool.uid === uid) || (id !== undefined && tool.id === id)) >= 0) break;
+        const at = findTool(next, (tool) => (uid !== undefined && tool.uid === uid) || (id !== undefined && tool.id === id));
+        const known = next[at];
+        if (known?.kind === "tool") {
+          // One the transcript has already, which doesn't say that it is going on.
+          if (!known.result && !known.running) next[at] = { ...known, ...(uid ? { uid } : {}), running: true, startedAt: event.timestamp };
+          break;
+        }
         next.push({
           kind: "tool",
           key: uid ?? id ?? `${event.runId}:${event.sequence}`,

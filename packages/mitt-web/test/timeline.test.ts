@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { noticeLine } from "../lib/notices";
+import { activeTasks } from "../lib/activity";
 import { applyEvents, type Item } from "../lib/timeline";
 import type { MittEvent } from "../lib/types";
 
@@ -58,4 +59,14 @@ test("a cut-off reply is mentioned only when the turn ends with it", () => {
   assert.deepEqual(lines(cut(true)), []);
   assert.deepEqual(lines(cut(false)), ["Cut short"]);
   assert.deepEqual(texts(cut(false)), ["A long"]);
+});
+
+test("a call the transcript has already is going on once the run's events say that it began", () => {
+  const stored: Item[] = [
+    { kind: "tool", key: "1", id: "call-1", name: "bash", input: { command: "npm test" }, result: { status: "success", data: "ok" } as never },
+    { kind: "tool", key: "2", id: "call-2", name: "bash", input: { command: "sleep 90", description: "Watch the tide" } },
+  ];
+  const items = applyEvents(stored, [event("tool_use", { id: "call-1", uid: "u1", name: "bash" }), event("tool_use", { id: "call-2", uid: "u2", name: "bash" })]);
+  assert.equal(items.length, 2);
+  assert.deepEqual(activeTasks(items).map(({ label, command, callUid }) => [label, command, callUid]), [["Watch the tide", "sleep 90", "u2"]]);
 });

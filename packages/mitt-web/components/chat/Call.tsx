@@ -12,7 +12,7 @@ import { Markdown } from "./Markdown";
 
 const text = (value: unknown): string => (typeof value === "string" ? value : value === undefined ? "" : JSON.stringify(value, null, 2));
 
-function Terminal({ command, output, exitCode }: { command: string; output?: string; exitCode?: number }) {
+export function Terminal({ command, output, exitCode }: { command: string; output?: string; exitCode?: number }) {
   return (
     <div className="terminal">
       <div className="terminal-command">

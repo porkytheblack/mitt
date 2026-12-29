@@ -19,7 +19,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import next from "next";
-import { daemonIn, PAGE_HEADERS, passOn, refusal } from "./gate.mjs";
+import { daemonIn, isForPage, PAGE_HEADERS, pageFile, passOn, refusal, running } from "./gate.mjs";
 
 const HOST = "127.0.0.1";
 const PREFIX = "/api/mitt";
@@ -58,25 +58,33 @@ function sendJson(res, status, body) {
 const unreachable = (error) =>
   remote ? `${remote} doesn't answer${error ? `: ${error.message}` : ""}.` : "Mitt's daemon isn't running. Start it with `mitt daemon start`, then try again.";
 
-async function toDaemon(req, res) {
+async function toDaemon(req, res, path, marked) {
   try {
     const target = await daemonIn(daemonHome);
     if (!target) return sendJson(res, 502, { error: unreachable() });
-    await passOn(req, res, target, req.url.slice(PREFIX.length) || "/");
+    await passOn(req, res, target, path, marked);
   } catch (error) {
     sendJson(res, 502, { error: unreachable(error) });
   }
 }
 
+/** A web page a session handed over, at its own address. */
+function toPage(req, res) {
+  const path = req.method === "GET" || req.method === "HEAD" ? pageFile(req, port) : undefined;
+  if (!path) return sendJson(res, 404, { error: "There is nothing here." });
+  void toDaemon(req, res, path, running(port));
+}
+
 let handle;
 let upgrade;
 const server = createServer((req, res) => {
+  if (isForPage(req, port)) return toPage(req, res);
   const url = req.url ?? "/";
   const forDaemon = url === PREFIX || url.startsWith(`${PREFIX}/`);
   if (forDaemon || url === "/api/web") {
     const refused = refusal(req, port);
     if (refused) return sendJson(res, 403, { error: refused });
-    return forDaemon ? void toDaemon(req, res) : sendJson(res, 200, info);
+    return forDaemon ? void toDaemon(req, res, url.slice(PREFIX.length) || "/") : sendJson(res, 200, info);
   }
   if (!handle) {
     res.writeHead(503, { "content-type": "text/plain; charset=utf-8", "retry-after": "1" });

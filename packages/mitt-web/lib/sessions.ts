@@ -91,6 +91,8 @@ export function useSessions(hub: EventHub): SessionsState {
       setSessions((list) => list?.map((item) => (item.id === session.id ? { ...item, settings: { ...item.settings, [ARCHIVED_SETTING]: away } } : item)));
       // Read again either way: it is as the daemon has it, also when that didn't work.
       api.configureSession(session.instanceId, session.id, { [ARCHIVED_SETTING]: away || null }).then(refresh, refresh);
+      // What is put away has nothing left running that nobody sees. An older daemon runs nothing.
+      if (away) api.stopCommands(session.id).catch(() => undefined);
     },
     [refresh],
   );

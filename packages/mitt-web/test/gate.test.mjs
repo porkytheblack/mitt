@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { daemonIn, passOn, refusal } from "../gate.mjs";
+import { daemonIn, isForPage, pageFile, passOn, refusal, running } from "../gate.mjs";
 
 /** A server for one test, and its port. */
 async function serving(t, answer) {
@@ -100,6 +100,37 @@ test("what the daemon answers is no page of ours, whatever it says", async (t) =
   assert.equal(status, 206);
   for (const [name, value] of Object.entries(file)) assert.equal(headers[name], value, name);
   assert.equal(headers["content-security-policy"], "default-src 'none', sandbox", "both hold");
+});
+
+test("a page a session handed over is asked for by its own address, and no other", () => {
+  const thread = "0f0e8f0a-1b2c-4d5e-8f90-123456789abc";
+  const asked = (host, url) => pageFile({ headers: { host }, url }, 4151);
+  const own = `v2-ab12cd34ef56.${thread}.localhost:4151`;
+  const file = (path) => `/daemon/files/outputs.page?${new URLSearchParams({ threadId: thread, id: "ab12cd34ef56", version: "2", path })}`;
+  assert.equal(asked(own, "/"), file(""));
+  assert.equal(asked(own, "/js/my%20app.js?v=1"), file("js/my app.js"));
+  assert.equal(asked(own, "//elsewhere/x&threadId=other"), file("elsewhere/x&threadId=other"));
+  assert.equal(asked(own, "/%zz"), undefined);
+  for (const host of ["localhost:4151", "127.0.0.1:4151", `v0-ab.${thread}.localhost:4151`, `v2-ab.${thread}.x.localhost:4151`, "x.localhost:4151", undefined]) assert.equal(asked(host, "/"), undefined, host);
+
+  assert.ok(isForPage({ headers: { host: own } }, 4151));
+  for (const host of ["localhost:4151", "127.0.0.1:4151", "evil.example:4151", `v2-ab.${thread}.localhost:80`, undefined]) assert.ok(!isForPage({ headers: { host } }, 4151), host);
+  assert.equal(refusal({ method: "GET", headers: { host: own } }, 4151), "Unknown host.", "it is no way in");
+  assert.equal(refusal({ method: "GET", headers: { host: "localhost:4151", origin: `http://${own}` } }, 4151), "Cross-site requests are refused.");
+});
+
+test("such a page runs, shown by nobody but Mitt, and away from this computer's servers", async (t) => {
+  const daemon = await serving(t, (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": "sandbox", "set-cookie": "a=b" });
+    res.end("<h1>Hi</h1>");
+  });
+  const gate = await serving(t, (req, res) => void passOn(req, res, { url: new URL(`http://127.0.0.1:${daemon}`), token: "secret" }, "/x", running(4151)));
+  const { headers } = await fetch(`http://127.0.0.1:${gate}/`);
+  const rules = Object.fromEntries(headers.get("content-security-policy").split("; ").map((rule) => [rule.split(" ")[0], rule.split(" ").slice(1)]));
+  assert.deepEqual(Object.keys(rules), ["default-src", "form-action", "frame-ancestors"]);
+  assert.ok(!rules["default-src"].includes("http:"));
+  assert.deepEqual(rules["frame-ancestors"], ["http://127.0.0.1:4151", "http://localhost:4151"]);
+  assert.deepEqual([headers.get("content-type"), headers.get("set-cookie")], ["text/html; charset=utf-8", null]);
 });
 
 test("a daemon at an address with a path is asked under it", async (t) => {
