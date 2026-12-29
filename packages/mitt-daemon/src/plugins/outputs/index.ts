@@ -24,7 +24,8 @@ export type { ZipEntry } from "./zip.js";
  * - `deliver(…)`: keeps something, or answers `{ refused }` when it isn't what
  *   is expected. Runs call it (see `Delivery`).
  *
- * `file?threadId&id[&version]` is a result's bytes.
+ * `file?threadId&id[&version]` is a result's bytes. Of one that is a web page,
+ * `page?threadId&id[&version][&path]` is the page, or a file that came with it.
  */
 export function outputsPlugin(): DaemonPlugin {
   let results: Results | undefined;
@@ -51,12 +52,14 @@ export function outputsPlugin(): DaemonPlugin {
       deliver: async (params, { signal }) => started().deliver(readDelivery(params), signal),
     },
     files: {
-      file: async ({ threadId, id = "", version }) => started().file(threadIdOf(threadId), id, version === undefined ? undefined : versionOf(version)),
+      file: async ({ threadId, id = "", version }) => started().file(threadIdOf(threadId), id, versionOf(version)),
+      page: async ({ threadId, id = "", version, path = "" }) => started().page(threadIdOf(threadId), id, path, versionOf(version)),
     },
   };
 }
 
-function versionOf(value: string): number {
+function versionOf(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
   if (!/^[1-9]\d{0,8}$/.test(value)) throw new InvalidRequestError('"version" must be a whole number from 1.');
   return Number(value);
 }

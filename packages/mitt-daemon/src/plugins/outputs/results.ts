@@ -12,6 +12,7 @@ import type { DaemonEvent, ServedFile } from "../../plugin.js";
 import type { Delivery } from "./delivery.js";
 import { goesBy, meeting, misfit, type Asked, type Expectation, type ExpectationView } from "./expectations.js";
 import { brief, type Output } from "./output.js";
+import { fileAt, layOut, pageAmong } from "./page.js";
 import { zipOf } from "./zip.js";
 
 /** Something was handed over. Data: `{ threadId, output }`. */
@@ -37,6 +38,8 @@ interface Version {
   readonly bytes: number;
   readonly size?: Output["size"];
   readonly entries?: number;
+  /** A folder that is a web page: what it opens with. Its files are laid out beside the zip. */
+  readonly page?: string;
   /** The copy, in the thread's folder. */
   readonly file: string;
 }
@@ -87,6 +90,7 @@ export interface Refused {
  *
  *   <home>/<thread id>/index.json          what there is, and what is expected
  *   <home>/<thread id>/<id>/<version>.glb  every version, as it was handed over
+ *   <home>/<thread id>/<id>/<version>.page a web page's files, where the version is a folder with one
  *
  * A copy is in place before the index names it, and the index is replaced
  * whole, so a daemon that stops in between has lost nothing that was handed over.
@@ -141,7 +145,16 @@ export class Results {
       const target = join(this.home, threadId, file);
       const draft = await this.drafts.make((path) => goods.write(path, signal));
       const about = await describe(draft.path, name, goods);
+      const { page, layOut: laid } = goods;
+      const spread = page === undefined || !laid ? undefined : await this.drafts.make((path) => laid(path, signal)).catch(async (error: unknown) => {
+        await draft.discard();
+        throw error;
+      });
+      const pages = join(this.home, threadId, pagesOf(id, version));
       await draft.place(target);
+      // One a daemon left there as it stopped was never told of.
+      await rm(pages, { recursive: true, force: true });
+      await spread?.place(pages);
       const result: Result = {
         id,
         name,
@@ -150,13 +163,14 @@ export class Results {
         ...both("meets", expectation?.name),
         ...both("source", delivery.source),
         ...both("from", goods.from),
-        versions: [...(before?.versions ?? []), { version, at: new Date().toISOString(), order: index.next, runId: delivery.runId, ...both("callUid", delivery.callUid), kind: goods.kind, ...about, file }],
+        versions: [...(before?.versions ?? []), { version, at: new Date().toISOString(), order: index.next, runId: delivery.runId, ...both("callUid", delivery.callUid), kind: goods.kind, ...about, ...both("page", page), file }],
       };
       const next: Index = { ...index, next: index.next + 1, results: [...index.results.filter((other) => other !== before), result] };
       try {
         await this.write(threadId, next);
       } catch (error) {
         await rm(target, { force: true });
+        await rm(pages, { recursive: true, force: true });
         throw error;
       }
 
@@ -169,10 +183,7 @@ export class Results {
 
   /** A result's file: the latest, or the version asked for. */
   async file(threadId: string, id: string, version?: number): Promise<ServedFile> {
-    const result = (await this.read(threadId)).results.find((one) => one.id === id);
-    if (!result) throw new NotFoundError(`This thread has no result ${id}.`);
-    const kept = version === undefined ? latest(result) : result.versions.find((one) => one.version === version);
-    if (!kept) throw new NotFoundError(`${result.name} has no version ${version}.`);
+    const { result, kept } = await this.kept(threadId, id, version);
     return {
       path: join(this.home, threadId, kept.file),
       name: kept.kind === "json" && !/\.json$/i.test(result.name) ? `${result.name}.json` : result.name,
@@ -181,9 +192,28 @@ export class Results {
     };
   }
 
+  /** What a browser that shows a web page asks for: the page itself without a path, else one of the files it came with. */
+  async page(threadId: string, id: string, path: string, version?: number): Promise<ServedFile> {
+    const { result, kept } = await this.kept(threadId, id, version);
+    if (kept.page === undefined) {
+      if (kept.mediaType === "text/html" && path === "") return this.file(threadId, id, version);
+      throw new NotFoundError(path ? `${result.name} came without ${JSON.stringify(path)}.` : `${result.name} is no web page.`);
+    }
+    const found = await fileAt(join(this.home, threadId, pagesOf(id, kept.version)), kept.page, path);
+    return { ...found, mediaType: mediaTypeOf(found.name, await readHead(found.path)), lasting: version !== undefined };
+  }
+
+  private async kept(threadId: string, id: string, version?: number): Promise<{ readonly result: Result; readonly kept: Version }> {
+    const result = (await this.read(threadId)).results.find((one) => one.id === id);
+    if (!result) throw new NotFoundError(`This thread has no result ${id}.`);
+    const kept = version === undefined ? latest(result) : result.versions.find((one) => one.version === version);
+    if (!kept) throw new NotFoundError(`${result.name} has no version ${version}.`);
+    return { result, kept };
+  }
+
   private async outputOf(threadId: string, result: Result, history = false): Promise<Output> {
     const { id, name, title, note, meets, source, versions } = result;
-    const { version, at, runId, callUid, kind, mediaType, bytes, size, entries } = latest(result);
+    const { version, at, runId, callUid, kind, mediaType, bytes, size, entries, page } = latest(result);
     const value = kind === "json" && bytes <= INLINE_BYTES ? await this.valueOf(threadId, latest(result)) : undefined;
     return {
       id,
@@ -195,6 +225,7 @@ export class Results {
       bytes,
       ...both("size", size),
       ...both("entries", entries),
+      ...both("page", page),
       ...both("value", value),
       version,
       ...(history ? { versions: versions.map((one) => ({ version: one.version, at: one.at, bytes: one.bytes, runId: one.runId })).reverse() } : {}),
@@ -260,6 +291,8 @@ function readIndex(text: string): Index | undefined {
   }
 }
 
+/** Where a version that is a web page is laid out, in the thread's folder. */
+const pagesOf = (id: string, version: number): string => `${id}/${version}.page`;
 const latest = ({ versions }: Result): Version => versions.at(-1)!;
 const named = <T extends { readonly name: string }>(list: ReadonlyArray<T>, name: string): T | undefined => list.find((one) => sameName(one.name, name));
 /** `{ [key]: value }`, or nothing without a value: what isn't known isn't mentioned. */
@@ -289,6 +322,9 @@ interface Goods {
   /** What its name should end in, so it opens as what it is wherever it is saved. */
   readonly ending: string;
   readonly entries?: number;
+  /** A folder that is a web page: what it opens with, and how its files are laid out. */
+  readonly page?: string;
+  layOut?(folder: string, signal?: AbortSignal): Promise<void>;
   write(path: string, signal?: AbortSignal): Promise<void>;
 }
 
@@ -300,6 +336,8 @@ async function goodsOf(delivery: Delivery, expects: ReadonlyArray<Asked>): Promi
       from: folder,
       ending: ".zip",
       entries: files.length,
+      ...both("page", pageAmong(files)),
+      layOut: (into, signal) => layOut(files, into, signal),
       write: (path, signal) => pipeline(zipOf(files, signal), createWriteStream(path, { mode: 0o600 })),
     };
   }

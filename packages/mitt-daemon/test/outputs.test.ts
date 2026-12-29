@@ -229,6 +229,35 @@ describe("folders", () => {
     assert.match(said, /No errors detected/);
   });
 
+  test("with a web page at the top are that page, with all it came with", async () => {
+    const site = async (...names: ReadonlyArray<string>) => Promise.all(names.map(async (name) => ({ name, path: await put(`site/${name}`, `this is ${name}`) })));
+    const served = async (id: string, path?: string, version?: string) => {
+      const found = await plugin.files!.page!({ threadId: THREAD, id, ...(path === undefined ? {} : { path }), ...(version ? { version } : {}) }, { signal });
+      return { ...found, content: await readFile(found.path, "utf8") };
+    };
+    const { output } = await deliver({ files: await site("index.html", "styles.css", "js/app.js", "about/index.html"), folder: join(work, "site"), source: "site" });
+    assert.deepEqual([output.page, output.name, (await list()).outputs[0]!.page], ["index.html", "site.zip", "index.html"]);
+    for (const [path, name, mediaType] of [[undefined, "index.html", "text/html"], ["styles.css", "styles.css", "text/css"], ["/js/app.js", "js/app.js", "text/javascript"], ["about/", "about/index.html", "text/html"], ["../../index.html", "index.html", "text/html"]] as const) {
+      const found = await served(output.id, path);
+      assert.deepEqual([found.name, found.mediaType, found.content, found.lasting], [name, mediaType, `this is ${name}`, false], path);
+    }
+    for (const path of ["nothing.css", "js", "../index.json", "js/../../1.zip", "a\\b", "\0"]) await assert.rejects(served(output.id, path), /The page has no/, path);
+
+    // The next version is the next page, and the one before stays as it was.
+    await put("site/index.html", "changed");
+    const next = await deliver({ files: [{ name: "index.html", path: join(work, "site/index.html") }], folder: join(work, "site"), source: "site" });
+    assert.deepEqual([next.output.version, (await served(output.id)).content, (await served(output.id, "", "1")).content], [2, "changed", "this is index.html"]);
+    await assert.rejects(served(output.id, "styles.css"), /The page has no "styles\.css"/);
+
+    assert.equal((await deliver({ files: await site("tour.html", "a.css"), folder: work, name: "tour" })).output.page, "tour.html", "the only page there is");
+    assert.equal((await deliver({ files: await site("one.html", "two.html"), folder: work, name: "two" })).output.page, undefined, "which of them isn't known");
+    assert.equal((await deliver({ files: await site("deep/index.html"), folder: work, name: "deep" })).output.page, undefined);
+    const alone = (await deliver(await file("alone.html", "<h1>Hi</h1>"))).output;
+    assert.equal((await served(alone.id)).content, "<h1>Hi</h1>");
+    await assert.rejects(served(alone.id, "styles.css"), /alone\.html came without "styles\.css"/);
+    await assert.rejects(served((await deliver(await file("notes.md"))).output.id), /notes\.md is no web page/);
+  });
+
   test("take only files, under names that stay inside whatever folder they are unpacked in", async () => {
     const path = await put("a.txt");
     for (const name of ["../a.txt", "/a.txt", "a//b.txt", "a/../b.txt", "a\\b.txt", ""]) {

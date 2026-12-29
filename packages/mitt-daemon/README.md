@@ -49,7 +49,7 @@ Everything lives in files under the home, so a restart, a crash or a reboot lose
 | `<home>/data/` | projects (instances), threads (conversations), approvals, the event journal, transcripts | the app's Foundry data adapter and transcript store |
 | `<home>/history/events.jsonl` | Foundry's event log: what each run did and reported, plugins' events | `FileEventLog`, given to Foundry as its observability adapter |
 | `<home>/history/runs.jsonl` | every run: its thread, message, status and times | `RunHistory`, built from Foundry's run events |
-| `<home>/plugins/<name>/` | each plugin's own state (checkpoints, worktrees, what threads were given and handed over, what each MCP server last said, …) | the plugin |
+| `<home>/plugins/<name>/` | each plugin's own state (checkpoints, worktrees, what threads were given and handed over, the commands they left running, what each MCP server last said, …) | the plugin |
 | `<home>/telling/` | which threads are [told](#telling-another-thread) how another one gets on | the daemon |
 | `<home>/migrations.json` | which data migrations have run, by owner | the daemon (see [Migrations](#migrations)) |
 | `<home>/backups/` | every file a migration changed, as it was before | the daemon |
@@ -208,12 +208,16 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 | `files` | finds files and folders by part of their name, as someone types it; only reads names | `search {root, query, limit?}` |
 | `git` | a workspace's branch and uncommitted files; only reads (no index lock, no fsmonitor or diff programs) | `status {root}` |
 | `repositories` | repositories of a host such as GitHub: choosing one to work in, which is copied here when it isn't yet, and handing a thread's branch back, with a pull request. See [Repositories](#repositories) | `hosts`, `list {host?, search?}`, `open {host?, id}`, `giveUp {host?, id}`, `state {threadId}`, `push {threadId}`, `draft {threadId}`, `propose {threadId, title, body?, draft?}` |
-| `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips and JSON values, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the file `file?threadId&id[&version]` |
+| `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips and JSON values, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the files `file?threadId&id[&version]` and `page?threadId&id[&version][&path]` |
 | `uploads` | files people give a thread, up to 1 GB each, in a folder of its own outside the project | `list {threadId}`; the upload `put?threadId&name` |
+| `commands` | commands threads leave running beside their turns: a dev server, a watcher. See [Commands that go on](#commands-that-go-on) | `list {threadId?}`, `start {threadId, command, description?}`, `read {threadId, id, waitMs?}`, `tail {threadId, id}`, `stop {threadId, id?, by?}`, `told {threadId, ids}` |
+| `calls` | stops one call of a turn, such as a command that hangs, while the turn goes on | `stop {threadId, callUid}`, `stopped {threadId, callUid}` (runs wait on it) |
 
 `files.search` answers `{ matches: [{ path, kind: "file" | "folder" }], truncated? }`, paths relative to `root` and the best match first: the name before the folders it is in, the start before the middle, letters merely in order last. It finds what git tracks or would track; where git has nothing to say, a walk that leaves out `node_modules`, `.git` and build output. An empty query answers the files changed last, then the folders at the top. `limit` is 20 unless given, at most 100; `truncated` says more matched, or that the folder holds more than was looked at.
 
 `outputs.list` answers `{ outputs, expects }`, newest first. An output has an `id`, a `name`, a `kind` (`file` or `json`), its `mediaType`, `bytes` and `version`, and a JSON value of up to 64 KB as `value`. Each version is a copy, so a later edit in the project doesn't change what was handed over. The same name handed over again is the next version.
+
+A folder with an HTML page at its top (`index.html`, or the only one there) has that page's name as `page`. `outputs.page` answers with one of its files, by `path`, and with the page itself without one. These pages run scripts: a client that shows them serves them from an origin that isn't its own.
 
 `expects` is what a thread is asked for. Each is held to as it is handed over:
 
@@ -226,6 +230,22 @@ A plugin that throws in a turn hook is logged and skipped; the turn goes on.
 ```
 
 `match` is one or more patterns for a file's name, and `schema` a JSON Schema. `deliver` answers `{ refused: { expected, problem } }` for a value that doesn't fit, and keeps nothing of it. In a list each expectation also says whether it is `met`. The events `outputs.delivered` `{ threadId, output }` and `outputs.expected` `{ threadId, expects }` tell clients of changes. What an app does about a result that is missing is its own affair.
+
+#### Commands that go on
+
+A run is a process of its own and ends with its turn, so it can't keep a dev server. `commands.start` has the daemon run one, in the thread's workspace and on the computer that is on. It answers a `CommandInfo`:
+
+```ts
+{ threadId, id: "bg1", command, description?, startedAt,
+  ports: number[],          // what it listens on, on the daemon's own computer
+  elsewhere?: true,         // it runs on a computer of the thread's own
+  ended?: { at, code, signal?, by?, leftRunning?, problem? },
+  unread }                  // it printed something the agent hasn't read, or ended without the agent knowing
+```
+
+`read` is for the agent: it answers what is new since it last read, and with `waitMs` waits for the command to end. `tail` is for people who watch: it answers the end of the output and leaves what the agent has read as it is. `stop` ends the command with everything it started, or all of the thread's without an `id`; `by` says who did, `person` unless told. The event `commands.changed` carries the `CommandInfo` whenever one starts, listens on another port or ends.
+
+`commandsPlugin({ computer, env, most, elsewhereIdleMs })`: a thread has six running at most. On a computer of the thread's own, one stops after 30 minutes without a turn, since it would keep that computer awake. All of them stop with the daemon, and one that was killed stops what it left behind when it next starts. How each stands and the last of what it printed are kept, for the ten that ended last.
 
 #### Accounts of MCP servers
 
@@ -349,6 +369,7 @@ interface ThreadState {
   untrusted?: { kind, title, detail, source }[];                              // what the person hasn't allowed the project
   machine?;                  // from the machines plugin: what it works on, and its branch
   outputs?; expects?;        // from the outputs plugin
+  commands?;                 // from the commands plugin: what it has running
 }
 ```
 

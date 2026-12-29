@@ -35,8 +35,11 @@ function signalGroup(group, signal) {
   }
 }
 
-/** @param {number} group */
-function stopGroup(group) {
+/**
+ * Asks a group to end, and makes it after a while.
+ * @param {number} group
+ */
+export function stopGroup(group) {
   if (!signalGroup(group, "SIGTERM")) {
     groups.delete(group);
     return;
@@ -86,6 +89,7 @@ export function startProcess(command, args, { cwd, env, input = false }) {
             ended({ code, signal, leftRunning });
           });
         }),
+        group,
         stop,
       });
     });

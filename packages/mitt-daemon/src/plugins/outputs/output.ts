@@ -15,6 +15,8 @@ export interface Output {
   readonly size?: { readonly width: number; readonly height: number };
   /** A folder, handed over as a zip: how many files are in it. */
   readonly entries?: number;
+  /** A folder that is a web page with all it needs: the page it opens with. `page` serves each of its files. */
+  readonly page?: string;
   /** A JSON value of up to 64 KB. A larger one is read as a file. */
   readonly value?: unknown;
   /** 1, and one more each time the same name is handed over again. */

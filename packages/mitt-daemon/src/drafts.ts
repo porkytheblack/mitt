@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
-/** A file that is whole, waiting to be put where it belongs. */
+/** A file, or a folder, that is whole, waiting to be put where it belongs. */
 export interface Draft {
   readonly path: string;
   /** Puts it there in one step, in place of what may be there. */
@@ -28,7 +28,7 @@ export class Drafts {
   /** A draft with what `write` puts in it. When that fails nothing is left. */
   async make(write: (path: string) => Promise<void>): Promise<Draft> {
     const path = join(this.dir, randomUUID());
-    const discard = () => rm(path, { force: true });
+    const discard = () => rm(path, { recursive: true, force: true });
     try {
       await write(path);
     } catch (error) {

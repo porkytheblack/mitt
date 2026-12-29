@@ -73,6 +73,8 @@ export interface Process {
    * it ran on is lost.
    */
   readonly exited: Promise<Exit>;
+  /** Its process group, when it runs on this computer. */
+  readonly group?: number;
   /** Stops it and everything it started: asked to end, and made to after two seconds. */
   stop(): void;
 }
