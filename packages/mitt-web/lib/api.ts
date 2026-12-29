@@ -26,6 +26,7 @@ import type {
 import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
+import type { PartnerChange, PartnerView } from "./partner";
 import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
 import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
@@ -126,6 +127,9 @@ export const api = {
   setConfig: (change: ConfigChange) => app<ConfigView>("config.set", { ...change }),
   /** Every model the config's providers list; `refresh` reads the lists again rather than the day-old copies. */
   models: (refresh = false) => app<ProviderModels[]>("models.list", refresh ? { refresh: true } : {}),
+  // ── The person's own agent (lib/partner.ts) ──────────────────────────────
+  partner: () => app<PartnerView>("partner.get"),
+  setPartner: (change: PartnerChange) => app<PartnerView>("partner.set", { ...change }),
   // ── What Mitt can use (lib/setup.ts) ──────────────────────────────────
   setup: (projectId: string | null) => app<Setup>("setup.get", within(projectId)),
   /** The markdown behind a skill, command or agent. */

@@ -41,7 +41,7 @@ html[data-zen="on"] .shell {
   inset: 0;
 }
 
-/* Under the settings: it keeps its place, its scroll and what it was doing. */
+/* Under what covers it: it keeps its place, its scroll and what it was doing. */
 .bench[hidden] {
   display: block;
   visibility: hidden;

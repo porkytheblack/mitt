@@ -29,6 +29,8 @@ export interface UserItem {
   readonly files?: ReadonlyArray<Attachment>;
   /** Not typed by the person: events Foundry handed the agent (an approval answered late). */
   readonly event?: boolean;
+  /** How a run says it began, when no message of the person's own began it: what it says may be from anyone. */
+  readonly indirect?: boolean;
 }
 export interface TextItem {
   readonly kind: "text";

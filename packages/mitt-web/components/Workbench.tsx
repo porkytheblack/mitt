@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeTasks } from "@/lib/activity";
-import { useAlerts } from "@/lib/alerts";
+import { useAlerts, usePartnerAlerts } from "@/lib/alerts";
 import { api, titleFrom } from "@/lib/api";
 import type { Attachment } from "@/lib/attachments";
 import { changedBy, useTurnChanges } from "@/lib/changes";
@@ -19,12 +19,13 @@ import { KIT_SETTING, PLAIN_KIT, threadOf } from "@/lib/kits";
 import { KnownNames, useKnown } from "@/lib/known";
 import { useMoments, useMood } from "@/lib/moments";
 import { usePresence } from "@/lib/motion";
+import { usePartner } from "@/lib/partner";
 import { usePanel } from "@/lib/panel";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
 import { useProject, waitingIn } from "@/lib/project";
 import { useSessionRepository, type Repository } from "@/lib/repositories";
 import { SessionResults, useResults } from "@/lib/results";
-import type { Place, Section, StagePlace } from "@/lib/routes";
+import { isCover, type Place, type Section, type StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
 import { useSandbox } from "@/lib/sandbox";
 import { isArchived } from "@/lib/session-list";
@@ -48,6 +49,9 @@ import { WorkStrip } from "./dock/Work";
 import { HomeBelow, HomeWords } from "./home/Home";
 import { Sky } from "./home/Sky";
 import { MittStage, type MittHandle } from "./mitt/MittStage";
+import type { LetterBoxHandle } from "./partner/LetterBox";
+import { PartnerPage } from "./partner/PartnerPage";
+import { PartnerRow } from "./partner/PartnerRow";
 import { SettingsNav } from "./settings/Nav";
 import { SettingsPage } from "./settings/Settings";
 import { usePageActions, usePalette } from "./shell/actions";
@@ -117,13 +121,18 @@ export interface WorkbenchProps {
 /**
  * The page once the daemon answers: every project's sessions on the left, the
  * one on screen (or a new one) in the middle, its details on the right. The
- * settings open over the middle, which stays as it was under them.
+ * settings and the person's own agent open over the middle, which stays as it was
+ * under them.
  */
 export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
-  // The last place that isn't the settings: what is under them.
-  const [stage, setStage] = useState<StagePlace>(place.kind === "settings" ? { kind: "home" } : place);
-  if (place.kind !== "settings" && place !== stage) setStage(place);
+  // The last place that covers nothing: what is under one that does.
+  const [stage, setStage] = useState<StagePlace>(isCover(place) ? { kind: "home" } : place);
+  if (!isCover(place) && place !== stage) setStage(place);
+  const covered = isCover(place);
   const settings = place.kind === "settings" ? place : undefined;
+  // Where the settings were opened, to go back there.
+  const [before, setBefore] = useState<Place>(stage);
+  if (!settings && place !== before) setBefore(place);
 
   const sessions = useSessions(hub);
   const daemon = useDaemon(hub);
@@ -146,6 +155,9 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const helpTray = useTray("help");
   const composer = useRef<ComposerHandle>(null);
   const mitt = useRef<MittHandle>(null);
+  const letterBox = useRef<LetterBoxHandle>(null);
+  const atPartner = place.kind === "partner";
+  const partner = usePartner(hub, { isOpen: atPartner, onUnsent: ({ text }) => letterBox.current?.restore(text) });
 
   // ── The session on screen, or where the next one starts ────────────────
   const inSession = stage.kind === "session";
@@ -225,7 +237,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     mitt.current?.watch(spot);
   }, []);
   const dropping = useDrop({
-    enabled: !settings,
+    enabled: !covered,
     onOver: (x) => mitt.current?.chase(x),
     onLeave: () => mitt.current?.play("glance"),
     onDrop: (files) => {
@@ -248,6 +260,16 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     [navigate, closeOnNarrow],
   );
   const alerts = useAlerts({ sessions: sessions.sessions, waiting: sessions.waiting, computer, onOpen: open });
+  const openPartner = useCallback(() => {
+    navigate({ kind: "partner" });
+    closeOnNarrow();
+    requestAnimationFrame(() => letterBox.current?.focus());
+  }, [navigate, closeOnNarrow]);
+  usePartnerAlerts(partner, { on: alerts.on, computer, onOpen: openPartner });
+  // An older daemon has none.
+  useEffect(() => {
+    if (atPartner && partner.view === null) navigate({ kind: "home" }, "replace");
+  }, [atPartner, partner.view, navigate]);
   const goHome = useCallback(() => {
     navigate({ kind: "home" });
     if (renew()) start.setExpects([]);
@@ -269,7 +291,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     },
     [navigate, modelTray, kitTray, placeTray],
   );
-  const closeSettings = useCallback(() => navigate(stage), [navigate, stage]);
+  const closeSettings = useCallback(() => navigate(before), [navigate, before]);
   /** A session on the coding kit, whose skill writes others: what the new one is for is the person's to say. */
   const makeKit = useCallback(() => {
     start.setKit(PLAIN_KIT);
@@ -399,15 +421,15 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     settings: () => (settings ? closeSettings() : openSettings("model")),
     newSession,
     help: () => helpTray.show(),
-    escape: settings ? closeSettings : running ? stop : undefined,
-    write: () => composer.current?.focus(),
+    escape: settings ? closeSettings : running && !covered ? stop : undefined,
+    write: () => (atPartner ? letterBox : composer).current?.focus(),
   });
 
   const anyWaiting = sessions.waiting.size > 0;
   useEffect(() => {
-    const where = settings ? "Settings" : inSession ? title : "New session";
-    document.title = `${anyWaiting ? "◆ Waiting for you · " : running ? "… " : ""}${where} · Mitt${computer ? ` on ${computer}` : ""}`;
-  }, [settings, inSession, title, anyWaiting, running, computer]);
+    const where = settings ? "Settings" : atPartner ? partner.view?.name ?? "Mitt" : inSession ? title : "New session";
+    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.busy : running) ? "… " : ""}${where} · Mitt${computer ? ` on ${computer}` : ""}`;
+  }, [settings, atPartner, partner.view?.name, partner.busy, inSession, title, anyWaiting, running, computer]);
 
   // ── What is on screen ──────────────────────────────────────────────────
   const asks = useMemo(() => waitingCalls(items), [items]);
@@ -435,14 +457,15 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
 
   return (
     <KnownNames.Provider value={known}>
-      <div className="shell" data-panel-there={inSession && session && !settings ? (app ? "open" : "rail") : undefined}>
+      <div className="shell" data-panel-there={inSession && session && !covered ? (app ? "open" : "rail") : undefined}>
         <aside className="sidebar" aria-label={settings ? "Settings" : "Sessions"}>
           {settings ? (
             <SettingsNav place={settings} setup={setup.setup} onGo={navigate} onBack={closeSettings} />
           ) : (
             <Sidebar
               sessions={sessions.sessions}
-              currentId={sessionId}
+              partner={<PartnerRow partner={partner} current={atPartner} onOpen={openPartner} />}
+              currentId={covered ? null : sessionId}
               pinned={pinned}
               waiting={sessions.waiting}
               daemon={daemon}
@@ -468,7 +491,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         </aside>
         <div className="scrim" onClick={toggleSidebar} aria-hidden />
         <main className="main">
-          <div className="bench" hidden={settings !== undefined}>
+          <div className="bench" hidden={covered}>
             <TopBar
               title={atHome ? undefined : title}
               driver={driverOf(session?.settings)}
@@ -561,6 +584,17 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               ) : null}
             </div>
           </div>
+          {atPartner ? (
+            <PartnerPage
+              partner={partner}
+              box={letterBox}
+              hub={hubStatus}
+              onMenu={toggleSidebar}
+              sessions={sessions.sessions}
+              waiting={sessions.waiting}
+              onSession={(project, session) => navigate({ kind: "session", projectId: project, sessionId: session })}
+            />
+          ) : null}
           {settings ? (
             <SettingsPage
               place={settings}
@@ -588,7 +622,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             />
           ) : null}
         </main>
-        {inSession && session && !settings ? (
+        {inSession && session && !covered ? (
           <SidePanel
             app={app}
             onApp={showApp}
