@@ -23,6 +23,8 @@ export interface Stretch {
  */
 export class OutputLog {
   private writer?: { readonly file: string; readonly stream: WriteStream };
+  /** Goes on until the files before the one written to are whole, and those of too many are gone. */
+  private earlier: Promise<unknown> = Promise.resolve();
 
   private constructor(
     private readonly dir: string,
@@ -52,8 +54,7 @@ export class OutputLog {
 
   /** What was printed from a place on. Of more than `most` bytes, the first and the last part. */
   async since(from: number, most: number): Promise<Stretch> {
-    await this.flushed();
-    const end = this.written;
+    const end = await this.flushed();
     const start = Math.min(Math.max(from, this.starts[0] ?? 0), end);
     const half = Math.floor(most / 2);
     const parts = end - start <= most ? [await this.slice(start, end)] : [await this.slice(start, start + half), await this.slice(end - half, end)];
@@ -64,22 +65,30 @@ export class OutputLog {
 
   /** The last of it. */
   async tail(most: number): Promise<Stretch> {
-    await this.flushed();
-    return { text: await this.slice(Math.max(this.written - most, this.starts[0] ?? 0), this.written), end: this.written };
+    const end = await this.flushed();
+    return { text: await this.slice(Math.max(end - most, this.starts[0] ?? 0), end), end };
   }
 
   /** Nothing is added any more. */
   async close(): Promise<void> {
-    await this.flushed();
-    this.writer?.stream.end();
-    this.writer = undefined;
+    this.finish();
+    await this.earlier;
   }
 
   private begin(): void {
-    this.writer?.stream.end();
-    this.writer = undefined;
+    this.finish();
     this.starts.push(this.written);
-    for (const old of this.starts.splice(0, Math.max(0, this.starts.length - MOST_FILES))) void rm(this.fileAt(old), { force: true }).catch(() => undefined);
+    const old = this.starts.splice(0, Math.max(0, this.starts.length - MOST_FILES));
+    // Not before they are whole: a file that is still to be opened would come back.
+    this.earlier = this.earlier.then(() => Promise.all(old.map((start) => rm(this.fileAt(start), { force: true }).catch(() => undefined))));
+  }
+
+  /** Nothing more goes to the file that is written to. */
+  private finish(): void {
+    if (!this.writer) return;
+    const whole = closed(this.writer.stream);
+    this.writer = undefined;
+    this.earlier = this.earlier.then(() => whole);
   }
 
   private stream(): WriteStream {
@@ -93,9 +102,13 @@ export class OutputLog {
     return this.writer.stream;
   }
 
-  private flushed(): Promise<void> {
+  /** Waits until all it was told so far is on disk, and says where that ends. */
+  private async flushed(): Promise<number> {
+    const { written, earlier } = this;
     const stream = this.writer?.stream;
-    return new Promise((resolve) => (stream?.writable ? stream.write("", () => resolve()) : resolve()));
+    await new Promise<void>((resolve) => (stream?.writable ? stream.write("", () => resolve()) : resolve()));
+    await earlier;
+    return written;
   }
 
   /** The characters that are whole between two places. */
@@ -115,6 +128,14 @@ export class OutputLog {
     return join(this.dir, `${start}.log`);
   }
 }
+
+/** Ends a stream, and waits until its file is closed. */
+const closed = (stream: WriteStream): Promise<void> =>
+  new Promise((resolve) => {
+    if (stream.closed) return resolve();
+    stream.once("close", () => resolve());
+    stream.end();
+  });
 
 /** Part of a file. One that is gone has nothing in it: the log went on meanwhile. */
 async function readPart(file: string, from: number, to: number): Promise<Buffer> {

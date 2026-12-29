@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -189,6 +190,22 @@ test("a command finds the environment it is given", async (t) => {
   const { start, read } = await harness(t, { env: () => ({ GREETING: "hello" }) });
   await start("echo $GREETING");
   assert.equal((await read("bg1", 5_000)).output, "hello\n");
+});
+
+test("a log told much at once is whole when it is read, and leaves no file of what is gone", async (t) => {
+  // The disk is slow to open a file, and slowest with the oldest one.
+  const { open } = fs;
+  let opened = 0;
+  t.mock.method(fs, "open", ((...asked: Parameters<typeof open>) => void setTimeout(() => open(...asked), Math.max(0, 80 - 10 * opened++))) as typeof open);
+  const dir = join(scratch, "log-at-once");
+  const log = await OutputLog.open(dir);
+  const lines = Array.from({ length: 1_800 }, (_, index) => `${String(index).padStart(1_023, ".")}\n`);
+  for (const line of lines) log.add(line);
+  // From the last three files, of which only one is still written to.
+  const { text } = await log.since(log.end - 500 * 1_024, 4_000_000);
+  assert.ok(text === lines.slice(-500).join(""), "every line is there, in its place");
+  await log.close();
+  assert.equal((await readdir(dir)).length, 4);
 });
 
 test("a log keeps the last of what it is told, whole characters, and its places mean the same later", async () => {
