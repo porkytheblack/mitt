@@ -1,0 +1,86 @@
+"use client";
+
+import { useMemo } from "react";
+import type { Letter } from "@/lib/partner";
+import { SessionResults, type Output } from "@/lib/results";
+import type { Approval, ListedSession } from "@/lib/types";
+import { Markdown } from "../chat/Markdown";
+import { Said } from "../chat/Said";
+import type { Decision } from "../dock/AskCard";
+import { Arrive } from "../motion";
+import { ResultCard } from "../results/ResultCard";
+import { LetterQuestion } from "./LetterQuestion";
+import { SessionCard } from "./SessionCard";
+
+/** The sessions its messages are about, as they stand now, and what can be done with them from here. */
+export interface LetterSessions {
+  readonly sessions: ReadonlyArray<ListedSession> | undefined;
+  readonly waiting: ReadonlySet<string>;
+  /** What waits for the person, by the approval's id. */
+  readonly asks: ReadonlyMap<string, Approval>;
+  readonly onAnswer: (approvalId: string, decision: Decision) => Promise<void>;
+  readonly onSession: (projectId: string, sessionId: string) => void;
+}
+
+/** What came with a message, to look at and to save. */
+function Files({ sessionId, files, fresh, onOpen }: { sessionId: string; files: ReadonlyArray<Output>; fresh: boolean; onOpen: (sessionId: string, file: Output) => void }) {
+  const results = useMemo(
+    () => ({
+      sessionId,
+      open: (id: string | undefined) => {
+        const file = files.find((one) => one.id === id);
+        if (file) onOpen(sessionId, file);
+      },
+    }),
+    [sessionId, files, onOpen],
+  );
+  return (
+    <SessionResults.Provider value={results}>
+      <div className="results letter-files">
+        {files.map((file) => (
+          <ResultCard key={`${file.id}:${file.version}`} output={file} fresh={fresh} />
+        ))}
+      </div>
+    </SessionResults.Provider>
+  );
+}
+
+/** One message, of either of the two. */
+export function LetterView({
+  letter,
+  sentFrom,
+  onFile,
+  asks,
+  onAnswer,
+  ...sessions
+}: { letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void } & LetterSessions) {
+  switch (letter.kind) {
+    case "said":
+      return (
+        <Arrive from={letter.key.startsWith("u:") ? sentFrom : undefined} className="said">
+          <Said item={letter.item} />
+        </Arrive>
+      );
+    case "note":
+      return (
+        <p className="note" data-tone={letter.item.tone}>
+          {letter.item.text}
+        </p>
+      );
+    case "sent": {
+      const { text, session, files, live } = letter;
+      return (
+        <div className="letter" data-fresh={live ? "" : undefined}>
+          <div className="reply" data-fresh={live ? "" : undefined}>
+            <Markdown text={text} />
+          </div>
+          {session && files.length ? <Files sessionId={session.id} files={files} fresh={live} onOpen={onFile} /> : null}
+          {letter.asks.map(({ id, reason }) => (
+            <LetterQuestion key={id} approval={asks.get(id)} reason={reason} onAnswer={onAnswer} />
+          ))}
+          {session ? <SessionCard about={session} {...sessions} /> : null}
+        </div>
+      );
+    }
+  }
+}

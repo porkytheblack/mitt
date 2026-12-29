@@ -200,6 +200,16 @@ export function withReviews(
   });
 }
 
+/** The call an approval holds, for a page that hasn't got it. */
+export const callOf = (approval: Approval): ToolItem => ({
+  kind: "tool",
+  key: approval.id,
+  ...(approval.toolCallId ? { id: approval.toolCallId } : {}),
+  name: approval.toolName,
+  input: approval.toolInput,
+  approval,
+});
+
 /** Puts approvals that are still open on the tool calls they hold (a suspended run's, after a reload). */
 export function withApprovals(items: ReadonlyArray<Item>, approvals: ReadonlyArray<Approval>): Item[] {
   const next = items.slice();
@@ -207,7 +217,7 @@ export function withApprovals(items: ReadonlyArray<Item>, approvals: ReadonlyArr
     const at = next.findIndex((item) => item.kind === "tool" && item.id !== undefined && item.id === approval.toolCallId);
     const tool = next[at];
     if (tool?.kind === "tool") next[at] = { ...tool, approval };
-    else next.push({ kind: "tool", key: approval.id, ...(approval.toolCallId ? { id: approval.toolCallId } : {}), name: approval.toolName, input: approval.toolInput, approval });
+    else next.push(callOf(approval));
   }
   return next;
 }

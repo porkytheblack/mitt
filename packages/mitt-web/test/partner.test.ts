@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lettersOf, type Letter } from "../lib/partner";
+import { messageParts, splitAttachments } from "../lib/attachments";
+import { doingOf, lettersOf, workingFor, type Letter } from "../lib/partner";
 import { isCover, placeOf, urlOf } from "../lib/routes";
 import { fromTranscript } from "../lib/timeline";
-import type { Run, StoredMessage } from "../lib/types";
+import type { ListedSession, Run, StoredMessage } from "../lib/types";
 import { withMessageOf } from "../lib/waiting";
 
 const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${letter.kind === "sent" ? letter.text : letter.item.text}`);
@@ -52,4 +53,47 @@ test("what the clock or an event begins isn't taken for the person's own words",
   assert.deepEqual(letters("activation"), []);
   assert.deepEqual(letters("agent-message"), []);
   assert.deepEqual(letters("direct"), ["said: The morning brief."]);
+});
+
+test("what came with a message, and what it asks for, are the message's own", () => {
+  const session = { projectId: "p", id: "s", title: "Watch list" };
+  const file = { id: "o1", name: "watch-list.md", version: 1, bytes: 12, mediaType: "text/markdown" };
+  const letters = lettersOf(
+    fromTranscript([
+      calls("1", "send_message", { text: "Here it is.", session: "s", files: ["watch-list.md"] }),
+      answers("1", { status: "success", data: { session, files: [file] } }),
+      calls("2", "send_message", { text: "It wants to push.", session: "s" }),
+      answers("2", { status: "success", data: { session, asks: [{ id: "a1", reason: "nobody asked for it" }] } }),
+    ]),
+  );
+  assert.deepEqual(letters.map((letter) => letter.kind === "sent" && [letter.files, letter.asks]), [[[file], []], [[], [{ id: "a1", reason: "nobody asked for it" }]]]);
+});
+
+test("while it is busy the page says with what", () => {
+  const during = (tool: string, more: ReadonlyArray<StoredMessage> = []) => doingOf(fromTranscript([user("Do it"), calls("1", tool, {}), ...more]));
+  assert.equal(during("mitt_start"), "Giving a session its work");
+  assert.equal(during("mitt_start", [answers("1", { status: "success", data: "" })]), "Thinking");
+  assert.equal(during("some_tool_of_a_plugin"), "Thinking");
+  assert.equal(doingOf([]), "Thinking");
+});
+
+test("a file that is read into a message can be kept as well, so it can go on from there", async () => {
+  const text = { id: "a", original: new File(["hi\n"], "notes.md"), name: "notes.md", kind: "text", bytes: 3, parts: [{ type: "text", text: '<attachment name="notes.md">\nhi\n</attachment>' }] } as const;
+  const upload = async (file: File) => ({ name: file.name, path: `/uploads/${file.name}`, bytes: file.size, mediaType: "text/markdown" }) as never;
+  const written = async (keep: boolean) => {
+    const parts = await messageParts("Pass it on", [text], upload, keep);
+    return typeof parts === "string" ? parts : parts.map((part) => (part.type === "text" ? part.text : part.type)).join("\n");
+  };
+  assert.match(await written(true), /<attachment path="\/uploads\/notes.md" name="notes.md">\nhi\n<\/attachment>/);
+  assert.doesNotMatch(await written(false), /path=/);
+  const { text: said, attachments } = splitAttachments(await written(true));
+  assert.deepEqual([said.trim(), attachments.map(({ name }) => name)], ["Pass it on", ["notes.md"]]);
+});
+
+test("a session at work for it is shown until a message about it is", () => {
+  const session = (id: string, from: string, running = true) => ({ id, running, settings: { from: { name: from } } }) as unknown as ListedSession;
+  const sessions = [session("new", "Mitt"), session("told", "Mitt"), session("before", "Mitt"), session("done", "Mitt", false), session("other", "Codex")];
+  const about = (call: string, id: string) => [calls(call, "send_message", { text: "Look", session: id }), answers(call, { status: "success", data: { session: { projectId: "p", id } } })];
+  const letters = lettersOf(fromTranscript([user("Do it"), ...about("1", "before"), user("And that"), ...about("2", "told")]));
+  assert.deepEqual(workingFor("Mitt", sessions, letters).map(({ id }) => id), ["new", "before"]);
 });

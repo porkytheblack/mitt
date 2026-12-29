@@ -17,6 +17,9 @@ export interface Attachments {
 const problemWith = (file: File, error: unknown): string =>
   error instanceof AttachmentError ? error.message : `${file.name} couldn't be read: ${error instanceof Error ? error.message : String(error)}`;
 
+/** The files in what is pasted: a screenshot or copied picture is one, copied text stays text. */
+export const pastedFiles = ({ files, types }: DataTransfer): File[] => (types.includes("text/plain") ? [] : [...files]);
+
 /** The files waiting to be sent with the next message, read as they are added. `whole`: the daemon can take any file as it is. */
 export function useAttachments(whole: boolean): Attachments {
   const [list, setList] = useState<ReadonlyArray<Attachment>>([]);

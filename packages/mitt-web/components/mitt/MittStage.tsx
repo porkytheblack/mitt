@@ -20,6 +20,11 @@ export interface MittHandle {
   watch(spot: { readonly x: number; readonly y: number } | undefined): void;
 }
 
+/** How many CSS pixels one of its own takes: whole ones on the screen, or it blurs. */
+export const mittScale = (wanted: number) => Math.max(1, Math.round(wanted * window.devicePixelRatio) / window.devicePixelRatio);
+export const MITT_ON_HOME = 3;
+export const MITT_IN_SESSION = 1.5;
+
 interface Drawn {
   readonly pose?: Pose;
   readonly x?: number;

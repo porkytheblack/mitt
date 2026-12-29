@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "./api";
+import type { Attachment } from "./attachments";
 import { useConversation } from "./chat";
-import type { Unsent } from "./conversation";
+import type { ConversationState, Unsent } from "./conversation";
+import { driverOf } from "./drivers";
 import type { EventHub } from "./hub";
+import type { Output } from "./results";
 import type { Place } from "./routes";
 import type { Item, NoteItem, ToolItem, UserItem } from "./timeline";
+import type { ListedSession } from "./types";
 
 // The person's own agent. It has one conversation, of which the page shows
 // what the two of them say to each other: the person's messages, and what the
@@ -41,16 +45,32 @@ export interface LetterSession {
   readonly title?: string;
 }
 
+/** An approval it asked the person for, and why the session asks. */
+export interface LetterAsk {
+  readonly id: string;
+  readonly reason?: string;
+}
+
 export type Letter =
   | { readonly kind: "said"; readonly key: string; readonly item: UserItem }
-  | { readonly kind: "sent"; readonly key: string; readonly text: string; readonly session?: LetterSession; readonly live: boolean }
+  | {
+      readonly kind: "sent";
+      readonly key: string;
+      readonly text: string;
+      readonly session?: LetterSession;
+      /** What that session made, which came with it. */
+      readonly files: ReadonlyArray<Output>;
+      /** What that session waited for then. */
+      readonly asks: ReadonlyArray<LetterAsk>;
+      readonly live: boolean;
+    }
   | { readonly kind: "note"; readonly key: string; readonly item: NoteItem };
 
 function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
   // One that is still on its way may yet be refused.
   if (name !== SEND_MESSAGE || result?.status !== "success" || typeof input.text !== "string") return [];
-  const { session } = (result.data ?? {}) as { readonly session?: LetterSession };
-  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), live: startedAt !== undefined }];
+  const { session, files = [], asks = [] } = (result.data ?? {}) as { readonly session?: LetterSession; readonly files?: ReadonlyArray<Output>; readonly asks?: ReadonlyArray<LetterAsk> };
+  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, asks, live: startedAt !== undefined }];
 }
 
 /** The conversation as the two of them have it. */
@@ -61,6 +81,39 @@ export const lettersOf = (items: ReadonlyArray<Item>): Letter[] =>
     // What it was told of its sessions, or put on the clock itself, isn't the person's.
     return item.kind === "user" && !item.event && !item.indirect ? [{ kind: "said", key: item.key, item }] : [];
   });
+
+const DOING: Readonly<Record<string, string>> = {
+  [SEND_MESSAGE]: "Writing to you",
+  mitt_projects: "Looking at your projects",
+  mitt_start: "Giving a session its work",
+  mitt_send: "Writing to a session",
+  mitt_look: "Looking at a session",
+  mitt_read: "Reading what a session did",
+  mitt_output: "Reading what a session made",
+  mitt_answer: "Answering a session",
+  mitt_stop: "Stopping a session",
+  repositories: "Looking at your repositories",
+  open_repository: "Getting a repository",
+  remind: "Putting it on the clock",
+  reminders: "Looking at your reminders",
+  forget_reminder: "Taking it off the clock",
+  set_preferences: "Changing what it goes by",
+  glove_context_set: "Making a note",
+  glove_context_unset: "Forgetting a note",
+};
+
+/** What it is at, for as long as it is busy. */
+export function doingOf(items: ReadonlyArray<Item>): string {
+  const last = items[items.length - 1];
+  return (last?.kind === "tool" && !last.result && DOING[last.name]) || "Thinking";
+}
+
+/** The sessions at work for it, but for those its messages show since the person last wrote. */
+export function workingFor(name: string, sessions: ReadonlyArray<ListedSession>, letters: ReadonlyArray<Letter>): ListedSession[] {
+  const latest = letters.slice(letters.findLastIndex(({ kind }) => kind === "said") + 1);
+  const shown = new Set(latest.map((letter) => (letter.kind === "sent" ? letter.session?.id : undefined)));
+  return sessions.filter(({ id, running, settings }) => running && driverOf(settings) === name && !shown.has(id));
+}
 
 const SEEN = "mitt:partner-seen";
 
@@ -91,12 +144,11 @@ export interface Partner {
   /** Undefined until the daemon answered; null for a daemon that has none. */
   readonly view: PartnerView | null | undefined;
   readonly letters: ReadonlyArray<Letter>;
+  readonly state: ConversationState;
   readonly loading: boolean;
-  readonly problem: string | undefined;
-  readonly busy: boolean;
   /** How many of its messages the person hasn't seen. */
   readonly unread: number;
-  readonly send: (text: string) => void;
+  readonly send: (text: string, attachments: ReadonlyArray<Attachment>) => void;
   readonly stop: () => void;
   readonly change: (change: PartnerChange) => Promise<void>;
 }
@@ -131,13 +183,12 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
   return {
     view,
     letters,
+    state,
     loading: !ready,
-    problem: state.error,
-    busy: state.running,
     unread,
-    send: useCallback((text) => {
+    send: useCallback((text, attachments) => {
       // Without its thread a message would begin a session.
-      if (controller.current?.id) void controller.current.send(text, "build");
+      if (controller.current?.id) void controller.current.send(text, "build", { attachments, keep: true });
     }, [controller]),
     stop: useCallback(() => void controller.current?.stop(), [controller]),
     change: useCallback(async (change) => setView(await api.setPartner(change)), []),

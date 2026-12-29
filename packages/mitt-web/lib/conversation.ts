@@ -56,6 +56,8 @@ export interface SendOptions {
   /** Wait for the current work to finish instead of joining it. */
   readonly after?: boolean;
   readonly attachments?: ReadonlyArray<Attachment>;
+  /** Every file is handed in as well as read, for the agent to pass on. */
+  readonly keep?: boolean;
   /** For a new session's first message: where it starts. */
   readonly start?: SessionStart;
 }
@@ -428,10 +430,10 @@ export class ConversationController {
    * While Mitt works, a message joins that work at its next step, unless
    * `after` asks for it to wait and run once the work is done.
    */
-  async send(text: string, mode: Mode, { after = false, attachments = [], start }: SendOptions = {}): Promise<void> {
+  async send(text: string, mode: Mode, { after = false, attachments = [], keep = false, start }: SendOptions = {}): Promise<void> {
     const body = text.trim();
     if (!body && attachments.length === 0) return;
-    const contentFor = (id: string) => messageParts(body, attachments, (file) => api.upload(id, file));
+    const contentFor = (id: string) => messageParts(body, attachments, (file) => api.upload(id, file), keep);
     const shown = {
       text: body,
       ...(attachments.length ? { attachments: attachments.map(shownAttachment), files: attachments } : {}),

@@ -18,8 +18,9 @@ export interface Attachment {
   readonly bytes: number;
   /** What the model gets; nothing for a file handed in whole. */
   readonly parts: ReadonlyArray<ContentPart>;
-  /** The file, for one handed in whole. */
-  readonly file?: File;
+  readonly original: File;
+  /** It is handed in whole: the model gets where it is. */
+  readonly whole?: true;
   /** A small picture for the composer and the thread. */
   readonly preview?: string;
   /** What was left out or changed, for the person to see. */
@@ -110,6 +111,7 @@ async function readImage(file: File, id: string): Promise<Attachment> {
     const fitted = small ? { blob: file as Blob, resized: false } : await fitImage(bitmap, bitmap.width, bitmap.height);
     return {
       id,
+      original: file,
       name: file.name || "pasted image",
       kind: "image",
       bytes: file.size,
@@ -137,7 +139,7 @@ async function readText(file: File, id: string, bytes: Uint8Array): Promise<Atta
   if (text.length > TEXT_CHARS) {
     throw new TooMuch(`${file.name} is too long to paste (${bytesText(file.size)}). Put it in the project and ask Mitt to read it.`);
   }
-  return { id, name: file.name, kind: "text", bytes: file.size, parts: [{ type: "text", text: attachmentBlock(file.name, text) }] };
+  return { id, original: file, name: file.name, kind: "text", bytes: file.size, parts: [{ type: "text", text: attachmentBlock(file.name, text) }] };
 }
 
 async function readPdf(file: File, id: string, bytes: Uint8Array): Promise<Attachment> {
@@ -164,7 +166,7 @@ async function readPdf(file: File, id: string, bytes: Uint8Array): Promise<Attac
         throw new TooMuch(`${file.name} has too much text to paste (${pdf.numPages} pages). Put it in the project and ask Mitt to read it.`);
       }
       return {
-        id, name: file.name, kind: "pdf", bytes: file.size, preview: thumbnail,
+        id, original: file, name: file.name, kind: "pdf", bytes: file.size, preview: thumbnail,
         parts: [{ type: "text", text: attachmentBlock(file.name, body, `The text of a PDF, ${pdf.numPages} page${pdf.numPages === 1 ? "" : "s"}.${more}`) }],
         ...(more ? { note: `first ${pages} pages` } : {}),
       };
@@ -177,7 +179,7 @@ async function readPdf(file: File, id: string, bytes: Uint8Array): Promise<Attac
       parts.push(await blobPart((await fitImage(canvas, canvas.width, canvas.height)).blob));
     }
     return {
-      id, name: file.name, kind: "pdf", bytes: file.size, preview: thumbnail, parts,
+      id, original: file, name: file.name, kind: "pdf", bytes: file.size, preview: thumbnail, parts,
       note: shown < pdf.numPages ? `scan: first ${shown} pages as pictures` : "scan: pages as pictures",
     };
   } finally {
@@ -199,7 +201,7 @@ async function readFile(file: File, id: string): Promise<Attachment> {
 async function handedInWhole(file: File, id: string): Promise<Attachment> {
   if (file.size > WHOLE_BYTES) throw new AttachmentError(`${file.name} is ${bytesText(file.size)}. Mitt takes files up to 1 GB.`);
   const still = isModel(file.name) && file.size <= STILL_BYTES ? await modelStill(file, STILL_SIDE).catch(() => undefined) : undefined;
-  return { id, name: file.name, kind: "file", bytes: file.size, parts: [], file, ...(still ? { preview: still } : {}) };
+  return { id, name: file.name, kind: "file", bytes: file.size, parts: [], original: file, whole: true, ...(still ? { preview: still } : {}) };
 }
 
 /** One file ready to go with a message, or an AttachmentError saying why not. `whole`: the daemon can keep files for Mitt to open. */
@@ -229,11 +231,22 @@ const uploadedPart = ({ name, path, bytes, mediaType }: Upload): ContentPart => 
 /** How much of a message its files take, in what the daemon is sent with it. */
 export const attachmentsWeight = (attachments: ReadonlyArray<Attachment>): number => JSON.stringify(attachments.map((attachment) => attachment.parts)).length;
 
-/** The message a send carries: its text, then each attachment, with `upload` handing in the ones that go whole. */
-export async function messageParts(text: string, attachments: ReadonlyArray<Attachment>, upload: (file: File) => Promise<Upload>): Promise<string | ContentPart[]> {
+/** What the model reads of a file that is kept as well: where, in the block that names it. */
+const keptAt = ({ path }: Upload, parts: ReadonlyArray<ContentPart>): ContentPart[] =>
+  parts.map((part, index) => (index === 0 && part.text ? { ...part, text: part.text.replace("<attachment ", () => `<attachment path="${escapeAttribute(path)}" `) } : part));
+
+/**
+ * The message a send carries: its text, then each attachment, with `upload`
+ * handing in the ones that go whole; with `keep`, the others too, so that
+ * whoever reads them can pass the file itself on.
+ */
+export async function messageParts(text: string, attachments: ReadonlyArray<Attachment>, upload: (file: File) => Promise<Upload>, keep = false): Promise<string | ContentPart[]> {
   if (attachments.length === 0) return text;
   const parts: ContentPart[] = text ? [{ type: "text", text }] : [];
-  for (const { file, parts: own } of attachments) parts.push(...(file ? [uploadedPart(await upload(file))] : own));
+  for (const { original, whole, parts: own } of attachments) {
+    if (whole) parts.push(uploadedPart(await upload(original)));
+    else parts.push(...(keep ? keptAt(await upload(original), own) : own));
+  }
   return parts;
 }
 
@@ -244,7 +257,7 @@ export interface ShownAttachment {
 
 /** A sent file's line under its name, for one handed in whole. */
 const wholeAbout = (bytes: number) => `Handed in whole, ${bytesText(bytes)}`;
-export const shownAttachment = ({ name, file, bytes }: Attachment): ShownAttachment => ({ name, ...(file ? { about: wholeAbout(bytes) } : {}) });
+export const shownAttachment = ({ name, whole, bytes }: Attachment): ShownAttachment => ({ name, ...(whole ? { about: wholeAbout(bytes) } : {}) });
 
 const BLOCK = /<attachment((?: \w+="[^"]*")+)(?: \/>|>\n[\s\S]*?\n<\/attachment>)/g;
 const unescape = (value: string) => value.replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
@@ -256,7 +269,7 @@ export function splitAttachments(text: string): { text: string; attachments: Sho
   const rest = text.replace(BLOCK, (block, written: string) => {
     const has = Object.fromEntries([...written.matchAll(/(\w+)="([^"]*)"/g)].map(([, key, value]) => [key, unescape(value!)]));
     if (has.name === undefined) return block;
-    const about = has.about ?? (has.path ? wholeAbout(Number(has.bytes)) : undefined);
+    const about = has.about ?? (has.bytes ? wholeAbout(Number(has.bytes)) : undefined);
     attachments.push({ name: has.name, ...(about ? { about } : {}) });
     return "";
   });

@@ -8,7 +8,7 @@ import type { ListedSession, MittEvent, Run, StoredMessage } from "../lib/types"
 
 type Stored = Pick<StoredMessage, "sender" | "text">;
 
-const NOTES = [{ id: "a", name: "notes.md", kind: "text", bytes: 3, parts: [{ type: "text", text: '<attachment name="notes.md">\nhi\n</attachment>' }] }] satisfies Attachment[];
+const NOTES = [{ id: "a", original: new File(["hi\n"], "notes.md"), name: "notes.md", kind: "text", bytes: 3, parts: [{ type: "text", text: '<attachment name="notes.md">\nhi\n</attachment>' }] }] satisfies Attachment[];
 
 /** The daemon as the page's calls see it: one session, whose runs a test moves along by hand. */
 class Daemon {

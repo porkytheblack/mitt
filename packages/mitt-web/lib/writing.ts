@@ -1,6 +1,23 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { draftOf, keepDraft } from "./drafts";
 
+/** A place on the screen. */
+export interface Spot {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** The width of one letter, near enough to look at where someone is typing. */
+const LETTER = 7.4;
+
+/** About where the caret is on the screen. */
+export function spotOf(area: HTMLTextAreaElement | null, text: string, caret: number): Spot | undefined {
+  const box = area?.getBoundingClientRect();
+  if (!box) return undefined;
+  const line = caret - (text.lastIndexOf("\n", caret - 1) + 1);
+  return { x: box.left + ((line * LETTER) % box.width), y: box.top + box.height / 2 };
+}
+
 export interface Writing {
   /** For the box it is written in. */
   readonly area: RefObject<HTMLTextAreaElement | null>;

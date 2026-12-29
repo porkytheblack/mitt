@@ -10,8 +10,8 @@ import type { AgentView } from "@/lib/setup";
 import { useSuggestions, type PageAction, type Suggestion } from "@/lib/suggestions";
 import { replaceTrigger, tokensOf, triggerAt, type Known } from "@/lib/triggers";
 import { MODES, nextMode, type Mode, type SlashCommand } from "@/lib/types";
-import { useAttachments } from "@/lib/use-attachments";
-import { useWriting } from "@/lib/writing";
+import { pastedFiles, useAttachments } from "@/lib/use-attachments";
+import { spotOf, useWriting, type Spot } from "@/lib/writing";
 import { Segmented, Smooth, Unfold, type Segment } from "../motion";
 import { Icon } from "../ui/Icon";
 import { useTray } from "../ui/Tray";
@@ -31,11 +31,6 @@ export interface ComposerHandle {
   place(): DOMRect | undefined;
 }
 
-export interface Spot {
-  readonly x: number;
-  readonly y: number;
-}
-
 const PLACEHOLDER: Record<Mode, string> = {
   build: "Ask Mitt to make or change something",
   plan: "Ask about the code. In plan mode nothing changes.",
@@ -53,9 +48,6 @@ const MODE_TITLE: Record<Mode, string> = {
   auto: "Like build, but a reviewer answers approvals and brings you only what it should",
 };
 const MODE_SEGMENTS: ReadonlyArray<Segment<Mode>> = MODES.map((value) => ({ value, label: MODE_LABEL[value], title: MODE_TITLE[value] }));
-
-/** The width of one letter, near enough to look at where someone is typing. */
-const LETTER = 7.4;
 
 /** The text as written, with the words that stand for something marked: it lies under the box's own, which is clear. */
 function Ink({ tokens }: { tokens: ReturnType<typeof tokensOf> }) {
@@ -242,20 +234,16 @@ export function Composer({
     }
   };
 
-  // A screenshot or copied image pastes as a file; copied text stays text.
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = [...event.clipboardData.files];
-    if (pasted.length === 0 || event.clipboardData.types.includes("text/plain")) return;
+    const pasted = pastedFiles(event.clipboardData);
+    if (pasted.length === 0) return;
     event.preventDefault();
     attachments.attach(pasted);
   };
 
   const onChange = (value: string, position: number) => {
     typed(value, position);
-    const box = area.current?.getBoundingClientRect();
-    if (!box) return;
-    const line = position - (value.lastIndexOf("\n", position - 1) + 1);
-    onWriting({ x: box.left + ((line * LETTER) % box.width), y: box.top + box.height / 2 });
+    onWriting(spotOf(area.current, value, position));
   };
 
   /** Starts a mention or a command where the caret is. */

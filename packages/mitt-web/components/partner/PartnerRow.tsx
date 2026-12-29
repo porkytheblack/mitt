@@ -1,4 +1,4 @@
-import type { Letter, Partner } from "@/lib/partner";
+import { doingOf, type Letter, type Partner } from "@/lib/partner";
 import { urlOf } from "@/lib/routes";
 import { MittMark } from "../mitt/Mitt";
 
@@ -6,11 +6,12 @@ import { MittMark } from "../mitt/Mitt";
 function lastWords(letters: ReadonlyArray<Letter>): string {
   const last = letters.findLast((letter) => letter.kind !== "note");
   if (!last) return "Your own agent";
-  return last.kind === "said" ? `You: ${last.item.text}` : last.text.replace(/[*_`#>]+/g, "");
+  if (last.kind === "sent") return last.text.replace(/[*_`#>]+/g, "");
+  return `You: ${last.item.text || last.item.attachments?.map(({ name }) => name).join(", ") || "a picture"}`;
 }
 
 /** The person's own agent, over the list of sessions. */
-export function PartnerRow({ partner: { view, letters, busy, unread }, current, onOpen }: { partner: Partner; current: boolean; onOpen: () => void }) {
+export function PartnerRow({ partner: { view, letters, state, unread }, current, onOpen }: { partner: Partner; current: boolean; onOpen: () => void }) {
   if (!view) return null;
   return (
     <div className="session partner-row" data-current={current ? "" : undefined} data-state={unread ? "waiting" : undefined}>
@@ -30,7 +31,7 @@ export function PartnerRow({ partner: { view, letters, busy, unread }, current, 
         <span className="session-text">
           <span className="session-title">{view.name}</span>
           <span className="session-about">
-            <span>{busy ? "Busy…" : lastWords(letters)}</span>
+            <span>{state.running ? `${doingOf(state.items)}…` : lastWords(letters)}</span>
           </span>
         </span>
         <span className="session-end">

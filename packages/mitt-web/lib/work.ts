@@ -35,6 +35,24 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
     case "explorer":
     case "glove_invoke_subagent":
       return { kind: "agent", icon: "subagent" };
+    case "send_message":
+      return { kind: "mitt", icon: "pencil" };
+    case "mitt_start":
+    case "mitt_send":
+    case "mitt_answer":
+    case "mitt_stop":
+      return { kind: "agent", icon: "subagent" };
+    case "mitt_projects":
+    case "mitt_look":
+    case "mitt_read":
+    case "mitt_output":
+      return { kind: "read", icon: "list" };
+    case "repositories":
+    case "open_repository":
+      return { kind: "web", icon: "globe" };
+    case "remind":
+    case "glove_context_set":
+      return { kind: "edit", icon: "pencil" };
     default:
       if (name.startsWith("browser_")) return { kind: "web", icon: "globe" };
       return mcpTool(name) ? { kind: "plug", icon: "plug" } : { kind: "quiet", icon: "list" };

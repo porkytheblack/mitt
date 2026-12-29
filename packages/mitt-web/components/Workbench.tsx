@@ -18,7 +18,6 @@ import { SessionImages } from "@/lib/images";
 import { KIT_SETTING, PLAIN_KIT, threadOf } from "@/lib/kits";
 import { KnownNames, useKnown } from "@/lib/known";
 import { useMoments, useMood } from "@/lib/moments";
-import { usePresence } from "@/lib/motion";
 import { usePartner } from "@/lib/partner";
 import { usePanel } from "@/lib/panel";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
@@ -36,10 +35,12 @@ import { NEW_FOLDER, useStart, type ProjectChoice } from "@/lib/start";
 import { latestTasks, type Item, type ToolItem } from "@/lib/timeline";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
+import type { Spot } from "@/lib/writing";
 import { UndoTray } from "./chat/Changes";
 import { Thread, type RunFooters } from "./chat/Thread";
 import { Approvals, type Decide } from "./dock/Approvals";
-import { Composer, type ComposerHandle, type Spot } from "./dock/Composer";
+import { Composer, type ComposerHandle } from "./dock/Composer";
+import { Latest } from "./dock/Latest";
 import { SessionPlace, StartPlace } from "./dock/Place";
 import { ArrivalStrip } from "./dock/Arrival";
 import { StatusStrip } from "./dock/Status";
@@ -48,7 +49,7 @@ import { TrustStrip, TrustTray } from "./dock/Trust";
 import { WorkStrip } from "./dock/Work";
 import { HomeBelow, HomeWords } from "./home/Home";
 import { Sky } from "./home/Sky";
-import { MittStage, type MittHandle } from "./mitt/MittStage";
+import { MITT_IN_SESSION, MITT_ON_HOME, MittStage, mittScale, type MittHandle } from "./mitt/MittStage";
 import type { LetterBoxHandle } from "./partner/LetterBox";
 import { PartnerPage } from "./partner/PartnerPage";
 import { PartnerRow } from "./partner/PartnerRow";
@@ -65,16 +66,11 @@ import { KitTray } from "./trays/KitTray";
 import { ModelTray } from "./trays/ModelTray";
 import { PlaceTray } from "./trays/PlaceTray";
 import { ProjectTray } from "./trays/ProjectTray";
-import { Icon } from "./ui/Icon";
 import type { MenuItem } from "./ui/Menu";
 import { useTray } from "./ui/Tray";
 
 /** Where Mitt sums up earlier work when the model's window isn't known. */
 const COMPACT_AT = 150_000;
-/** How many CSS pixels one of the glove's own takes: whole ones on the screen, or it blurs. */
-const mittScale = (wanted: number) => Math.max(1, Math.round(wanted * window.devicePixelRatio) / window.devicePixelRatio);
-const MITT_ON_HOME = 3;
-const MITT_IN_SESSION = 1.5;
 
 const waitingCalls = (items: ReadonlyArray<Item>): ToolItem[] => items.filter((item): item is ToolItem => item.kind === "tool" && item.approval?.status === "pending");
 
@@ -97,18 +93,6 @@ function useDismissed<T extends { readonly key: string }>(waiting: ReadonlyArray
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
   const left = useMemo(() => waiting.filter((item) => !dismissed.has(item.key)), [waiting, dismissed]);
   return { left, dismiss: () => setDismissed(new Set(waiting.map((item) => item.key))) };
-}
-
-/** Under the thread's end, once the person has scrolled away from it. */
-function Latest({ away, running, onJump }: { away: boolean; running: boolean; onJump: () => void }) {
-  const { ref, present, state } = usePresence<HTMLButtonElement>(away);
-  if (!present) return null;
-  return (
-    <button type="button" className="jump" ref={ref} data-state={state} onClick={onJump} aria-label="Go to the latest">
-      <Icon name="arrowDown" />
-      {running ? "Latest" : null}
-    </button>
-  );
 }
 
 export interface WorkbenchProps {
@@ -157,7 +141,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const mitt = useRef<MittHandle>(null);
   const letterBox = useRef<LetterBoxHandle>(null);
   const atPartner = place.kind === "partner";
-  const partner = usePartner(hub, { isOpen: atPartner, onUnsent: ({ text }) => letterBox.current?.restore(text) });
+  const partner = usePartner(hub, { isOpen: atPartner, onUnsent: (message) => letterBox.current?.restore(message) });
 
   // ── The session on screen, or where the next one starts ────────────────
   const inSession = stage.kind === "session";
@@ -432,8 +416,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const anyWaiting = sessions.waiting.size > 0;
   useEffect(() => {
     const where = settings ? "Settings" : atPartner ? partner.view?.name ?? "Mitt" : inSession ? title : "New session";
-    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.busy : running) ? "… " : ""}${[...new Set([where, "Mitt"])].join(" · ")}${computer ? ` on ${computer}` : ""}`;
-  }, [settings, atPartner, partner.view?.name, partner.busy, inSession, title, anyWaiting, running, computer]);
+    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.state.running : running) ? "… " : ""}${[...new Set([where, "Mitt"])].join(" · ")}${computer ? ` on ${computer}` : ""}`;
+  }, [settings, atPartner, partner.view?.name, partner.state.running, inSession, title, anyWaiting, running, computer]);
 
   // ── What is on screen ──────────────────────────────────────────────────
   const asks = useMemo(() => waitingCalls(items), [items]);
@@ -596,6 +580,10 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               onMenu={toggleSidebar}
               sessions={sessions.sessions}
               waiting={sessions.waiting}
+              asks={sessions.asks}
+              onAnswer={sessions.answer}
+              glove={glove === "on"}
+              anyFile={hasPart(daemon, "uploads")}
               onSession={(project, session) => navigate({ kind: "session", projectId: project, sessionId: session })}
             />
           ) : null}

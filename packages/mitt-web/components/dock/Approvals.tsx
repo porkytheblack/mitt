@@ -4,12 +4,10 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "re
 import { approvalVerb, shownPattern } from "@/lib/describe";
 import { anythingOpen, reducedMotion } from "@/lib/motion";
 import type { ToolItem } from "@/lib/timeline";
-import { tileOf } from "@/lib/work";
-import { CallPreview } from "../chat/Call";
 import { Smooth, Unfold } from "../motion";
-import { Tile } from "../ui/Icon";
+import { AskCard, type Decision } from "./AskCard";
 
-export type Decide = (tool: ToolItem, decision: "approve" | "deny", always?: boolean) => void;
+export type Decide = (tool: ToolItem, decision: Decision, always?: boolean) => void;
 
 /** A key pressed as the question arrives was meant for something else. */
 const SETTLE_MS = 450;
@@ -38,55 +36,44 @@ function Always({ tool, words }: { tool: ToolItem; words: string | undefined }) 
   );
 }
 
-function Question({ tool, leaving, onDecide }: { tool: ToolItem; leaving?: "approve" | "deny"; onDecide: (decision: "approve" | "deny", always?: boolean) => void }) {
+function Question({ tool, leaving, onDecide }: { tool: ToolItem; leaving?: Decision; onDecide: (decision: Decision, always?: boolean) => void }) {
   const allow = useRef<HTMLButtonElement>(null);
   const words = approvalVerb(tool);
   const always = words.always !== undefined || Boolean(tool.allow?.length);
   useEffect(() => {
     if (!leaving && !writing() && !anythingOpen()) allow.current?.focus({ preventScroll: true });
   }, [leaving]);
+  const why =
+    tool.review?.verdict === "escalate" ? (
+      <>
+        <span className="pill" data-tone="blue">
+          Auto
+        </span>
+        brought this to you: {tool.review.reason}
+      </>
+    ) : undefined;
   return (
-    <div className="ask-card" data-leaving={leaving} inert={leaving !== undefined}>
-      <div className="ask-top">
-        <Tile {...tileOf(tool.name)} size="large" />
-        <div className="ask-head">
-          <h2 className="ask-question">{words.ask}</h2>
-          {tool.name === "bash" && typeof tool.input.description === "string" ? <p className="ask-why">{tool.input.description}</p> : null}
-        </div>
-      </div>
-      {tool.review?.verdict === "escalate" ? (
-        <p className="ask-review">
-          <span className="pill" data-tone="blue">
-            Auto
-          </span>
-          brought this to you: {tool.review.reason}
-        </p>
+    <AskCard tool={tool} why={why} {...(leaving ? { leaving } : {})}>
+      <button ref={allow} type="button" className="button sun" onClick={() => onDecide("approve")}>
+        {words.allow} <kbd>Y</kbd>
+      </button>
+      <button type="button" className="button" onClick={() => onDecide("deny")}>
+        Deny <kbd>N</kbd>
+      </button>
+      {always ? (
+        <button
+          type="button"
+          className="button quiet"
+          onClick={() => onDecide("approve", true)}
+          title={tool.allow?.length ? "Mitt runs these without asking in this project from now on, in every session. Credentials still ask." : undefined}
+        >
+          <span className="ask-always">
+            <Always tool={tool} words={words.always} />
+          </span>{" "}
+          <kbd>A</kbd>
+        </button>
       ) : null}
-      <div className="ask-body">
-        <CallPreview tool={tool} />
-      </div>
-      <div className="ask-actions">
-        <button ref={allow} type="button" className="button sun" onClick={() => onDecide("approve")}>
-          {words.allow} <kbd>Y</kbd>
-        </button>
-        <button type="button" className="button" onClick={() => onDecide("deny")}>
-          Deny <kbd>N</kbd>
-        </button>
-        {always ? (
-          <button
-            type="button"
-            className="button quiet"
-            onClick={() => onDecide("approve", true)}
-            title={tool.allow?.length ? "Mitt runs these without asking in this project from now on, in every session. Credentials still ask." : undefined}
-          >
-            <span className="ask-always">
-              <Always tool={tool} words={words.always} />
-            </span>{" "}
-            <kbd>A</kbd>
-          </button>
-        ) : null}
-      </div>
-    </div>
+    </AskCard>
   );
 }
 
@@ -105,7 +92,7 @@ function useCounted(asks: ReadonlyArray<ToolItem>): number {
  */
 export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; onDecide: Decide }) {
   const current = asks[0];
-  const [leaving, setLeaving] = useState<{ readonly tool: ToolItem; readonly decision: "approve" | "deny" }>();
+  const [leaving, setLeaving] = useState<{ readonly tool: ToolItem; readonly decision: Decision }>();
   // Kept while the tray folds up after the last one.
   const [last, setLast] = useState<ToolItem>();
   if (current && current !== last) setLast(current);
@@ -116,7 +103,7 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
   }, [current?.key]);
 
   const decide = useCallback(
-    (decision: "approve" | "deny", always = false) => {
+    (decision: Decision, always = false) => {
       if (!current || performance.now() - since.current < SETTLE_MS) return;
       if (always && approvalVerb(current).always === undefined && !current.allow?.length) return;
       if (!reducedMotion()) {

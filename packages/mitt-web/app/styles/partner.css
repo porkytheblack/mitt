@@ -46,6 +46,7 @@
 }
 
 .letter-session {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -71,13 +72,57 @@
   color: var(--text);
 }
 
-.letter-busy {
+/* A seam is sewn along it while its session works. */
+.letter-session[data-working]::after {
+  content: "";
+  position: absolute;
+  inset: auto 14px 4px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, var(--sun) 50%, transparent 50%) 0 0 / 200% 100%;
+  animation: sewing 1.8s ease-in-out infinite paused;
+}
+
+/* What comes with a message comes after it. */
+.letter[data-fresh] > :not(.reply) {
+  transform-origin: 0 0;
+  animation: rise 0.5s var(--spring) 0.14s backwards;
+}
+
+.letter-files {
+  width: min(560px, 100%);
+}
+
+.letter-ask {
+  width: min(560px, 100%);
+}
+
+/* Room for a card's shadow, which the fold would cut off. */
+:is(.letter-ask, .letter-working) > div {
+  margin: -6px -12px;
+  padding: 6px 12px;
+}
+
+.letter-working > div {
+  display: grid;
+  gap: 6px;
+}
+
+.letter-ask .ask-card {
+  box-shadow: var(--shadow-card), 0 0 0 1.5px var(--sun-ring);
+}
+
+/* What it is at, as it changes. */
+.letter-doing {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  height: 34px;
+  gap: 10px;
+  min-height: 40px;
+  padding: 8px 17px 8px 15px;
+  border-radius: 21px 21px 21px 7px;
+  background: var(--bubble);
   font-size: 13.5px;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 
 .letter-starters {
@@ -88,19 +133,18 @@
   padding-bottom: 14px;
 }
 
-.letter-box {
+.letter-line {
   display: flex;
   align-items: flex-end;
-  padding-right: 8px;
+  padding: 0 9px;
 }
 
-.letter-box .writing {
+.letter-line .writing {
   flex: 1;
   min-width: 0;
-  padding-bottom: 15px;
+  padding: 16px 12px 15px 11px;
 }
 
-.letter-box .round {
-  flex-shrink: 0;
-  margin-bottom: 10px;
+.letter-line .round {
+  margin-bottom: 11px;
 }
