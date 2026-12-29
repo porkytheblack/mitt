@@ -1,13 +1,13 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ComponentType } from "react";
 import type { Letter } from "@/lib/partner";
 import { SessionResults, type Output } from "@/lib/results";
 import type { Approval, ListedSession } from "@/lib/types";
 import { Markdown } from "../chat/Markdown";
 import { Said } from "../chat/Said";
 import type { Decision } from "../dock/AskCard";
-import { Arrive } from "../motion";
+import { Arrive, Smooth } from "../motion";
 import { ResultCard } from "../results/ResultCard";
 import { LetterQuestion } from "./LetterQuestion";
 import { SessionCard } from "./SessionCard";
@@ -50,10 +50,11 @@ export function LetterView({
   letter,
   sentFrom,
   onFile,
+  Terminal,
   asks,
   onAnswer,
   ...sessions
-}: { letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void } & LetterSessions) {
+}: { letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
   switch (letter.kind) {
     case "said":
       return (
@@ -66,6 +67,12 @@ export function LetterView({
         <p className="note" data-tone={letter.item.tone}>
           {letter.item.text}
         </p>
+      );
+    case "terminal":
+      return (
+        <Smooth className={`letter-terminal ${letter.live ? "fresh" : ""}`}>
+          <Terminal url={letter.url} />
+        </Smooth>
       );
     case "sent": {
       const { text, session, files, live } = letter;

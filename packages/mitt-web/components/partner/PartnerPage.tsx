@@ -19,6 +19,7 @@ import { LetterBox, type LetterBoxHandle } from "./LetterBox";
 import { LetterView, type LetterSessions } from "./LetterView";
 import { PartnerTray } from "./PartnerTray";
 import { SessionCard } from "./SessionCard";
+import { terminalView } from "./Terminal";
 
 const STARTERS = ["What is still open in my projects?", "Remind me tomorrow at 9:00 to ", "Remember that "];
 
@@ -41,7 +42,7 @@ export function PartnerPage(props: PartnerPageProps) {
 
 /** As with anybody they write to. */
 function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sessions }: PartnerPageProps & { view: PartnerView }) {
-  const { letters, state, loading, send, stop, change } = partner;
+  const { letters, state, loading, send, stop, change, terminals } = partner;
   const { running, items, error } = state;
   const settings = useTray("partner");
   const follow = useFollow("partner");
@@ -86,6 +87,8 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sess
     [show],
   );
 
+  const Terminal = useMemo(() => terminalView(terminals), [terminals]);
+
   const isNew = !loading && !letters.length;
   return (
     <div className="bench">
@@ -112,7 +115,7 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, ...sess
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
             {letters.map((letter) => (
-              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} {...sessions} />
+              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} {...sessions} />
             ))}
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (

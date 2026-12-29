@@ -37,7 +37,7 @@ export interface PartnerContext {
   readonly due?: "brief" | "reminder";
   /** What the person set, as it is now. */
   preferences(): Promise<PartnerPreferences>;
-  /** The person wrote, and nothing was sent to them since. */
+  /** The person wrote or answered, and nothing was put before them since. */
   owes: boolean;
 }
 
@@ -55,6 +55,11 @@ export function partnerContext(ctx: AgentAssemblyContext): Promise<PartnerContex
 
 /** The same for what knows only the run's id; undefined for a run that hasn't begun or is over. */
 export const contextOf = (runId: string): Promise<PartnerContext> | undefined => runs.get(runId);
+
+/** The person said something in the middle of what this process is at, which is one run. */
+export async function heardThem(): Promise<void> {
+  for (const run of runs.values()) (await run).owes = true;
+}
 
 export const forgetRun = (runId: string): void => void runs.delete(runId);
 

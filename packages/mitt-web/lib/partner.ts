@@ -7,16 +7,18 @@ import { driverOf } from "./drivers";
 import type { EventHub } from "./hub";
 import type { Output } from "./results";
 import type { Place } from "./routes";
+import { terminalFetch } from "./terminals";
 import type { Item, NoteItem, ToolItem, UserItem } from "./timeline";
 import type { ListedSession } from "./types";
 
 // The person's own agent. It has one conversation, of which the page shows
-// what the two of them say to each other: the person's messages, and what the
-// agent sent them. The rest is that it is busy.
+// what the two of them say to each other: the person's messages, what the agent
+// sent them, and what it opened for them. The rest is that it is busy.
 
 /** What it is called in the daemon (mitt/src/protocol.ts). */
 const AGENT = "partner";
 const SEND_MESSAGE = "send_message";
+const OPEN_TERMINAL = "glove_terminal_open";
 
 export interface PartnerView {
   readonly threadId: string;
@@ -64,6 +66,16 @@ export type Letter =
       readonly asks: ReadonlyArray<LetterAsk>;
       readonly live: boolean;
     }
+  | {
+      /** Something to look at, choose from or fill in. */
+      readonly kind: "terminal";
+      readonly key: string;
+      /** Where the daemon has it. */
+      readonly url: string;
+      /** What it was called when it was opened. */
+      readonly title?: string;
+      readonly live: boolean;
+    }
   | { readonly kind: "note"; readonly key: string; readonly item: NoteItem };
 
 function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
@@ -73,10 +85,18 @@ function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
   return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, asks, live: startedAt !== undefined }];
 }
 
+function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {
+  const { terminal } = (result?.status === "success" ? result.renderData ?? {} : {}) as { readonly terminal?: { readonly url: string } };
+  return terminal ? [{ kind: "terminal", key, url: terminal.url, ...(typeof input.title === "string" ? { title: input.title } : {}), live: startedAt !== undefined }] : [];
+}
+
+/** Whether it is from the agent, for the person to see. */
+export const isFromIt = (letter: Letter): letter is Extract<Letter, { kind: "sent" | "terminal" }> => letter.kind === "sent" || letter.kind === "terminal";
+
 /** The conversation as the two of them have it. */
 export const lettersOf = (items: ReadonlyArray<Item>): Letter[] =>
   items.flatMap((item): Letter[] => {
-    if (item.kind === "tool") return sentBy(item);
+    if (item.kind === "tool") return item.name === OPEN_TERMINAL ? openedBy(item) : sentBy(item);
     if (item.kind === "note") return [{ kind: "note", key: item.key, item }];
     // What it was told of its sessions, or put on the clock itself, isn't the person's.
     return item.kind === "user" && !item.event && !item.indirect ? [{ kind: "said", key: item.key, item }] : [];
@@ -84,6 +104,10 @@ export const lettersOf = (items: ReadonlyArray<Item>): Letter[] =>
 
 const DOING: Readonly<Record<string, string>> = {
   [SEND_MESSAGE]: "Writing to you",
+  [OPEN_TERMINAL]: "Putting something together for you",
+  glove_terminal_update: "Changing what it showed you",
+  glove_terminal_check: "Looking at what you chose",
+  glove_terminal_answer: "Filling in what you said",
   mitt_projects: "Looking at your projects",
   mitt_start: "Giving a session its work",
   mitt_send: "Writing to a session",
@@ -150,6 +174,8 @@ export interface Partner {
   readonly unread: number;
   readonly send: (text: string, attachments: ReadonlyArray<Attachment>) => void;
   readonly stop: () => void;
+  /** How what it opened is read and answered. */
+  readonly terminals: typeof fetch;
   readonly change: (change: PartnerChange) => Promise<void>;
 }
 
@@ -178,7 +204,7 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
   const { state, controller } = useConversation(place, hub, { onCreated: () => undefined, onSettled: read, onUnsent });
   const letters = useMemo(() => lettersOf(state.items), [state.items]);
   const ready = state.id !== null && !state.loading;
-  const unread = useUnread(useMemo(() => letters.filter(({ kind }) => kind === "sent").length, [letters]), { ready, isOpen });
+  const unread = useUnread(useMemo(() => letters.filter(isFromIt).length, [letters]), { ready, isOpen });
 
   return {
     view,
@@ -191,6 +217,7 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
       if (controller.current?.id) void controller.current.send(text, "build", { attachments, keep: true });
     }, [controller]),
     stop: useCallback(() => void controller.current?.stop(), [controller]),
+    terminals: useMemo(() => terminalFetch(hub), [hub]),
     change: useCallback(async (change) => setView(await api.setPartner(change)), []),
   };
 }

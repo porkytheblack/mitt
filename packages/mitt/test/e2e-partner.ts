@@ -13,7 +13,7 @@ import type { TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ThreadState } from "mitt-daemon/client";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
-import { PARTNER, SEND_MESSAGE_TOOL, asPerson, type SentMessage } from "../src/protocol.js";
+import { OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, asPerson, type SentMessage } from "../src/protocol.js";
 import { stage } from "./fixtures/stage.js";
 
 const on = await stage("partner");
@@ -76,6 +76,22 @@ const say = (text: string, demo?: string) => client.foundry.send(PARTNER, thread
 const texts = (all: ReadonlyArray<Heard>) => all.map(({ text }) => text);
 const idle = () => until("it to be done", async () => !(await client.standing())[0]!.running);
 const brief = async () => (await daemon.runtime.listActivations(`standing-${PARTNER}`)).find(({ scheduleName }) => scheduleName === "morning-brief");
+/** What it opened for the person last. */
+async function opened(): Promise<{ readonly id: string; readonly url: string }> {
+  const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 });
+  const result = messages.flatMap(({ tool_results = [] }) => tool_results).filter(({ tool_name }) => tool_name === OPEN_TERMINAL_TOOL).at(-1)?.result;
+  assert.equal(result?.status, "success", JSON.stringify(result));
+  return (result!.renderData as { terminal: { id: string; url: string } }).terminal;
+}
+/** Has it put a bus before the person, whose button gives `value`. */
+const offers = (value: string) =>
+  say(`let me choose: ${JSON.stringify({ title: "Which bus?", tabs: [{ id: "early", label: "6:30 departure", buttons: [{ id: "pick", label: "Pick this one", value }] }, { id: "late", label: "8:00 departure", buttons: [{ id: "pick", label: "Pick this one", value: "KQ-0800" }] }] })}`);
+/** Taps the button of the early one, as the person's page does. */
+async function tap(url: string): Promise<unknown> {
+  const body = JSON.stringify({ key: `tap ${url}`, revision: 1, acts: [{ act: "tap", tab: "early", button: "pick" }] });
+  const reply = await fetch(`${daemon.url}${url}/acts`, { method: "POST", headers: { authorization: `Bearer ${daemon.token}`, "content-type": "application/json" }, body });
+  return ((await reply.json()) as { outcome?: string }).outcome;
+}
 /** The session a message is about, answered as the person does on its page. */
 const allow = async ({ session }: Heard) => {
   const { approvals } = await client.state(session!.id);
@@ -93,6 +109,29 @@ try {
 
   await check("one that forgets to send its answer is sent back once", async () => {
     assert.deepEqual(texts(await after(1, () => say("psst"))), ["Sorry, here I am."]);
+    await idle();
+  });
+
+  await check("what it opens for the person needs no words beside it, and it goes on with what they choose", async () => {
+    const before = (await sent()).length;
+    await offers("KQ-0630");
+    await until("a terminal", async () => (await daemon.runtime.terminals.list({ status: "open" })).length === 1);
+    await idle();
+    assert.equal((await sent()).length, before, "a terminal is an answer");
+    await daemon.stop();
+    await start();
+    const { url } = await opened();
+    assert.deepEqual(texts(await after(1, async () => assert.equal(await tap(url), "answered"))), ["KQ-0630 it is."]);
+    await idle();
+    assert.equal((await sent()).length, before + 1);
+  });
+
+  await check("one that says nothing to what they chose is sent back once", async () => {
+    await offers("nothing");
+    await until("a terminal", async () => (await daemon.runtime.terminals.list({ status: "open" })).length === 1);
+    await idle();
+    const { url } = await opened();
+    assert.deepEqual(texts(await after(1, () => tap(url))), ["Sorry, here I am."]);
     await idle();
   });
 

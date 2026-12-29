@@ -1,3 +1,4 @@
+import { OPEN_TERMINAL_TOOL } from "../protocol.js";
 import type { DemoStep, DemoTurn } from "./demo-model.js";
 
 // Scripted stand-ins for a model, chosen with MITT_DEMO_SCRIPT. The tests
@@ -149,8 +150,9 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
 /**
  * The person's own agent. It does what they say in so many words: gives work
  * to a session, with the files that came with it, sends them what one made,
- * looks things up, reminds them, changes what it goes by. It answers what a
- * session asks when it may, asks the person the rest, and has nothing for a brief.
+ * looks things up, puts before them what they describe, reminds them, changes
+ * what it goes by. It answers what a session asks when it may, asks the person
+ * the rest, and has nothing for a brief.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
   const send = (message: string, session?: string, files?: ReadonlyArray<string>) => call("send_message", { text: message, ...(session ? { session } : {}), ...(files ? { files } : {}) });
@@ -179,6 +181,10 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     if (sought) return [call("web_search", { query: sought }), send(`I found ${/https:[^\s\\"]+/.exec(lastResult)?.[0] ?? "nothing"}.`)];
     const page = /^read (https:\S+)/i.exec(text)?.[1];
     if (page) return [call("web_fetch", { url: page }), send(/"status":"error"[^]*mitt_start/.test(lastResult) ? "A session has to ask you for that one." : "I read it.")];
+    const described = /^let me choose: (\{.+\})$/is.exec(text)?.[1];
+    if (described) return [call(OPEN_TERMINAL_TOOL, JSON.parse(described) as Record<string, unknown>)];
+    const chosen = /The terminal .+ was answered[^]*?\bValue: (.+?)\./.exec(text)?.[1];
+    if (chosen) return chosen === "nothing" ? [] : [send(`${chosen} it is.`)];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
     if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
     const name = /^call yourself (\w+)/i.exec(text)?.[1];

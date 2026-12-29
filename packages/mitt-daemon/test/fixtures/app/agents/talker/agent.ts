@@ -8,6 +8,7 @@ import { defineAgent } from "glove-foundry";
  *   say <text>      answers with it
  *   change <what>   calls a tool that needs an answer, then says how it went
  *   hold <file>     calls a tool that is done once the file is there
+ *   offer <what>    opens a terminal with a button to take it
  *   fail <why>      fails before it has said anything
  *   ignore <why>    ends the turn at once, and reports why
  *
@@ -26,9 +27,10 @@ interface Answer {
 function answer({ messages }: Request): Answer {
   const { text: said = "", tool_results: [done] = [] } = messages.at(-1) ?? {};
   if (done) return { text: done.result.status === "success" ? String(done.result.data) : `it went wrong: ${done.result.message}` };
-  const [, word = "", rest = ""] = /^(say|change|hold|fail) (.*)/m.exec(said) ?? [];
+  const [, word = "", rest = ""] = /^(say|change|hold|offer|fail) (.*)/m.exec(said) ?? [];
   if (word === "fail") throw new Error(rest);
   if (word === "change" || word === "hold") return { text: `I'll ${word} ${rest}`, tool_calls: [{ id: `call-${messages.length}`, tool_name: word, input_args: { what: rest } }] };
+  if (word === "offer") return { text: `I'll offer ${rest}`, tool_calls: [{ id: `call-${messages.length}`, tool_name: "glove_terminal_open", input_args: { title: rest, tabs: [{ id: "one", label: rest, buttons: [{ id: "take", label: "Take it", value: "taken" }] }] } }] };
   return { text: rest || said };
 }
 
@@ -37,6 +39,7 @@ const what = { type: "object", properties: { what: { type: "string" } }, require
 export default defineAgent({
   description: "Does as it is told",
   systemPrompt: "Do as you are told.",
+  terminals: { inReplies: false },
   run: (_agent, ctx) => {
     const [, why] = /^ignore (.*)/.exec(ctx.messageText) ?? [];
     if (why === undefined) return ctx.defaultRun();

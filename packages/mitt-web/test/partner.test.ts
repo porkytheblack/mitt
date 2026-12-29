@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
-import { doingOf, lettersOf, workingFor, type Letter } from "../lib/partner";
+import { doingOf, isFromIt, lettersOf, workingFor, type Letter } from "../lib/partner";
 import { isCover, placeOf, urlOf } from "../lib/routes";
 import { fromTranscript } from "../lib/timeline";
 import type { ListedSession, Run, StoredMessage } from "../lib/types";
 import { withMessageOf } from "../lib/waiting";
 
-const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${letter.kind === "sent" ? letter.text : letter.item.text}`);
+const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${letter.kind === "sent" ? letter.text : letter.kind === "terminal" ? letter.title : letter.item.text}`);
 const user = (text: string, more: object = {}) => ({ sender: "user", text, ...more }) as StoredMessage;
 const calls = (id: string, tool: string, input: object) => ({ sender: "agent", text: "", tool_calls: [{ id, tool_name: tool, input_args: input }] }) as unknown as StoredMessage;
 const answers = (id: string, result: object) => user("tool results", { tool_results: [{ call_id: id, result }] });
@@ -45,6 +45,25 @@ test("a message that couldn't be sent, or is still on its way, isn't shown as se
   assert.deepEqual(lettersOf(items), []);
 });
 
+test("what it opened for them stands where it opened it, once it is open", () => {
+  const opened = { status: "success", data: "The terminal is open.", renderData: { terminal: { id: "t1", url: "/daemon/terminals/one" } } };
+  const letters = lettersOf(
+    fromTranscript([
+      user("Find me a bus"),
+      calls("1", "send_message", { text: "Two would do." }),
+      answers("1", { status: "success", data: {} }),
+      calls("2", "glove_terminal_open", { title: "Which bus?" }),
+      answers("2", { status: "error", message: "The terminal was not opened." }),
+      calls("3", "glove_terminal_open", { title: "Which bus?" }),
+      answers("3", opened),
+      calls("4", "glove_terminal_open", { title: "Which seat?" }),
+    ]),
+  );
+  assert.deepEqual(words(letters), ["said: Find me a bus", "sent: Two would do.", "terminal: Which bus?"]);
+  assert.deepEqual(letters.map((letter) => letter.kind === "terminal" && letter.url), [false, false, "/daemon/terminals/one"]);
+  assert.equal(letters.filter(isFromIt).length, 2);
+});
+
 test("what the clock or an event begins isn't taken for the person's own words", () => {
   const letters = (source: string) => {
     const run = { id: "r", status: "running", input: { message: "The morning brief.", source: { kind: source } } } as unknown as Run;
@@ -52,6 +71,7 @@ test("what the clock or an event begins isn't taken for the person's own words",
   };
   assert.deepEqual(letters("activation"), []);
   assert.deepEqual(letters("agent-message"), []);
+  assert.deepEqual(letters("terminal"), []);
   assert.deepEqual(letters("direct"), ["said: The morning brief."]);
 });
 

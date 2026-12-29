@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { FoundryRuntime, FoundryServer } from "glove-foundry";
+import type { FoundryTerminals } from "glove-foundry/terminals";
 import type { AppCall, AppMethod } from "./app.js";
 import { drivingRoutes, type Driving } from "./driving/index.js";
 import { InvalidRequestError, NotFoundError, statusOf } from "./errors.js";
@@ -12,6 +13,7 @@ import { receiveFile } from "./receive-file.js";
 import { ANSWERED, authorized, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
 import { markHarmless, serveFile } from "./serve-file.js";
 import type { StandingAgents } from "./standing-agents.js";
+import { terminalRoutes } from "./terminal-routes.js";
 import type { Threads } from "./threads.js";
 import type { Turns } from "./turns.js";
 
@@ -31,8 +33,11 @@ export interface Services {
   readonly driving: Driving;
   readonly standing: StandingAgents;
   readonly foundry: FoundryServer;
+  /** What the agents open for the person, in an app that has terminals. */
+  readonly terminals?: FoundryTerminals;
   /** The largest body of a call, which may carry what a message does. Everything else is held to 1 MB. */
   readonly callBytes: number;
+  readonly log: (line: string) => void;
   readonly stop: () => void;
 }
 
@@ -41,7 +46,8 @@ export interface Services {
  * inspector for everything else. Every request but /health carries the token.
  */
 export function createHandler(services: Services, token: string): (request: IncomingMessage, response: ServerResponse) => void {
-  const routes = [...daemonRoutes(services), ...drivingRoutes(services.driving, services.callBytes)];
+  const { driving, callBytes, terminals, log } = services;
+  const routes = [...daemonRoutes(services), ...drivingRoutes(driving, callBytes), ...(terminals ? terminalRoutes(terminals, log) : [])];
   return (request, response) => {
     void serve(request, response, services, routes, token);
   };

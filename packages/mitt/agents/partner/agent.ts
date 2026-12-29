@@ -15,6 +15,7 @@ import { partnerPrompt } from "./prompt.js";
 import { partnerContext } from "./run-context.js";
 import { partnerRun } from "./run.js";
 import { SCHEDULE_TOOLS, partnerSchedules } from "./schedules.js";
+import { TERMINAL_TOOLS } from "./terminals.js";
 import { partnerTools } from "./tools/index.js";
 
 /** Its conversation never ends, and every message carries what came before: that is summed up sooner than a session's. */
@@ -25,7 +26,7 @@ const NOT_FOR_THE_MODEL: ReadonlySet<string> = new Set([...SCHEDULE_TOOLS, "glov
 /**
  * The person's own agent. There is one instance, which the daemon keeps
  * without a project, and one conversation. It speaks to the person only with
- * `send_message`, gives work on files to sessions of the coder, and hears from
+ * `send_message` and the terminals it opens, gives work on files to sessions of the coder, and hears from
  * the daemon how those get on. This file only assembles it.
  */
 export default defineAgent({
@@ -43,9 +44,11 @@ export default defineAgent({
   },
   systemPrompt: async (_agent, { agentInstance }) => partnerPrompt(preferencesIn(agentInstance), (await readUserConfig()).web),
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx.runId),
-  // A run may only do what it has the tools for. The model gets its own in their place, which reach this agent alone.
-  builtins: [...SCHEDULE_TOOLS],
+  // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
+  builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),
+  // Its replies are seen by nobody, so it opens them with the tool.
+  terminals: { inReplies: false },
   schedules: (_agent, { agentInstance }) => partnerSchedules(preferencesIn(agentInstance)),
   run: partnerRun,
   prepareEvent,

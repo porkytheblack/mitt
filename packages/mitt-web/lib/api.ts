@@ -261,6 +261,8 @@ export const api = {
   pendingApprovals: () => call<Approval[]>("/api/approvals?status=pending"),
   decide: (id: string, decision: "approve" | "deny") => call<Approval>(`/api/approvals/${enc(id)}`, post({ decision })),
   latestEvent: () => call<MittEvent[]>("/api/events?limit=1"),
+  /** One of the daemon's own addresses, answered as the daemon does. */
+  daemonAt: (path: string, init: RequestInit = {}): Promise<Response> => fetch(BASE + path, { ...init, cache: "no-store", headers: { ...(init.headers as Record<string, string>), "x-mitt": "1" } }),
   eventsUrl: (after: number) => `${BASE}/api/events?after=${after}`,
   /** The git state of a session's workspace: its branch, and what isn't committed. */
   gitStatus: (root: string) => plugin<GitStatus>("git.status", { root }),

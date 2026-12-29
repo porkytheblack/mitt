@@ -49,8 +49,10 @@ export const asPerson = (mode: Mode) => ({ source: PERSON_SOURCE, metadata: { mo
  * work: its definition (`agents/partner`), and its id in the daemon.
  */
 export const PARTNER = "partner";
-/** The tool by which it speaks to the person. Nothing else it says or does is shown to them. */
+/** The tool by which it speaks to the person. Of all else it says and does they see only the terminals it opens. */
 export const SEND_MESSAGE_TOOL = "send_message";
+/** Glove's tool that opens a terminal: something for the person to look at, choose from or fill in. Its result's `renderData.terminal` says where the daemon has it. */
+export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
 /** The source of the event that tells it that what it goes by has changed. */
 export const PREFERENCES_SOURCE = "mitt:preferences";
 

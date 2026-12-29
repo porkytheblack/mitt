@@ -73,8 +73,8 @@ function partsIn(message: unknown): ReadonlyArray<ContentPart> | undefined {
   }
 }
 
-/** What begins a run besides a message to it: an event sent to the conversation, and the clock. */
-const INDIRECT: ReadonlySet<string> = new Set(["agent-message", "activation"]);
+/** What begins a run besides a message to it: an event sent to the conversation, the clock, and an answer on a terminal. */
+const INDIRECT: ReadonlySet<string> = new Set(["agent-message", "activation", "terminal"]);
 
 /** A run's message as an item: its text, and the files and pictures that came with it. */
 function sentWith(run: Run): UserItem | undefined {

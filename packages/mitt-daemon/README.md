@@ -142,6 +142,21 @@ There is one instance of each, of its own definition, with one thread. The daemo
 
 An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, and `tell(id, { id, source, content, metadata? })`, which hands the agent an event. It joins the turn under way or starts one, and an event with an id it has had is dropped.
 
+### Terminals
+
+An app's agents can open [terminals](https://glove.dterminal.net/docs/terminals): options to choose from, a form, a list to go through, described as data for a client to draw. The daemon serves them once the app says so in its `foundry.application.ts`:
+
+```ts
+import { terminalAddress } from "mitt-daemon/client";
+
+export default defineApplication({
+  // …
+  terminals: { url: terminalAddress },
+});
+```
+
+Each is then at `/daemon/terminals/<token>`, which is also the `url` in the result of the call that opened it. `glove-react/terminals` and `glove-terminals/client` read, follow and answer it there: give them a `fetch` that adds the daemon's address and token. Whoever has the daemon's token answers as the person the agents work for, and the agent hears of it in the conversation it opened the terminal in. That a terminal changed is also in Foundry's event stream (`terminal.changed`, and `agent.foundry.terminal.changed` when its agent did it), so a client that listens there needs no stream for each.
+
 ## Plugins
 
 A plugin is an object. Every hook is optional:
@@ -411,6 +426,7 @@ Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "
 | `GET /daemon/threads?limit=n` | every project's threads, newest first, each with its instance and whether a run of it is under way |
 | `GET /daemon/threads/:id/runs` | the thread's runs, oldest first, from before the daemon's last restart too (`RunRecord`) |
 | `POST /daemon/start`, and `messages`, `state`, `answer` and `stop` of a thread | see [Driving a thread](#driving-a-thread) |
+| `GET /daemon/terminals/:token`, and `stream`, `acts` and `files` below it | what an agent opened for the person, see [Terminals](#terminals) |
 | `GET /daemon/folders?path=` | the folders in a folder on the daemon's machine (home by default), marking likely projects: for a client's "open a folder" |
 | `POST /daemon/turns/:runId/start` | the run's turn starts (the agent calls this) |
 | `POST /daemon/turns/:runId/files {files}` | files changed; returns the plugins' notes |

@@ -133,7 +133,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const startedAt = new Date().toISOString();
     const server = createServer(
       createHandler(
-        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, foundry, callBytes: messageBytes, stop: () => void stop() },
+        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, foundry, ...(application.terminals ? { terminals: runtime.terminals } : {}), callBytes: messageBytes, log, stop: () => void stop() },
         token,
       ),
     );

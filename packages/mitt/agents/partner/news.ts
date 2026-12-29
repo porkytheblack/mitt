@@ -1,9 +1,11 @@
+import type { EventFormatter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mitt-daemon/client";
 import { Readings, isPerson } from "../../src/events.js";
 import { tellState } from "../../src/mcp/say.js";
 import { PREFERENCES_SOURCE } from "../../src/protocol.js";
-import { OWN_AGENT, contextOf, hostDaemon } from "./run-context.js";
+import { OWN_AGENT, contextOf, heardThem, hostDaemon } from "./run-context.js";
+import { isAnswer } from "./terminals.js";
 
 /*
  * What reaches the agent besides the message that began its turn: how the
@@ -36,12 +38,16 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     const say = await sessionNews(event.metadata as unknown as ThreadNews, await hostDaemon());
     return say === undefined ? { suppress: "it is settled" } : { say };
   }
-  if (isPerson(event)) {
-    const run = await contextOf(runId);
-    if (run) run.owes = true;
-  }
+  if (isPerson(event)) await heardThem();
   return readings.say(event, event.content);
 };
 
-/** The person's messages read as their own words; anything else as something that happened. */
-export const eventFormatter = readings.formatter;
+/**
+ * The person's messages read as their own words; anything else as something
+ * that happened. What they answer on a terminal comes this way alone: Foundry
+ * makes that ready itself.
+ */
+export const eventFormatter: EventFormatter = (events, phase) => {
+  if (events.some(isAnswer)) void heardThem();
+  return readings.formatter(events, phase);
+};

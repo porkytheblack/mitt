@@ -1,4 +1,5 @@
 import { FileFoundryDataAdapter, defineApplication } from "glove-foundry";
+import { terminalAddress } from "mitt-daemon/client";
 import { statePath } from "./src/state/paths.js";
 
 /**
@@ -15,4 +16,6 @@ export default defineApplication({
   // Someone at a terminal answers approvals: give them time to read the diff
   // before the run suspends. A later answer still resumes the run.
   approvals: { waitMs: 30 * 60_000 },
+  // What the person's own agent opens for them to choose from or fill in. The daemon serves it, and clients draw it.
+  terminals: { url: terminalAddress },
 });
