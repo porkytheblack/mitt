@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { Effect } from "effect";
+import { DaemonClient, DaemonError } from "../src/client/index.js";
+import { THREAD_NEWS, daemonPaths, startDaemon, type Daemon, type DaemonApp, type ThreadNews } from "../src/index.js";
+
+let base: string;
+let home: string;
+let project: string;
+let daemon: Daemon;
+let client: DaemonClient;
+
+const app: DaemonApp = {
+  name: "Fixture",
+  foundry: { rootDir: fileURLToPath(new URL("./fixtures/app/", import.meta.url)) },
+  route: "talker",
+  standing: [{ route: "talker", id: "helper", name: "Helper", settings: { mood: "good" } }],
+  methods: {
+    "helper.set": (params, { standing }) => standing.configure("helper", () => params as { name?: string; settings?: Record<string, unknown> }),
+    "helper.count": (_params, { standing }) => standing.configure("helper", ({ settings }) => ({ settings: { count: Number(settings.count ?? 0) + 1 } })),
+    "helper.tell": async (params, { standing }) => standing.tell("helper", params as { id: string; source: string; content: string }),
+  },
+};
+
+const start = async () => {
+  daemon = await startDaemon({ home, app, log: () => undefined });
+  client = new DaemonClient(daemon.url, daemon.token);
+};
+
+before(async () => {
+  base = await realpath(await mkdtemp(join(tmpdir(), "mitt-standing-")));
+  home = join(base, "home");
+  project = join(base, "project");
+  await mkdir(project);
+  process.env.DAEMON_TEST_DATA = daemonPaths(home).data;
+  await start();
+});
+
+after(async () => {
+  await daemon?.stop();
+  await rm(base, { recursive: true, force: true });
+});
+
+const helper = async () => (await client.standing())[0]!;
+/** What the helper was told, oldest first. */
+const told = async (source: string) => {
+  const records = await Effect.runPromise(daemon.runtime.data.listEvents!());
+  return records.filter(({ event, target }) => target.agentId === "helper" && event.source === source).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(({ event }) => event);
+};
+const news = async (threadId: string) => (await told(THREAD_NEWS)).map(({ metadata }) => metadata as unknown as ThreadNews).filter((one) => one.threadId === threadId);
+async function until<T>(what: string, look: () => Promise<T | undefined | false>): Promise<T> {
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
+    const seen = await look();
+    if (seen) return seen;
+  }
+  throw new Error(`Waited 20 s for ${what}.`);
+}
+/** Waits until the helper has heard of a thread this often, and answers with how it stood each time. */
+const heard = (threadId: string, times: number) =>
+  until(`${times} pieces of news`, async () => {
+    const all = await news(threadId);
+    return all.length >= times && all.map(({ state }) => state);
+  });
+const nobodyIsTold = () => until("the watches to end", async () => (await readdir(daemonPaths(home).telling)).length === 0);
+
+describe("an agent without a project", () => {
+  test("is there with one thread, before anybody speaks to it, and is no project", async () => {
+    const { running, ...is } = await helper();
+    assert.deepEqual(is, { id: "helper", route: "talker", name: "Helper", threadId: "helper-thread", settings: { mood: "good" } });
+    assert.equal(running, false);
+    assert.deepEqual(await client.instances(), []);
+    assert.deepEqual(await client.recentThreads(), []);
+  });
+
+  test("keeps its name and settings, whoever changes them at once", async () => {
+    await client.callApp("helper.set", { name: "Ada", settings: { mood: null, zone: "Europe/Rome" } });
+    await Promise.all([1, 2, 3, 4].map(() => client.callApp("helper.count")));
+    await daemon.stop();
+    await start();
+    const { name, settings, threadId } = await helper();
+    assert.deepEqual([name, settings, threadId], ["Ada", { zone: "Europe/Rome", count: 4 }, "helper-thread"]);
+  });
+
+  test("is told a thing once, in a turn of its own when it is idle", async () => {
+    const once = { id: "news-1", source: "test", content: "say it is new" };
+    await client.callApp("helper.tell", once);
+    await client.callApp("helper.tell", once);
+    await until("its turn to end", async () => (await client.threadRuns("helper-thread")).some(({ status }) => status === "completed"));
+    assert.equal((await told("test")).length, 1);
+    assert.equal((await client.threadRuns("helper-thread")).length, 1);
+  });
+
+  test("is stopped like any thread", async () => {
+    await client.foundry.send("helper", "helper-thread", `hold ${join(base, "never")}`);
+    await until("it to run", async () => (await helper()).running);
+    assert.deepEqual(await client.stopThread("helper-thread"), { stopped: true });
+    await until("it to stop", async () => !(await helper()).running);
+  });
+});
+
+describe("telling one thread of another", () => {
+  test("it hears once that a thread is done, and again only after the next message", async () => {
+    const { thread } = await client.start({ root: project, message: "say hello", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 1), ["done"]);
+    const [first] = await news(thread.id);
+    assert.deepEqual([first!.title, first!.approvals], ["say hello", []]);
+    await nobodyIsTold();
+
+    await client.say(thread.id, { message: "say something nobody waits for" });
+    await client.state(thread.id, { wait: 30 });
+    await client.say(thread.id, { message: "fail for a reason", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 2), ["done", "failed"]);
+    await nobodyIsTold();
+  });
+
+  test("it hears of each question, and then of the end", async () => {
+    const { thread } = await client.start({ root: project, message: "change the lamp", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 1), ["waiting"]);
+    const { approvals } = await client.state(thread.id);
+    assert.deepEqual((await news(thread.id))[0]!.approvals, approvals.map(({ id }) => id));
+    await client.answer(thread.id, { approvalId: approvals[0]!.id, decision: "approve" });
+    assert.deepEqual(await heard(thread.id, 2), ["waiting", "done"]);
+    await nobodyIsTold();
+  });
+
+  test("a daemon that starts again goes on with it", async () => {
+    const { thread } = await client.start({ root: project, message: "change the door", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 1), ["waiting"]);
+    await daemon.stop();
+    await start();
+    await client.stopThread(thread.id);
+    const states = await heard(thread.id, 2);
+    assert.equal(states.filter((state) => state === "waiting").length, 1, "the question isn't told again");
+    assert.notEqual(states.at(-1), "waiting");
+    await nobodyIsTold();
+  });
+
+  test("a message that joins the turn has the thread told of too", async () => {
+    const gate = join(base, "gate");
+    const { thread } = await client.start({ root: project, message: `hold ${gate}` });
+    await until("the tool to run", async () => (await client.state(thread.id)).doing);
+    assert.deepEqual(await client.say(thread.id, { message: "say more", tell: "helper-thread" }), { joined: true });
+    await writeFile(gate, "");
+    assert.deepEqual(await heard(thread.id, 1), ["done"]);
+  });
+
+  test("only a thread that is there can be told, and not of itself", async () => {
+    const refused = (status: number, words: RegExp) => (error: unknown) => error instanceof DaemonError && error.status === status && words.test(error.message);
+    await assert.rejects(client.start({ root: project, message: "say hello", tell: "nobody" }), refused(404, /No thread nobody/));
+    const { thread } = await client.start({ root: project });
+    await assert.rejects(client.say(thread.id, { message: "say hello", tell: thread.id }), refused(400, /itself/));
+    assert.equal((await client.state(thread.id)).state, "new", "nothing was sent");
+  });
+});

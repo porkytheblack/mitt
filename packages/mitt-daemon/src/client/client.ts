@@ -14,6 +14,7 @@ import { isAlive } from "../lock.js";
 import type { TurnStatus } from "../plugin.js";
 import type { Opening } from "../roots.js";
 import { daemonPaths, readInfo, readToken, type DaemonInfo } from "../state.js";
+import type { StandingState } from "../standing-agents.js";
 import type { NewThread, Thread, ThreadSummary } from "../threads.js";
 import { Connection, DaemonError, UnreachableError, jsonIn, reading, type ConnectionOptions } from "./connection.js";
 
@@ -77,6 +78,11 @@ export class DaemonClient {
 
   instance(id: string): Promise<ProjectInstance> {
     return this.request("GET", `/daemon/instances/${encodeURIComponent(id)}`);
+  }
+
+  /** The app's agents that belong to no project, each with the thread it is spoken to in. */
+  standing(): Promise<StandingState[]> {
+    return this.request("GET", "/daemon/standing");
   }
 
   trust(instanceId: string): Promise<TrustState[]> {

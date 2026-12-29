@@ -14,6 +14,7 @@ import { takeLock } from "./lock.js";
 import { migrationOwners, runMigrations } from "./migrations/index.js";
 import { PluginHost } from "./plugin-host.js";
 import type { DaemonEvent, DaemonPlugin } from "./plugin.js";
+import { StandingAgents } from "./standing-agents.js";
 import { daemonPaths, prepareHome, removeInfo, settleToken, writeInfo, type DaemonPaths } from "./state.js";
 import { Threads } from "./threads.js";
 import { Turns } from "./turns.js";
@@ -41,6 +42,8 @@ export interface Daemon {
   readonly runtime: FoundryRuntime;
   readonly instances: Instances;
   readonly threads: Threads;
+  /** The app's agents that belong to no project. */
+  readonly standing: StandingAgents;
   /** Every run the daemon has seen, across restarts. */
   readonly runs: RunHistory;
   /** Resolves once the daemon has stopped, whoever stopped it. */
@@ -102,9 +105,13 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const instances: Instances = new Instances(runtime, options.app, plugins);
     const threads: Threads = new Threads(runtime, instances, plugins, options.app.route);
     const turns = new Turns(runtime, instances, threads, plugins, emit);
-    const driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins });
+    const standing = new StandingAgents(runtime, options.app.standing ?? []);
+    await standing.prepare();
+    const driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins, standing, tellingDir: paths.telling, log });
     await plugins.start();
     cleanups.push(() => plugins.stop());
+    await driving.resume();
+    cleanups.push(() => driving.close());
     turns.watch();
     cleanups.push(() => turns.stop());
 
@@ -124,7 +131,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const startedAt = new Date().toISOString();
     const server = createServer(
       createHandler(
-        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, foundry, callBytes: messageBytes, stop: () => void stop() },
+        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, foundry, callBytes: messageBytes, stop: () => void stop() },
         token,
       ),
     );
@@ -138,7 +145,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     cleanups.push(() => removeInfo(paths));
     log(`${options.app.name} daemon listening on ${url}`);
 
-    return { url, token, paths, runtime, instances, threads, runs, stopped, stop };
+    return { url, token, paths, runtime, instances, threads, standing, runs, stopped, stop };
   } catch (error) {
     await cleanUp();
     throw error;

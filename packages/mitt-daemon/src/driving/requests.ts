@@ -13,6 +13,12 @@ interface Along {
   readonly expects?: ReadonlyArray<Expectation>;
   /** For the run this message starts, as the app reads it from its request. */
   readonly context?: Readonly<Record<string, unknown>>;
+  /**
+   * The id of another thread, whose agent is told how this one gets on: each
+   * time it asks for an answer, and once when it has stopped. The daemon tells
+   * it in an event from `daemon:thread`, so nobody has to wait.
+   */
+  readonly tell?: string;
 }
 
 export interface StartRequest extends Along, Opening {
@@ -61,13 +67,16 @@ export function readAnswer(body: Body): AnswerRequest {
 }
 
 /** The settings and what is expected are read by whoever keeps them, before anything is made. */
-function along({ settings, expects, context }: Body): Along {
+function along(body: Body): Along {
+  const { settings, expects, context } = body;
+  const tell = optionalTextOf(body, "tell");
   if (context !== undefined && !isObject(context)) throw new InvalidRequestError("context must be an object.");
   if (settings !== undefined && !isObject(settings)) throw new InvalidRequestError("settings must be an object.");
   return {
     ...(settings === undefined ? {} : { settings }),
     ...(expects === undefined ? {} : { expects: expects as ReadonlyArray<Expectation> }),
     ...(context === undefined ? {} : { context }),
+    ...(tell === undefined ? {} : { tell }),
   };
 }
 
