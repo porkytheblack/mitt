@@ -346,3 +346,45 @@ test("retention must keep something", () => {
   assert.throws(() => checkpointsPlugin({ retention: { turns: 0 } }), /at least one turn/);
   assert.throws(() => checkpointsPlugin({ retention: { days: 0 } }), /more than zero days/);
 });
+
+test("a thread that is gone takes its turns and their snapshots out of a folder it shared", async () => {
+  const { home, start, end, list, plugin } = await harness();
+  const root = await project();
+  const [gone, stays] = [turn(root, "run_1", "conversation_1"), turn(root, "run_2", "conversation_2")];
+  await start(gone);
+  await writeFile(join(root, "a.txt"), "only in the first turn\n");
+  await end(gone);
+  await start(stays);
+  await writeFile(join(root, "a.txt"), "after the second\n");
+  await end(stays);
+  const git = join(home, pathKey(root), "git");
+  const refs = () => execFileSync("git", ["--git-dir", git, "for-each-ref", "--format=%(refname)"], { encoding: "utf8" });
+  assert.match(refs(), /run_1/);
+  assert.deepEqual(await plugin.keeps!(gone.workspace), [], "it has nothing there of its own");
+
+  await plugin.release!(gone.workspace);
+
+  assert.deepEqual((await list(root)).map(({ runId }) => runId), ["run_2"]);
+  assert.doesNotMatch(refs(), /run_1/);
+  assert.match(refs(), /run_2/);
+  assert.equal(await readFile(join(root, "a.txt"), "utf8"), "after the second\n");
+});
+
+test("a root of its own is known with all that is kept of it, and can be begun again", async () => {
+  const { home, start, end, list, plugin } = await harness();
+  const root = await project();
+  const { workspace, ...rest } = turn(root, "run_1");
+  const own = { ...rest, workspace: { ...workspace, projectRoot: "/elsewhere" } };
+  await start(own);
+  await writeFile(join(root, "a.txt"), "changed\n");
+  await end(own);
+  const store = join(home, pathKey(root));
+  assert.deepEqual(await plugin.keeps!(own.workspace), [{ path: store }]);
+  await plugin.release!(own.workspace);
+  await rm(store, { recursive: true });
+  assert.deepEqual(await list(root), []);
+  await start({ ...own, runId: "run_2" });
+  await writeFile(join(root, "a.txt"), "changed again\n");
+  await end({ ...own, runId: "run_2" });
+  assert.deepEqual((await list(root)).map(({ runId }) => runId), ["run_2"]);
+});

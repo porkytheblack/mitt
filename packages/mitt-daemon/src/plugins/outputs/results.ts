@@ -104,6 +104,11 @@ export class Results {
     private readonly emit: (event: DaemonEvent) => void,
   ) {}
 
+  /** Where all that a thread handed over is. */
+  folderOf(threadId: string): string {
+    return join(this.home, threadId);
+  }
+
   async list(threadId: string): Promise<ResultList> {
     const index = await this.read(threadId);
     const newest = [...index.results].sort((a, b) => latest(b).order - latest(a).order);

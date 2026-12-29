@@ -8,6 +8,7 @@ import type {
   FileMethod,
   FileQuery,
   FilesChanged,
+  Kept,
   PluginContext,
   PluginMethod,
   ProvisionedWorkspace,
@@ -146,6 +147,11 @@ export class PluginHost {
       if (made) return { ...made, plugin: plugin.name, ...(plugin.hands ? { elsewhere: true } : {}) };
     }
     throw new InvalidRequestError(`No plugin makes "${request.kind}" workspaces.`);
+  }
+
+  /** What there is on this computer for a workspace's thread, or for a project. */
+  async keeps(workspace: Workspace): Promise<Kept[]> {
+    return (await this.each("keeps", (plugin) => plugin.keeps?.(workspace))).flatMap((kept) => [...(kept ?? [])]);
   }
 
   async release(workspace: Workspace): Promise<void> {

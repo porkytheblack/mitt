@@ -5,7 +5,7 @@ import { InvalidRequestError } from "../../errors.js";
 import { GitError, ProjectRepo, reasonIn, reasonOf, startGit, stepIn, type Step } from "../../git/index.js";
 import { InTurn } from "../../in-turn.js";
 import { pathKey } from "../../names.js";
-import type { PluginContext } from "../../plugin.js";
+import type { Kept, PluginContext } from "../../plugin.js";
 import { Records } from "../../records.js";
 import type { HostedRepository, RepositoryHost } from "./host.js";
 
@@ -168,6 +168,25 @@ export class Checkouts {
       }
       return `Starts from the latest ${branch} on ${host.title}.`;
     });
+  }
+
+  /** The folder of a copy that was made here, and what in it its host hasn't got. None for a folder of the person's. */
+  async keeps(root: string): Promise<Kept[]> {
+    const copy = await this.copies.read(pathKey(root));
+    if (!copy || copy.draft) return [];
+    const unsaved = await this.onlyIn(root).catch(() => undefined);
+    return [{ path: copy.root, ...(unsaved ? { unsaved } : {}) }];
+  }
+
+  /** A copy is about to be deleted. */
+  async forget(root: string): Promise<void> {
+    await this.copies.remove(pathKey(root));
+  }
+
+  private async onlyIn(root: string): Promise<string | undefined> {
+    const repo = this.repo(root);
+    if ((await repo.git(["status", "--porcelain", "--untracked-files=normal"])).trim()) return "changes that aren't committed";
+    return (await repo.git(["log", "--branches", "--not", "--remotes", "--max-count=1", "--format=%H"])).trim() ? "commits that weren't sent" : undefined;
   }
 
   /** A turn begins that works in a folder itself: nothing is changed there until it has ended. */

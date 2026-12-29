@@ -53,6 +53,7 @@ export function uploadsPlugin({ maxBytes = GIGABYTE }: UploadsOptions = {}): Dae
     async start({ home }) {
       store = { home, drafts: await Drafts.open(join(home, ".drafts")) };
     },
+    keeps: async ({ threadId }) => (threadId ? [{ path: join(started().home, threadIdOf(threadId)) }] : []),
     methods: {
       async list(params): Promise<{ readonly uploads: ReadonlyArray<Upload> }> {
         return { uploads: await uploadsIn(join(started().home, threadIdOf(paramsOf("uploads.list", params).threadId))) };

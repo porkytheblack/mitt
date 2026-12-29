@@ -87,6 +87,7 @@ interface DaemonApp {
   createInstance?(root): NewInstance | Promise<…>;  // name and starting context for a new project
   describe?(instance): Promise<Record<string, unknown>>;   // kept as context.summary
   trustItems?(instance): Promise<TrustItem[]>;      // what in the project waits for the person
+  keeps?(threadId): string[];                       // files and folders it has for a thread alone
   joining?({ settings, context }): { source, metadata? };   // how a message reaches a turn under way
   aboutApproval?(approval, where): Promise<{ reason?, reserved? }>;   // why a call asks, and whose it is to allow
   aboutTurn?(events): string[];                     // what there is to know of a turn besides its reply
@@ -174,7 +175,8 @@ interface DaemonPlugin {
   trustItems?(workspace): Promise<TrustItem[]>;
   beforeThread?(request): Promise<string | void>;                         // a thread is about to start from the project
   provision?(request): Promise<ProvisionedWorkspace | undefined>;
-  release?(workspace): Promise<void>;
+  keeps?(workspace): Promise<{ path, unsaved? }[]>;                       // what it has on this computer for a thread, or a project
+  release?(workspace): Promise<void>;                                     // the thread, or the project, is gone
   branchOf?(workspace): Promise<ThreadBranch | undefined>;                // the commits of a thread it made the workspace for
   hands?(root, call): Promise<Process | undefined>;                       // for workspaces on other computers
   onTurnStart?(turn): Promise<void>;
@@ -190,10 +192,19 @@ interface DaemonPlugin {
 - **`threadState`** adds fields to the state a driver gets of a thread, and **`expecting`** reads the `expects` a message comes with. Both are how `outputs` takes part without the daemon knowing what a result is.
 - **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. One that a thread has only when it works on this computer is marked `onlyHere`, and a thread that works elsewhere doesn't say that it waits. One that starts a program the person set up themselves may be marked `delegable`: whoever drives a thread for them may then allow it too, and everything else only the person may. Check `isTrusted` before running anything a project names. Given the thread that has a use for it as `wantedBy`, whoever drives that thread hears of it when it isn't allowed.
 - **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can. A plugin with **`hands`** makes them on other computers, see [below](#workspaces-on-other-computers). When threads have the code to themselves in it, **`branchOf`** says which commits are theirs, for whoever does something with those.
+- **`keeps` and `release`** are how a thread or a project is deleted, see [Deleting](#deleting). `release` ends what the plugin does for it and forgets it; `keeps` names the files and folders that go afterwards, and says with `unsaved` when one holds work that is nowhere else. Both get a workspace with a `threadId` for a thread, and without one for the project itself.
 - **`beforeThread`** is awaited before a thread is made, wherever it is to work, so a plugin can see to what it starts from. What it returns is told to the person as `detail.note` of the thread's workspace.
 - **Turn hooks.** `onTurnStart` is awaited before the agent starts work; a run that resumes after an approval starts the same turn again, so make it idempotent per run id. `onFilesChanged` returns notes for the model, such as type errors in the files. `onTurnEnd` returns what clients should know, and is also called when a run dies without saying so.
 
 A plugin that throws in a turn hook is logged and skipped; the turn goes on.
+
+### Deleting
+
+`GET /daemon/storage` (`client.storage()`) measures what there is: `{ disk: { free, total }, bytes, projects }`. Each project and each of its threads has the `bytes` that go when it is deleted, and `unsaved` when some of that is nowhere else, such as changes that aren't committed. What is on other computers isn't counted.
+
+`DELETE /daemon/threads/:id` (`client.removeThread(id)`) deletes a thread for good: its worktree, results, uploads, snapshots, the output of its commands, its runs and events, and what the app keeps for it. A worktree's commits stay on their branch. `DELETE /daemon/instances/:id` (`client.removeInstance(id)`) deletes a project with all its threads. Its folder goes only when the daemon made it, as one for work that was given none or as a copy of a repository (`ownsFolder` in the report). A folder that a person opened stays as it is, and the project leaves the list.
+
+Neither is done while a turn is under way there. Clients hear of both as `thread.removed` and `project.removed` on the event stream. Foundry has no way to delete a conversation, an instance or an approval, so its data keeps an entry of each: the first two without a name or anything in them, an approval with the call it was about.
 
 ### The plugins here
 
@@ -463,6 +474,8 @@ Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "
 | `GET /daemon/instances/:id/threads`, `POST {title?, workspace?}` | threads, newest first; a new one, in a provisioned workspace if asked |
 | `GET /daemon/instances/:id/threads/:threadId`, `PATCH {settings}` | one thread; merging settings into its `settings` |
 | `GET /daemon/threads?limit=n` | every project's threads, newest first, each with its instance and whether a run of it is under way |
+| `DELETE /daemon/threads/:id`, `DELETE /daemon/instances/:id` | a thread or a project, for good, see [Deleting](#deleting) |
+| `GET /daemon/storage` | what is on the disk for each project and thread, see [Deleting](#deleting) |
 | `GET /daemon/threads/:id/runs` | the thread's runs, oldest first, from before the daemon's last restart too (`RunRecord`) |
 | `POST /daemon/start`, and `messages`, `state`, `answer` and `stop` of a thread | see [Driving a thread](#driving-a-thread) |
 | `GET /daemon/terminals/:token`, and `stream`, `acts` and `files` below it | what an agent opened for the person, see [Terminals](#terminals) |

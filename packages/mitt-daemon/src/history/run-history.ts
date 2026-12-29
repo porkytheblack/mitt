@@ -106,6 +106,15 @@ export class RunHistory {
     return [...runs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  /** Forgets these runs, unless they are under way. Answers with their ids. */
+  forget(isOne: (run: RunRecord) => boolean): string[] {
+    const gone = [...this.runs.values()].filter((run) => ENDED.has(run.status) && isOne(run)).map(({ id }) => id);
+    if (gone.length === 0) return gone;
+    for (const id of gone) this.runs.delete(id);
+    this.lines.rewrite(this.runs.values());
+    return gone;
+  }
+
   close(): void {
     this.lines.close();
   }

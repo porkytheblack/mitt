@@ -27,6 +27,7 @@ import { SandboxesSection } from "./Sandboxes";
 import { SECTION } from "./sections";
 import { ServersSection } from "./Servers";
 import { SkillsSection } from "./Skills";
+import { StorageSection } from "./Storage";
 import { Unusable } from "./Unusable";
 
 /** Everywhere, or in one project: what the section on show is about. */
@@ -102,11 +103,13 @@ export interface SettingsPageProps {
   /** The daemon's events, for what changes by itself. */
   readonly events: EventHub;
   readonly sessions: ReadonlyArray<ListedSession> | undefined;
+  /** Those that wait for the person. */
+  readonly waiting: ReadonlySet<string>;
   readonly onOpen: (session: ListedSession) => void;
 }
 
 /** One section of the settings. What it can say about one project, it says about the one chosen at its head. */
-export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, partner, onMakeKit, events, sessions, onOpen }: SettingsPageProps) {
+export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, partner, onMakeKit, events, sessions, waiting, onOpen }: SettingsPageProps) {
   const { section } = place;
   const { label, about, kind, icon, scoped } = SECTION[section];
   const project = useMemo(() => projects.find((item) => item.id === place.projectId), [projects, place.projectId]);
@@ -132,6 +135,8 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
         return config ? <SandboxesSection config={config} onConfig={onConfig} events={events} sessions={sessions} onOpen={onOpen} /> : null;
       case "look":
         return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} />;
+      case "storage":
+        return <StorageSection waiting={waiting} />;
       case "daemon":
         return <DaemonSection daemon={daemon} hub={hub} config={config} />;
       case "drivers":

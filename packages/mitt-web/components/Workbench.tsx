@@ -275,7 +275,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     },
     [navigate, modelTray, kitTray, placeTray],
   );
-  const closeSettings = useCallback(() => navigate(before), [navigate, before]);
+  const isGone = before.kind === "session" && sessions.deleted.has(before.sessionId);
+  const closeSettings = useCallback(() => navigate(isGone ? { kind: "home" } : before), [navigate, before, isGone]);
   /** A session on the coding kit, whose skill writes others: what the new one is for is the person's to say. */
   const makeKit = useCallback(() => {
     start.setKit(PLAIN_KIT);
@@ -614,6 +615,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               onMakeKit={makeKit}
               events={hub}
               sessions={sessions.sessions}
+              waiting={sessions.waiting}
               onOpen={open}
             />
           ) : null}

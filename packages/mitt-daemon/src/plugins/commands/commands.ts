@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { thisComputer, type Computer, type Process } from "../../computer/index.js";
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
 import { InTurn } from "../../in-turn.js";
-import type { PluginContext, Workspace } from "../../plugin.js";
+import type { Kept, PluginContext, Workspace } from "../../plugin.js";
 import { byThread, Records } from "../../records.js";
 import type { CommandEnd, CommandInfo, CommandRecord, StoppedBy, ThreadRecord } from "./command.js";
 import { OutputLog } from "./log.js";
@@ -167,6 +167,18 @@ export class Commands {
   /** Stops those of a thread. */
   async stopAll(threadId: string, by: StoppedBy): Promise<void> {
     await this.stopWhere((one) => one.threadId === threadId, by);
+  }
+
+  /** What a thread's commands printed. */
+  keeps(threadId: string): Kept[] {
+    return [{ path: join(this.context.home, "output", threadId) }];
+  }
+
+  /** The thread is gone: what it has running stops, and nothing is known of it any more. */
+  async forget(threadId: string): Promise<void> {
+    await this.stopAll(threadId, "daemon");
+    this.threads.delete(threadId);
+    await this.writing.run(threadId, () => this.records.remove(threadId));
   }
 
   /** Threads with something running on a computer of their own. */

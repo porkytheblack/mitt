@@ -13,6 +13,7 @@ import { receiveFile } from "./receive-file.js";
 import { ANSWERED, authorized, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
 import { markHarmless, serveFile } from "./serve-file.js";
 import type { StandingAgents } from "./standing-agents.js";
+import type { Storage } from "./storage/index.js";
 import { terminalRoutes } from "./terminal-routes.js";
 import type { Threads } from "./threads.js";
 import type { Turns } from "./turns.js";
@@ -27,6 +28,7 @@ export interface Services {
   readonly runtime: FoundryRuntime;
   readonly instances: Instances;
   readonly threads: Threads;
+  readonly storage: Storage;
   readonly runs: RunHistory;
   readonly turns: Turns;
   readonly plugins: PluginHost;
@@ -81,7 +83,7 @@ async function serve(request: IncomingMessage, response: ServerResponse, service
 }
 
 function daemonRoutes(services: Services): Route[] {
-  const { instances, threads, turns, plugins, standing, callBytes } = services;
+  const { instances, threads, storage, turns, plugins, standing, callBytes } = services;
   const file: Handler = async (request, { method }, signal, response) => {
     markHarmless(response);
     const asked = fileQuery(request);
@@ -94,6 +96,15 @@ function daemonRoutes(services: Services): Route[] {
     route("GET", "/daemon/standing/:id", async (_request, { id }) => standing.get(id!)),
     route("GET", "/daemon/instances", async () => instances.list()),
     route("GET", "/daemon/threads", async (request) => threads.recent(limit(queried(request, "limit")))),
+    route("GET", "/daemon/storage", async (_request, _params, signal) => storage.report(signal)),
+    route("DELETE", "/daemon/threads/:id", async (_request, { id }) => {
+      await storage.removeThread(id!);
+      return {};
+    }),
+    route("DELETE", "/daemon/instances/:id", async (_request, { id }) => {
+      await storage.removeProject(id!);
+      return {};
+    }),
     route("GET", "/daemon/threads/:id/runs", async (_request, { id }) => services.runs.ofConversation(id!, services.runtime)),
     route("GET", "/daemon/folders", async (request) => {
       const roots = new Set((await instances.list()).map((instance) => instance.root));

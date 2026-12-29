@@ -130,6 +130,31 @@ export class Checkpoints {
     await repo.collectGarbage();
   }
 
+  /** Where a root's snapshots and turns are. */
+  folderOf(root: string): string {
+    return this.store(resolve(root));
+  }
+
+  /** The thread is gone: its turns in a root it shared with others go, and their snapshots. */
+  forgetThread(root: string, threadId: string): Promise<void> {
+    const at = resolve(root);
+    return this.lock.run(at, async () => {
+      const log = this.log(at);
+      const its = (await log.all()).filter((turn) => turn.threadId === threadId).map(({ runId }) => runId);
+      if (its.length === 0) return;
+      const repo = await this.repo(at);
+      for (const runId of its) for (const phase of ["before", "after"] as const) await repo.deleteRef(turnRef(runId, phase));
+      await log.removeAll(new Set(its));
+      await repo.collectGarbage({ now: true });
+    });
+  }
+
+  /** A root is gone, and what there is of it here is about to go. */
+  close(root: string): Promise<void> {
+    const at = resolve(root);
+    return this.lock.run(at, async () => void this.repos.delete(at));
+  }
+
   /** The root's recorded turns, newest first. */
   async list(root: string, threadId?: string): Promise<TurnRecord[]> {
     const turns = await this.log(root).all();

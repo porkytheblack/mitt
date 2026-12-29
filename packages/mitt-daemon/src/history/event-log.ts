@@ -126,6 +126,19 @@ export class FileEventLog implements FoundryObservabilityAdapter {
     return () => this.listeners.delete(listener);
   }
 
+  /** Forgets these events, on disk too. Numbering goes on where it was. */
+  forget(isOne: (event: FoundryEvent) => boolean): void {
+    const before = this.kept.length;
+    for (const events of [this.kept, this.passing]) {
+      const left = events.filter((event) => !isOne(event));
+      events.length = 0;
+      for (const event of left) events.push(event);
+    }
+    if (this.kept.length === before) return;
+    this.lines.rewrite([{ mark: this.sequence } satisfies Mark, ...this.kept]);
+    this.saved = this.sequence;
+  }
+
   clear(): void {
     this.kept.length = 0;
     this.passing.length = 0;

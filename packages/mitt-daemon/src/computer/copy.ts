@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { inBatches } from "../in-batches.js";
 import type { Computer, ComputerFiles } from "./computer.js";
 import { complaintOf } from "./output.js";
 
@@ -121,13 +122,4 @@ async function filesIn(files: ComputerFiles, top: string, leaveOut: (name: strin
     }
   }
   return found;
-}
-
-async function inBatches<T, R>(items: ReadonlyArray<T>, size: number, { signal }: CopyOptions, work: (item: T) => Promise<R>): Promise<R[]> {
-  const done: R[] = [];
-  for (let start = 0; start < items.length; start += size) {
-    signal?.throwIfAborted();
-    done.push(...(await Promise.all(items.slice(start, start + size).map(work))));
-  }
-  return done;
 }

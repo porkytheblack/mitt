@@ -24,13 +24,14 @@ export const SECTION: Readonly<Record<Section, SectionInfo>> = {
   sandboxes: { label: "Sandboxes", about: "Machines of their own for sessions: how many, and what each may use and reach.", kind: "web", icon: "sandbox" },
   look: { label: "Appearance", about: "How this page looks and when it notifies you, in this browser.", kind: "image", icon: "sun" },
   drivers: { label: "Other agents", about: "Let Claude Code, Codex and others hand Mitt work, here or on another computer.", kind: "agent", icon: "subagent" },
+  storage: { label: "Storage", about: "What Mitt keeps on the disk, and clearing it out.", kind: "quiet", icon: "trash" },
   daemon: { label: "Daemon", about: "The background program that does the work.", kind: "shell", icon: "machine" },
 };
 
 export const SECTION_GROUPS: ReadonlyArray<readonly [name: string, sections: ReadonlyArray<Section>]> = [
   ["How it works", ["model", "agent", "auto", "permissions"]],
   ["What it can use", ["kits", "servers", "skills", "plugins", "browser", "sandboxes"]],
-  ["Here", ["look", "drivers", "daemon"]],
+  ["Here", ["look", "drivers", "storage", "daemon"]],
 ];
 
 /** How many of a section's things are on, for its row in the list. */

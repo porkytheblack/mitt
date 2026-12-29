@@ -113,10 +113,11 @@ export class ShadowRepo {
   /**
    * Lets git pack the repository and drop snapshots no ref holds any more,
    * when there are enough loose objects to be worth it. Unreachable objects
-   * go after git's own grace period, so this never races a snapshot being taken.
+   * go after git's own grace period, so this never races a snapshot being
+   * taken. With `now` they go at once, for whoever knows that none is.
    */
-  async collectGarbage(): Promise<void> {
-    await this.git(["gc", "--auto", "--quiet"]);
+  async collectGarbage({ now = false } = {}): Promise<void> {
+    await this.git(["gc", now ? "--prune=now" : "--auto", "--quiet"]);
   }
 
   /** What changed from one snapshot to another. */

@@ -56,8 +56,11 @@ export function commandsPlugin(options: CommandsOptions = {}): DaemonPlugin {
       clearInterval(sweep);
       await commands?.close();
     },
+    keeps: async ({ threadId }) => (threadId ? started().keeps(threadId) : []),
     async release({ threadId }) {
-      if (threadId) await started().stopAll(threadId, "daemon");
+      if (!threadId) return;
+      used.delete(threadId);
+      await started().forget(threadId);
     },
     async onTurnStart({ threadId }) {
       turns.set(threadId, (turns.get(threadId) ?? 0) + 1);

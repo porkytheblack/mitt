@@ -21,7 +21,8 @@ const NAME = /^[0-9a-f]{32}\.(png|jpg|gif|webp)$/;
 /** A conversation id as Foundry makes them: letters, digits, `_` and `-`. */
 const CONVERSATION = /^[A-Za-z0-9_-]{1,128}$/;
 
-function folder(conversationId: string): string {
+/** Where a conversation's images are. */
+export function imagesDir(conversationId: string): string {
   if (!CONVERSATION.test(conversationId)) throw new Error(`Not a conversation id: ${conversationId}`);
   return statePath("images", conversationId);
 }
@@ -29,7 +30,7 @@ function folder(conversationId: string): string {
 /** Keeps a copy of an image the agent looked at; returns the name a client asks for it by. */
 export async function keepImage(conversationId: string, bytes: Uint8Array, mediaType: KeptImageType): Promise<string> {
   const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${EXTENSIONS[mediaType]}`;
-  const dir = folder(conversationId);
+  const dir = imagesDir(conversationId);
   await mkdir(dir, { recursive: true });
   // Written whole, then moved into place: a reader never sees half an image.
   const temporary = join(dir, `.${name}.${process.pid}.tmp`);
@@ -42,7 +43,7 @@ export async function keepImage(conversationId: string, bytes: Uint8Array, media
 export async function readKeptImage(conversationId: string, name: string): Promise<{ mediaType: KeptImageType; bytes: Buffer } | undefined> {
   if (!NAME.test(name) || !CONVERSATION.test(conversationId)) return undefined;
   try {
-    const bytes = await readFile(join(folder(conversationId), name));
+    const bytes = await readFile(join(imagesDir(conversationId), name));
     return { mediaType: TYPES[name.slice(name.lastIndexOf(".") + 1)]!, bytes };
   } catch {
     return undefined;

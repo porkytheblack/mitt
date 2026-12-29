@@ -1,0 +1,69 @@
+/* ── Settings: what is kept on the disk ─────────────────────────────────── */
+
+.stored-size {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+b.stored-size {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.stored .offer-main {
+  padding: 11px 18px;
+}
+
+.stored .offer-about {
+  overflow-wrap: anywhere;
+}
+
+.stored-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+
+.stored-going {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 4px 14px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  font-size: 13px;
+}
+
+.stored-going li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.stored-going li > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stored-unsaved {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  overflow-y: auto;
+  margin: 4px 14px 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--sun) 18%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

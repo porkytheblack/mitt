@@ -16,6 +16,7 @@ import { PluginHost } from "./plugin-host.js";
 import type { DaemonEvent, DaemonPlugin } from "./plugin.js";
 import { StandingAgents } from "./standing-agents.js";
 import { daemonPaths, prepareHome, removeInfo, settleToken, writeInfo, type DaemonPaths } from "./state.js";
+import { Storage } from "./storage/index.js";
 import { Threads } from "./threads.js";
 import { Turns } from "./turns.js";
 
@@ -114,6 +115,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const standing = new StandingAgents(runtime, options.app.standing ?? []);
     await standing.prepare();
     const driving: Driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins, standing, tellingDir: paths.telling, log });
+    const storage = new Storage({ home: paths.home, app: options.app, runtime, instances, threads, plugins, driving, runs, events });
     await plugins.start();
     cleanups.push(() => plugins.stop());
     await driving.resume();
@@ -137,7 +139,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const startedAt = new Date().toISOString();
     const server = createServer(
       createHandler(
-        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, foundry, ...(application.terminals ? { terminals: runtime.terminals } : {}), callBytes: messageBytes, log, stop: () => void stop() },
+        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, storage, foundry, ...(application.terminals ? { terminals: runtime.terminals } : {}), callBytes: messageBytes, log, stop: () => void stop() },
         token,
       ),
     );

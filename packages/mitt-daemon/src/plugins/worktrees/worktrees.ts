@@ -3,7 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { InvalidRequestError } from "../../errors.js";
 import { folderName, freeBranch, ProjectRepo, READ_ONLY, runGit } from "../../git/index.js";
 import { pathKey } from "../../names.js";
-import type { PluginContext, ProvisionedWorkspace, ProvisionRequest, ThreadBranch, Workspace } from "../../plugin.js";
+import type { Kept, PluginContext, ProvisionedWorkspace, ProvisionRequest, ThreadBranch, Workspace } from "../../plugin.js";
 import { byThread, Records } from "../../records.js";
 
 /** What the plugin remembers about a worktree it made: enough to give it back and to clean it up. */
@@ -98,6 +98,12 @@ export class Worktrees {
       conversationId: threadId,
     });
     return provisioned(record);
+  }
+
+  /** The folder of the worktree with this root. */
+  async keeps(root: string): Promise<Kept[]> {
+    const record = await this.recordAt(root);
+    return record ? [{ path: record.path }] : [];
   }
 
   /** Removes the worktree of a thread that is gone. Workspaces this plugin didn't make are left alone. */

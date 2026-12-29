@@ -563,6 +563,16 @@ While something runs, the web page says so over the message box: what it is, for
 
 A session may have six of these at a time. They stop when you put the session in the archive and when the daemon stops. In a sandbox, one also stops after 30 minutes without a turn, so the sandbox can sleep; its ports can't be reached from this computer.
 
+## Making room
+
+Settings › Storage on the web page shows what Mitt takes on the disk, how much is free, and what there is to clear out:
+
+- **The archive**: sessions you put away. A folder that Mitt made for one goes with it, unless another session that isn't archived works there.
+- **Folders Mitt made**: those for sessions that were given none, and copies of repositories. They go with every file and session in them.
+- **Your own folders**: these are never deleted. What goes is what Mitt keeps of its sessions there.
+
+Choose some or all of them, and Mitt says once more what goes, and which hold changes that aren't committed or commits that weren't sent. Then it is deleted for good: conversations, results, uploads, snapshots and worktrees. Commits in your own folders stay on their branches. A session at work has to be stopped first. What stays are the calls you were asked to approve, in the daemon's records, and what a migration once copied to `backups/`.
+
 ## An agent of your own
 
 Beside the sessions there is one agent that is yours rather than a project's. It is at the top of the web page's sidebar, and you have one conversation with it that goes on. Write to it as to a person: "have the shop's failing test fixed", "remind me on Monday to call the printer", "what is still open?".

@@ -24,6 +24,8 @@ export interface SessionsState {
   readonly asks: ReadonlyMap<string, Approval>;
   /** Answers one for the person. */
   readonly answer: (approvalId: string, decision: "approve" | "deny") => Promise<void>;
+  /** Those that were deleted since the page opened, here or elsewhere. */
+  readonly deleted: ReadonlySet<string>;
   readonly refresh: () => void;
   /** Shows a session as it now is (just created, renamed) without waiting for the daemon: in its place, or first. */
   readonly put: (session: ListedSession) => void;
@@ -41,6 +43,7 @@ const byId = (approvals: ReadonlyArray<Approval>): Map<string, Approval> => new 
 export function useSessions(hub: EventHub): SessionsState {
   const [sessions, setSessions] = useState<ReadonlyArray<ListedSession>>();
   const [asks, setAsks] = useState<ReadonlyMap<string, Approval>>(new Map());
+  const [deleted, setDeleted] = useState<ReadonlySet<string>>(new Set());
   /** How many came or were answered since the page opened: a list read across one of them is out of date. */
   const news = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -60,6 +63,12 @@ export function useSessions(hub: EventHub): SessionsState {
     api.pendingApprovals().then((approvals) => setAsks((map) => new Map([...byId(approvals), ...map])), () => undefined);
     const offEvents = hub.subscribe((event) => {
       if (CHANGES(event.type)) refresh();
+      if (event.type === "thread.removed" && typeof event.data.conversationId === "string") {
+        const { conversationId } = event.data;
+        setDeleted((ids) => new Set(ids).add(conversationId));
+        setSessions((list) => list?.filter(({ id }) => id !== conversationId));
+        refresh();
+      }
       if (event.type === "agent.foundry.approval.requested") {
         const approval = event.data as unknown as Approval;
         news.current++;
@@ -101,5 +110,5 @@ export function useSessions(hub: EventHub): SessionsState {
 
   const waiting = useMemo(() => new Set([...asks.values()].map(({ conversationId }) => conversationId)), [asks]);
   const listed = useMemo(() => (sessions ?? []).filter((session) => !isAway(session, waiting)), [sessions, waiting]);
-  return { sessions, listed, waiting, asks, answer, refresh, put, archive };
+  return { sessions, listed, waiting, asks, answer, deleted, refresh, put, archive };
 }

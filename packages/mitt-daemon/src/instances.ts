@@ -6,6 +6,7 @@ import { InvalidRequestError, NotFoundError } from "./errors.js";
 import { InTurn } from "./in-turn.js";
 import type { PluginHost } from "./plugin-host.js";
 import type { TrustItem, Workspace } from "./plugin.js";
+import { REMOVED_NAME, isRemoved, removedContext } from "./removed.js";
 import { newFolder, rootOf, type Opening } from "./roots.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
 import type { Thread } from "./threads.js";
@@ -156,6 +157,15 @@ export class Instances {
     );
   }
 
+  /** Forgets a project, and what was allowed and set there: opened again, it is a new one. */
+  async remove(id: string): Promise<void> {
+    await this.changes.run(id, async () => {
+      await this.get(id);
+      await this.runtime.configureAgent(id, { name: REMOVED_NAME, context: removedContext() });
+      this.summarised.delete(id);
+    });
+  }
+
   async isTrusted(instanceId: string, key: string): Promise<boolean> {
     const instance = (await this.list()).find((item) => item.id === instanceId);
     return instance ? trustedKeys(instance.agent).has(key) : false;
@@ -181,18 +191,16 @@ export class Instances {
 
   private async create(id: string, root: string, more: { readonly made?: true } = {}): Promise<AgentInstance> {
     const made = (await this.app.createInstance?.(root)) ?? {};
-    return this.runtime.createAgent(this.app.route, {
-      id,
-      workspaceId: "local",
-      name: made.name ?? basename(root),
-      context: { ...made.context, ...more, root },
-    });
+    const about = { name: made.name ?? basename(root), context: { ...made.context, ...more, root } };
+    // One that was deleted has the place still.
+    const before = (await this.runtime.listAgentInstances(this.app.route)).some((agent) => agent.id === id);
+    return before ? this.runtime.configureAgent(id, about) : this.runtime.createAgent(this.app.route, { id, workspaceId: "local", ...about });
   }
 }
 
 export function toInstance(agent: AgentInstance): ProjectInstance | undefined {
   const root = agent.context.root;
-  if (typeof root !== "string") return undefined;
+  if (typeof root !== "string" || isRemoved(agent.context)) return undefined;
   return { id: agent.id, root, name: agent.name ?? basename(root), ...(agent.context.made === true ? { made: true as const } : {}), agent };
 }
 

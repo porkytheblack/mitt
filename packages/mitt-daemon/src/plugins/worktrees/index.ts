@@ -26,6 +26,7 @@ export function worktreesPlugin(): DaemonPlugin {
     async provision(request) {
       return started().provision(request);
     },
+    keeps: async ({ root }) => started().keeps(root),
     async release(workspace) {
       await started().release(workspace);
     },

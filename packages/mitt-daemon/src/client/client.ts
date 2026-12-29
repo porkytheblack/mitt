@@ -15,6 +15,7 @@ import type { TurnStatus } from "../plugin.js";
 import type { Opening } from "../roots.js";
 import { daemonPaths, readInfo, readToken, type DaemonInfo } from "../state.js";
 import type { StandingState } from "../standing-agents.js";
+import type { StorageReport } from "../storage/index.js";
 import type { NewThread, Thread, ThreadSummary } from "../threads.js";
 import { Connection, DaemonError, UnreachableError, jsonIn, reading, type ConnectionOptions } from "./connection.js";
 
@@ -105,6 +106,21 @@ export class DaemonClient {
   /** Every project's threads, newest first, each marked when a run of it is under way. */
   recentThreads(limit?: number): Promise<ThreadSummary[]> {
     return this.request("GET", `/daemon/threads${limit === undefined ? "" : `?limit=${limit}`}`);
+  }
+
+  /** What the daemon keeps for each project and thread, and how much it takes. It measures them now, which takes a while with much in them. */
+  storage(signal?: AbortSignal): Promise<StorageReport> {
+    return this.request("GET", "/daemon/storage", undefined, signal);
+  }
+
+  /** Deletes a thread and all that is kept for it, for good. One that is at work has to be stopped first. */
+  async removeThread(threadId: string): Promise<void> {
+    await this.request("DELETE", `/daemon/threads/${encodeURIComponent(threadId)}`);
+  }
+
+  /** Deletes a project's threads and what is kept for it, for good, and its folder when the daemon made that. The person's own folders stay. */
+  async removeInstance(instanceId: string): Promise<void> {
+    await this.request("DELETE", `/daemon/instances/${encodeURIComponent(instanceId)}`);
   }
 
   /** A thread's runs, oldest first, including those from before the daemon last restarted. */

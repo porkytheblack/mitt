@@ -122,6 +122,18 @@ export class Telling {
     }
   }
 
+  /** The thread is gone: nobody is told of it any more, and it is told of nothing. */
+  async forget(threadId: string): Promise<void> {
+    const watches = await this.watches.all(() => undefined);
+    const its = watches.filter(({ to }) => to.conversationId === threadId).map((watch) => watch.threadId);
+    for (const watched of new Set([threadId, ...its])) {
+      await this.changes.run(watched, async () => {
+        this.looking.get(watched)?.abort();
+        await this.watches.remove(watched);
+      });
+    }
+  }
+
   /** The same news has the same id, so it is told once however often this is tried. */
   private async tell(to: Watch["to"], { instanceId, threadId, title, state, run }: ThreadState, approvals: ReadonlyArray<string>): Promise<void> {
     const id = createHash("sha256").update(JSON.stringify([threadId, run?.id, state, approvals])).digest("hex").slice(0, 32);

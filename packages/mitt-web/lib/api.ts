@@ -33,6 +33,7 @@ import type { PullDraft, Repository, RepositoryHost, SessionRepository } from ".
 import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
+import type { StorageReport } from "./storage";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, WrittenKind } from "./setup";
 
 /** Everything goes through the web front's own server, which adds the daemon's token. */
@@ -275,6 +276,12 @@ export const api = {
       event: { id: eventId, source: PERSON_SOURCE, content: message, metadata: { mode } },
       policy: { whenIdle: "wake" },
     })),
+  // ── What there is on the disk (lib/storage.ts) ──────────────────────────
+  storage: () => call<StorageReport>("/daemon/storage"),
+  /** For good, with all that is kept for it. */
+  deleteSession: (sessionId: string) => call<unknown>(`/daemon/threads/${enc(sessionId)}`, { method: "DELETE" }),
+  /** For good, with its sessions, and its folder when the daemon made that. */
+  deleteProject: (projectId: string) => call<unknown>(`/daemon/instances/${enc(projectId)}`, { method: "DELETE" }),
   /** Stops what a session is doing. What was sent to it and it hasn't read is dropped, so nothing goes on by itself. */
   stopSession: (sessionId: string) => call<{ stopped: boolean }>(`/daemon/threads/${enc(sessionId)}/stop`, post({})),
   /** A session's runs, oldest first, from the daemon's record: those from before it last restarted too. */

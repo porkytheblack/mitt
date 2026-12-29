@@ -11,7 +11,9 @@ import { settingsTrustItem, trustedKeys } from "../project/trust.js";
 import { APP_NAME, MODE_SETTING, PARTNER, asPerson, modeOf } from "../protocol.js";
 import { kitSummary } from "../setup/kits.js";
 import type { ProjectSummary } from "../setup/types.js";
-import { packageDir } from "../state/paths.js";
+import { transcriptFiles } from "../state/file-store.js";
+import { imagesDir } from "../state/images.js";
+import { packageDir, scratchDir } from "../state/paths.js";
 import { aboutApproval } from "./approvals.js";
 import { mittMethods } from "./methods/index.js";
 import { mittMigrations } from "./migrations.js";
@@ -41,6 +43,8 @@ export const mittApp: DaemonApp = {
     const budget = demoContext().demo ? { compactAt: DEFAULT_COMPACT_AT } : contextBudget(config, undefined, await configuredInfo(config));
     return { ...modelsOf(config), ...budget, kit: kitSummary(kit.kit), catalogue: summarise(catalogue) };
   },
+  /** A session's transcript, the images its agent looked at, and its scratch folder on this computer. */
+  keeps: (conversationId) => [...transcriptFiles(conversationId), imagesDir(conversationId), scratchDir(conversationId)],
   /** A message that joins a turn is the person's own words, whoever sent it for them. */
   joining: ({ settings, context }) => asPerson(modeOf(context?.mode) ?? modeOf(settings[MODE_SETTING]) ?? "build"),
   aboutApproval,

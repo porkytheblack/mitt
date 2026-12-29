@@ -98,8 +98,10 @@ export function repositoriesPlugin({ hosts, folder }: RepositoriesOptions): Daem
     async onTurnEnd({ runId }) {
       started().checkouts.turnEnded(runId);
     },
-    async release({ threadId }) {
+    keeps: async ({ threadId, root }) => (threadId ? [] : started().checkouts.keeps(root)),
+    async release({ threadId, root }) {
       if (threadId) await started().branches.forget(threadId);
+      else await started().checkouts.forget(root);
     },
     methods: {
       hosts: async (_params, { signal }) => Promise.all(hosts.map(async (host): Promise<HostState> => ({ name: host.name, title: host.title, ...(await host.signIn(signal)) }))),

@@ -13,7 +13,7 @@ export const ARCHIVED_SETTING = "archived";
 export const isArchived = ({ settings }: Pick<Session, "settings">): boolean => settings?.[ARCHIVED_SETTING] === true;
 
 /** Whether a session is left out of the lists: archived, and neither at work nor waiting for the person. */
-export const isAway = (session: ListedSession, waiting: ReadonlySet<string>): boolean => isArchived(session) && !session.running && !waiting.has(session.id);
+export const isAway = (session: Pick<ListedSession, "id" | "settings" | "running">, waiting: ReadonlySet<string>): boolean => isArchived(session) && !session.running && !waiting.has(session.id);
 
 const DAY = 86_400_000;
 const HEADINGS = ["Pinned", "Today", "Yesterday", "This week", "Earlier"] as const;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -7,7 +7,9 @@ import type { DaemonApp, ProjectInstance } from "mitt-daemon";
 import { mittApp } from "../src/daemon/app.js";
 import { MODE_SETTING, PROMPT_BLOCKED_EVENT, REVIEW_EVENT } from "../src/protocol.js";
 import type { ProjectSummary } from "../src/setup/types.js";
-import { uploadsDir } from "../src/state/paths.js";
+import { FileStore } from "../src/state/file-store.js";
+import { keepImage } from "../src/state/images.js";
+import { scratchDir, uploadsDir } from "../src/state/paths.js";
 
 /*
  * Folders that aren't there: in the temporary one, which Mitt counts as
@@ -132,4 +134,23 @@ describe("a message that joins a turn", () => {
     assert.equal(modeFor({}), "build");
     assert.equal(modeFor({ [MODE_SETTING]: "yolo" }, { mode: "root" }), "build");
   });
+});
+
+test("all that Mitt writes for a session is named, for the daemon to delete with it", async () => {
+  const { MITT_HOME: usual } = process.env;
+  process.env.MITT_HOME = join(scratch, "home");
+  try {
+    const [gone, stays] = ["conversation_gone", "conversation_stays"];
+    for (const id of [gone, stays]) {
+      await (await FileStore.open(id)).appendMessages([{ sender: "user", text: `hello from ${id}` }]);
+      await keepImage(id, new Uint8Array([1, 2, 3]), "image/png");
+    }
+    assert.ok(mittApp.keeps!(gone).includes(scratchDir(gone)));
+    for (const path of mittApp.keeps!(gone)) await rm(path, { recursive: true, force: true });
+    const left = (await readdir(join(scratch, "home"), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+    assert.ok(left.length > 0);
+    for (const path of left) assert.ok(mittApp.keeps!(stays).some((kept) => path.startsWith(kept)), `${path} is the other session's`);
+  } finally {
+    process.env.MITT_HOME = usual;
+  }
 });

@@ -164,6 +164,14 @@ export interface ServedFile {
 export type FileMethod = (query: FileQuery, call: CallContext) => Promise<ServedFile>;
 export type UploadMethod = (query: FileQuery, body: Readable, call: CallContext) => Promise<unknown>;
 
+/** A file or folder on this computer that is there for a thread, or for a project, alone. */
+export interface Kept {
+  /** Absolute. */
+  readonly path: string;
+  /** What of it is nowhere else and somebody may miss, such as "changes that aren't committed". */
+  readonly unsaved?: string;
+}
+
 export interface DaemonPlugin {
   /** Lowercase, unique: the prefix of its methods and events. */
   readonly name: string;
@@ -200,7 +208,13 @@ export interface DaemonPlugin {
   beforeThread?(request: ProvisionRequest): Promise<string | void>;
   /** Makes a thread's workspace of `request.kind`, or returns undefined when this plugin doesn't make that kind. */
   provision?(request: ProvisionRequest): Promise<ProvisionedWorkspace | undefined>;
-  /** The thread that owned this provisioned workspace is gone. */
+  /**
+   * What the plugin keeps on this computer for the workspace's thread alone;
+   * without a `threadId`, for the project itself. Clients see how large it is,
+   * and the daemon deletes it with the thread or the project, after `release`.
+   */
+  keeps?(workspace: Workspace): Promise<ReadonlyArray<Kept>>;
+  /** The workspace's thread is gone, whoever made the workspace; without a `threadId`, the project is. */
   release?(workspace: Workspace): Promise<void>;
   /** The commits of the thread that this plugin made the workspace for, when that has the code to itself. */
   branchOf?(workspace: Workspace): Promise<ThreadBranch | undefined>;

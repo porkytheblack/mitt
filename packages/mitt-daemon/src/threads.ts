@@ -6,6 +6,7 @@ import { InTurn } from "./in-turn.js";
 import { threadWorkspaceOf, type Instances, type ThreadWorkspace } from "./instances.js";
 import type { PluginHost } from "./plugin-host.js";
 import type { ProvisionRequest } from "./plugin.js";
+import { REMOVED_NAME, isRemoved, removedContext } from "./removed.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
 
 /** A thread as clients see it: a conversation in a project, and where it works. */
@@ -58,8 +59,7 @@ export class Threads {
 
   /** Newest first. */
   async list(instance: ProjectInstance): Promise<Thread[]> {
-    const conversations = await this.runtime.listConversations(instance.id);
-    return [...conversations]
+    return (await this.conversations(instance))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
       .map((conversation) => this.toThread(instance, conversation));
   }
@@ -84,7 +84,7 @@ export class Threads {
   }
 
   async get(instance: ProjectInstance, threadId: string): Promise<Conversation> {
-    const found = (await this.runtime.listConversations(instance.id)).find((conversation) => conversation.id === threadId);
+    const found = (await this.conversations(instance)).find((conversation) => conversation.id === threadId);
     if (!found) throw new NotFoundError(`No thread ${threadId} in ${instance.name}.`);
     return found;
   }
@@ -94,7 +94,7 @@ export class Threads {
     const instances = await this.instances.list();
     const owner = instances.find(({ id }) => id === this.owners.get(threadId));
     for (const instance of owner ? [owner] : instances) {
-      const found = (await this.runtime.listConversations(instance.id)).find((conversation) => conversation.id === threadId);
+      const found = (await this.conversations(instance)).find((conversation) => conversation.id === threadId);
       if (!found) continue;
       this.owners.set(threadId, instance.id);
       return { instance, thread: this.toThread(instance, found) };
@@ -135,6 +135,19 @@ export class Threads {
       const settings = mergeSettings(settingsOf(conversation.context), changes);
       return this.toThread(instance, await this.runtime.updateConversation(instance.id, threadId, { context: { ...conversation.context, settings } }));
     });
+  }
+
+  /** Forgets a thread. Foundry deletes no conversation, so one without a name or anything in it stays in its data. */
+  async remove(instance: ProjectInstance, threadId: string): Promise<void> {
+    await this.changes.run(threadId, async () => {
+      await this.get(instance, threadId);
+      await this.runtime.updateConversation(instance.id, threadId, { title: REMOVED_NAME, context: removedContext() });
+      this.owners.delete(threadId);
+    });
+  }
+
+  private async conversations(instance: ProjectInstance): Promise<Conversation[]> {
+    return (await this.runtime.listConversations(instance.id)).filter(({ context }) => !isRemoved(context));
   }
 
   private toThread(instance: ProjectInstance, conversation: Conversation): Thread {

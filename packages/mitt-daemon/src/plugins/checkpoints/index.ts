@@ -1,4 +1,4 @@
-import type { DaemonPlugin } from "../../plugin.js";
+import type { DaemonPlugin, Workspace } from "../../plugin.js";
 import { Checkpoints, DEFAULT_RETENTION, type Retention } from "./checkpoints.js";
 import { diffParams, listParams, undoParams } from "./params.js";
 
@@ -41,6 +41,14 @@ export function checkpointsPlugin(options: { readonly retention?: Partial<Retent
       const summary = await started().end(turn);
       return summary && { checkpoint: summary };
     },
+    async keeps(workspace) {
+      return isShared(workspace) ? [] : [{ path: started().folderOf(workspace.root) }];
+    },
+    async release(workspace) {
+      const { root, threadId } = workspace;
+      if (threadId && isShared(workspace)) await started().forgetThread(root, threadId);
+      else await started().close(root);
+    },
     methods: {
       async list(params) {
         const { root, threadId } = listParams(params);
@@ -57,3 +65,6 @@ export function checkpointsPlugin(options: { readonly retention?: Partial<Retent
     },
   };
 }
+
+/** Whether a thread's files are its project's, whose other threads' turns are among its own. */
+const isShared = ({ threadId, root, projectRoot, elsewhere }: Workspace): boolean => elsewhere === true || (threadId !== undefined && root === projectRoot);

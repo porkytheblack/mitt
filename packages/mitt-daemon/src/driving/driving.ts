@@ -184,6 +184,18 @@ export class Driving {
     return this.asked.run(threadId, async () => ({ stopped: await stopThread(runtime, this.looks, threadId) }));
   }
 
+  /** Ends a thread that isn't at work: what it waits for is void, nobody is told of it any more, and `remove` does the rest before anything else is asked of it. */
+  async end(threadId: string, remove: () => Promise<void>): Promise<void> {
+    const { runtime } = this.services;
+    await this.asked.run(threadId, async () => {
+      if ((await this.looks.live(threadId)).length) throw new InvalidRequestError("It is at work. Stop it first.");
+      await stopThread(runtime, this.looks, threadId);
+      await this.telling.forget(threadId);
+      this.wants.keep(threadId, new Set());
+      await remove();
+    });
+  }
+
   /** How a thread stands; with `waiting`, once it stops working or needs someone, or the time is up. */
   async state(threadId: string, waiting?: Waiting): Promise<ThreadState> {
     const { runtime, threads } = this.services;

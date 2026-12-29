@@ -84,6 +84,17 @@ export function useStart(place: Place, { listed, sessions }: Pick<SessionsState,
     api.projects().then(setProjects, () => undefined);
   }, []);
   useEffect(readProjects, [readProjects]);
+  // A project that was deleted is no place to start in: its folder may be gone.
+  useEffect(
+    () =>
+      hub.subscribe(({ type, data }) => {
+        if (type !== "project.removed") return;
+        const removed = projects.find(({ id }) => id === data.agentId)?.root;
+        setProjects((all) => all.filter(({ id }) => id !== data.agentId));
+        if (removed) setChosen((current) => (current !== NEW_FOLDER && current?.root === removed ? NEW_FOLDER : current));
+      }),
+    [hub, projects],
+  );
 
   const asked = place.kind === "new" ? place.projectId : null;
   useEffect(() => {

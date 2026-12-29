@@ -47,6 +47,8 @@ export interface DaemonApp {
   describe?(instance: ProjectInstance): Promise<Readonly<Record<string, unknown>>>;
   /** What in the project the app itself waits on the person for: its MCP servers, hooks, settings that widen permissions. */
   trustItems?(instance: ProjectInstance): Promise<ReadonlyArray<TrustItem>>;
+  /** What the app keeps on this computer for a thread, such as its transcript: absolute paths, which the daemon deletes with the thread. */
+  keeps?(threadId: string): ReadonlyArray<string>;
   /**
    * How a message sent to a turn under way reaches its agent: as an event from
    * this source, with what the app needs to know of it. `context` is what the

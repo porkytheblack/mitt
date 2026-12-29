@@ -39,6 +39,7 @@ export function outputsPlugin(): DaemonPlugin {
       results = new Results(home, await Drafts.open(join(home, ".drafts")), emit);
     },
     threadState: async (threadId) => ({ ...(await started().list(threadId)) }),
+    keeps: async ({ threadId }) => (threadId ? [{ path: started().folderOf(threadId) }] : []),
     expecting(expects) {
       const asked = readExpectations(expects);
       return async (threadId) => void (await started().expect(threadId, asked, { anew: true }));
