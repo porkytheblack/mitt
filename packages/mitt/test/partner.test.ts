@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { z } from "zod";
 import { DaemonError, type ThreadNews, type ThreadState } from "mitt-daemon/client";
@@ -10,6 +12,7 @@ import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
 import { memoryOf } from "../src/partner/memory.js";
 import { preferencesOf } from "../src/partner/preferences.js";
+import { knownSkills } from "../src/partner/skills.js";
 import type { Listener } from "../src/mcp/say.js";
 import { toolsFor, type Setting } from "../src/mcp/tools.js";
 import { PREFERENCES_SOURCE } from "../src/protocol.js";
@@ -172,6 +175,52 @@ describe("the tools it drives sessions with", () => {
   });
 });
 
+describe("the skills its sessions have", () => {
+  const skills = [{ name: "review", about: "Reads a change for mistakes." }, { name: "design:critique", about: "" }];
+  const setting = { approve: true, mode: "auto", where: "this computer", folders: { told: "" }, makesFolders: true, isTold: true, skills: new Set(skills.map(({ name }) => name)) } as unknown as Setting;
+  /** Calls a tool, and answers with the words the session got. */
+  const said = async (tool: string, given: object, of: Setting = setting) => {
+    const got: string[] = [];
+    const mitt = {
+      start: async ({ message, title }: { message: string; title: string }) => (got.push(message, title), { id: "s1" }),
+      session: () => ({ send: async (message: string) => (got.push(message), {}) }),
+    };
+    const { takes, run } = toolsFor(of).find(({ name }) => name === tool)!;
+    await run(z.strictObject(takes).parse(given), { mitt, roots: {}, approve: true, signal: new AbortController().signal } as unknown as Parameters<typeof run>[1]);
+    return got;
+  };
+
+  test("go with the work it hands over, as the person would write them", async () => {
+    assert.deepEqual(await said("mitt_start", { message: "Look at the login.", skill: "review" }), ["/review Look at the login.", "Look at the login."]);
+    assert.deepEqual(await said("mitt_send", { session: "s1", message: "Now the page.", skill: "/design:critique" }), ["/design:critique Now the page."]);
+    assert.deepEqual(await said("mitt_send", { session: "s1", message: "Go on." }), ["Go on."]);
+    await assert.rejects(said("mitt_start", { message: "Look.", skill: "reviews" }), /no skill called "reviews"/);
+    await assert.rejects(said("mitt_start", { message: "Look.", skill: "review" }, { ...setting, skills: undefined }), /skill/, "one that was told of none can't name one");
+  });
+
+  test("are before it by name, with what each is for", () => {
+    const told = (of?: typeof skills) => partnerPrompt(preferencesOf({ name: "Mitt", settings: {} }), { skills: of });
+    assert.match(told(skills), /name it in skill of mitt_start or mitt_send[^]*\n {2}review: Reads a change for mistakes\.\n {2}design:critique\n/);
+    assert.doesNotMatch(told(), /Skills:|undefined/);
+  });
+
+  test("are the person's own, in a few words each, without those they switched off", async (t) => {
+    await scene(t);
+    const put = async (name: string, description: string) => {
+      const folder = join(process.env.XDG_CONFIG_HOME!, "mitt", "skills", name);
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, "SKILL.md"), `---\nname: ${name}\ndescription: ${description}\n---\nDo it well.\n`);
+    };
+    await put("letters", "Writes letters. Use it for anything with a stamp.");
+    await put("maps", `Draws ${"very ".repeat(40)}large maps`);
+    await put("old", "Not wanted any more.");
+    const known = await knownSkills({ off: { skills: ["old"] } });
+    assert.deepEqual(known.map(({ name }) => name).sort(), ["letters", "maps"]);
+    assert.equal(known.find(({ name }) => name === "letters")!.about, "Writes letters.");
+    assert.match(known.find(({ name }) => name === "maps")!.about, /^Draws very [^]{80,110} very…$/);
+  });
+});
+
 describe("the web, for the person's agent", () => {
   const tools = (web: WebConfig, now: WebConfig = web) => new Map(partnerWebTools({ config: { web }, redact: (text) => text.replaceAll("sam-secret", "[redacted]") }, async () => ({ web: now })).map((tool) => [tool.name, tool]));
   const use = (tool: { do: (...call: never[]) => Promise<{ status: string; message?: string }> } | undefined, input: object) => tool!.do(...([input, undefined, undefined, undefined] as never[]));
@@ -205,7 +254,7 @@ describe("the web, for the person's agent", () => {
   });
 
   test("its instructions speak only of what is there", () => {
-    const told = (web?: WebConfig) => partnerPrompt(preferencesOf({ name: "Mitt", settings: {} }), web);
+    const told = (web?: WebConfig) => partnerPrompt(preferencesOf({ name: "Mitt", settings: {} }), { web });
     for (const web of [undefined, { allow: ["a.example"] }]) assert.doesNotMatch(told(web), /Finding things out|web_search|x_search|undefined/);
     assert.match(told({ services: { x: { apiKey: "k" } } }), /x_search[^]*reading a site that isn't on their list\. You can't/);
     assert.match(told({ services: { parallel } }), /research_start[^]*, and each longer research\./);

@@ -1,5 +1,5 @@
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
-import { DaemonError } from "mitt-daemon/client";
+import { DaemonError, titleOf } from "mitt-daemon/client";
 import { z } from "zod";
 import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
@@ -47,6 +47,8 @@ export interface Setting {
   readonly workplace?: Workplace;
   /** The mode a session starts in when the driver doesn't say. Default: build. */
   readonly mode?: Mode;
+  /** The names of the skills and commands the driver was told of, and may have a session work by. */
+  readonly skills?: ReadonlySet<string>;
   /** The driver is one of Mitt's own agents, which the daemon tells how its sessions get on. */
   readonly isTold?: boolean;
 }
@@ -102,6 +104,18 @@ const projects = ({ where, project }: Setting): Tool => tool({
   },
 });
 
+const skill = z.string().min(1).optional().describe("A skill it is to work by, by its name: its instructions go with the message");
+/** Offered only to a driver that was told of some. As it is optional, a call reads the same without it. */
+const skillOf = ({ skills }: Setting): { readonly skill: typeof skill } => (skills?.size ? { skill } : ({} as { readonly skill: typeof skill }));
+
+/** The message as the person would write it, with the skill in front that it is to be done by. */
+function bySkill(text: string, asked: string | undefined, { skills }: Setting): string {
+  if (asked === undefined) return text;
+  const name = asked.replace(/^\//, "");
+  if (!skills?.has(name)) throw new Error(`There is no skill called ${quoted(name)}. Give its name as you were told it, or leave it out.`);
+  return `/${name} ${text}`;
+}
+
 const modes = ({ approve }: Setting) => z.enum(approve ? ["build", "plan", "auto"] : ["build", "plan"]).optional();
 const about = (setting: Setting): string =>
   `build changes files, and asks before what it can't check; plan only reads, and answers with a plan${setting.approve ? `; auto has a reviewer answer what build would ask, and leaves the rest to ${mayAnswer(setting) ? "you" : "your user"}` : ""}`;
@@ -118,6 +132,7 @@ const start = (setting: Setting): Tool => tool({
   annotations: WORKS,
   takes: {
     message: message.describe("What to do, with all its agent needs to know: it sees nothing of your conversation"),
+    ...skillOf(setting),
     project: z.string().min(1).optional().describe(`The folder to work in${defaultProject(setting)}`),
     create: z.boolean().optional().describe("Makes the folder when it isn't there"),
     kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
@@ -127,12 +142,13 @@ const start = (setting: Setting): Tool => tool({
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
     workspace: z.enum(WORKPLACES).optional().describe(`Where it works. Default: ${setting.workplace ?? "project"}. project: in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. The last two take a git repository: it starts from the last commit, and what it does ends up on a branch of its own`),
   },
-  async run({ project = setting.project, workspace, mode = setting.mode, files: paths, ...work }, { mitt, roots, signal }) {
+  async run({ project = setting.project, workspace, mode = setting.mode, files: paths, skill: by, message: text, ...work }, { mitt, roots, signal }) {
     if (project === undefined && !setting.makesFolders) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
     // There is nothing in it yet that a worktree or a sandbox could start from.
     const isNew = project === undefined || work.create === true;
+    const asked = bySkill(text, by, setting);
     try {
-      const { id } = await mitt.start({ ...work, mode, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
+      const { id } = await mitt.start({ ...work, title: work.title ?? titleOf(text), message: asked, mode, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
       return `Session ${quoted(id)} is at work. ${hearing(setting)}`;
     } catch (error) {
       if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });
@@ -149,12 +165,13 @@ const send = (setting: Setting): Tool => tool({
   takes: {
     session,
     message,
+    ...skillOf(setting),
     files,
     expects: expects.optional().describe("What it is to hand over from now on, instead of what was asked of it before"),
     mode: modes(setting).describe(`Default: the one it is in. ${about(setting)}`),
   },
-  async run({ session: id, message: text, files: paths, ...more }, { mitt, signal }) {
-    const { joined, leftAuto } = await mitt.session(id).send(text, { ...more, files: paths?.map((path) => setting.folders.file(path)), signal });
+  async run({ session: id, message: text, skill: by, files: paths, ...more }, { mitt, signal }) {
+    const { joined, leftAuto } = await mitt.session(id).send(bySkill(text, by, setting), { ...more, files: paths?.map((path) => setting.folders.file(path)), signal });
     return [
       joined ? "It is at work already, and its agent reads this at its next step." : "It is at work on this.",
       ...(leftAuto ? ["It was in auto mode, which is only for who may answer for the user, so it is in build mode now: what it can't check asks them."] : []),

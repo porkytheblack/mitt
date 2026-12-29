@@ -40,7 +40,10 @@ export default defineAgent({
     meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
     return mittModel(config, undefined, { model: id, thinking, info });
   },
-  systemPrompt: async (_agent, { agentInstance }) => partnerPrompt(preferencesIn(agentInstance), (await readUserConfig()).web),
+  systemPrompt: async (_agent, ctx) => {
+    const { config, skills } = await partnerContext(ctx);
+    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, skills });
+  },
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx.runId),
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],

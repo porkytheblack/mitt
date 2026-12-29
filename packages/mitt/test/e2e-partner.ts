@@ -225,6 +225,18 @@ try {
     await idle();
   });
 
+  await check("it hands work over with the skill it is to be done by", async () => {
+    const folder = join(process.env.XDG_CONFIG_HOME!, "mitt", "skills", "letters");
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), "---\nname: letters\ndescription: Writes letters.\n---\nBegin with the date.\n");
+    const [, done] = await after(2, () => say("Make a letter to the landlord by /letters", "reply"));
+    const { id, projectId, title } = done!.session!;
+    const { messages } = await client.foundry.conversationTranscript(projectId, id, { limit: 50 });
+    assert.match(JSON.stringify(messages), /asked you to use the letters skill[^]*letter to the landlord[^]*Begin with the date/);
+    assert.equal(title, "Make a letter to the landlord");
+    await idle();
+  });
+
   await check("what the person says while it works is answered too", async () => {
     const event = { id: "late-1", content: "psst", ...asPerson("build") };
     const [answer] = await after(1, () => client.foundry.emitEvent({ agentId: PARTNER, conversationId: threadId }, event, { whenIdle: "wake" }));

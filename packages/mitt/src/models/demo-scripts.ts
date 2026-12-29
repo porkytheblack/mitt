@@ -176,7 +176,9 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     const latest = /The latest sessions:[\s\S]*?\\*"([\w-]+)/.exec(results.join("\n"))?.[1];
     if (wanted) return [call("mitt_projects", {}), send("Here it is.", latest, [wanted]), ...(lastResult.includes('"status":"error"') ? [send(`I can't: ${lastResult}`)] : [])];
     const anew = /^make (.+)/is.exec(text);
-    if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
+    // By a skill, when it was told of one it is asked to use.
+    const by = /^make .+ by \/([\w:-]+)$/is.exec(text)?.[1];
+    if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text.replace(/ by \/\S+$/, ""), ...(by ? { skill: by } : {}) })];
     const sought = /^look up (.+)/is.exec(text)?.[1];
     if (sought) return [call("web_search", { query: sought }), send(`I found ${/https:[^\s\\"]+/.exec(lastResult)?.[0] ?? "nothing"}.`)];
     const page = /^read (https:\S+)/i.exec(text)?.[1];

@@ -12,6 +12,7 @@ import type { Listener } from "../../src/mcp/say.js";
 import type { Setting } from "../../src/mcp/tools.js";
 import { demoContext } from "../../src/models/demo.js";
 import { preferencesIn, preferencesOf, type PartnerPreferences } from "../../src/partner/preferences.js";
+import { knownSkills, type KnownSkill } from "../../src/partner/skills.js";
 import { readUserConfig, type MittConfig } from "../../src/project/config.js";
 import { makeRedactor, secretValues, type Redactor } from "../../src/project/redact.js";
 import { PARTNER, type Workplace } from "../../src/protocol.js";
@@ -39,6 +40,8 @@ export interface PartnerContext {
   readonly roots: Roots;
   /** What the tools that drive sessions are made for. */
   readonly setting: Setting;
+  /** What it may have a session work by. */
+  readonly skills: ReadonlyArray<KnownSkill>;
   readonly schedules: OwnSchedules;
   /** What the clock began it for, if the clock did. */
   readonly due?: "brief" | "reminder";
@@ -83,6 +86,7 @@ export async function hostDaemon(): Promise<DaemonClient> {
 
 async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
   const [client, config] = await Promise.all([hostDaemon(), readUserConfig()]);
+  const skills = await knownSkills(config);
   const link: Link = { here: true, connect: async () => client, running: async () => client };
   const scratch = scratchDir(ctx.conversationId);
   await mkdir(scratch, { recursive: true });
@@ -95,7 +99,8 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     daemon: client,
     mitt: new Mitt(link, driver, roots.choose),
     roots,
-    setting: { approve: true, answers: preferencesIn(ctx.agentInstance).answers, mode: "auto", where: "this computer", folders: await Folders.from(scratch, [scratch], uploadsDir(ctx.conversationId)), workplace: await workplace(client), makesFolders: true, isTold: true },
+    setting: { approve: true, answers: preferencesIn(ctx.agentInstance).answers, mode: "auto", where: "this computer", folders: await Folders.from(scratch, [scratch], uploadsDir(ctx.conversationId)), workplace: await workplace(client), makesFolders: true, isTold: true, skills: new Set(skills.map(({ name }) => name)) },
+    skills,
     schedules: ownSchedules(ctx),
     due: dueNow(ctx),
     preferences: () => preferencesNow(client),

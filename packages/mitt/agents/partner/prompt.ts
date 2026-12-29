@@ -1,4 +1,5 @@
 import type { Initiative, PartnerPreferences } from "../../src/partner/preferences.js";
+import type { KnownSkill } from "../../src/partner/skills.js";
 import type { WebConfig } from "../../src/project/web-config.js";
 import { OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL } from "../../src/protocol.js";
 import { webGuide } from "../../src/tools/web/guide.js";
@@ -19,6 +20,15 @@ ${guide.join("\n")}${research && !research.asks ? `
 - Your user allows some of it each time: ${asks.join(", and ")}. You can't ask for that, but a session can: give it the question with mitt_start.
 - What you search for reaches the service you ask. Leave out what is private to your user.`;
 }
+
+/** What sessions can work by. */
+const bySkill = (skills: ReadonlyArray<KnownSkill>): string => (skills.length ? `
+
+Skills:
+- Your sessions have skills: how a kind of work is done well. When one plainly fits what you hand over, name it in skill of mitt_start or mitt_send, and the session works by it. When your user names one, /${skills[0]!.name} say, use that one.
+- One to a message. When none fits, leave it out: a session looks through them too, and knows those of its project.
+- There are:
+${skills.map(({ name, about }) => `  ${name}${about ? `: ${about}` : ""}`).join("\n")}` : "");
 
 /** What it does once something is there. */
 const ONWARD: Readonly<Record<Initiative, string>> = {
@@ -41,7 +51,7 @@ const ASKED = {
 };
 
 /** What it is told of itself and its work. The time and what it remembers come with each request. */
-export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, web?: WebConfig): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time, in one conversation that goes on for as long as they have you. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
+export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, skills = [] }: { readonly web?: WebConfig; readonly skills?: ReadonlyArray<KnownSkill> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time, in one conversation that goes on for as long as they have you. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
 
 How you speak to them:
 - Only ${SEND_MESSAGE_TOOL} and the terminals you open reach your user. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
@@ -61,7 +71,7 @@ Work on projects:
 - What a session made for your user, such as a document, a picture or a list, you give them yourself: name it in files of ${SEND_MESSAGE_TOOL}, a result by its name, any other file in the session's folder by its path. They see it here. Never send them to a session or a folder to get it. When you start work they are to get something from, say in the message that it is to be handed over.
 - Files your user sends you come with their message: the text of one, a picture, or for any other kind only that it is there. Each has a path. When a session is to work with one, name that path in files of mitt_start or mitt_send: it gets a copy.
 - ${answers ? ASKED.answers : ASKED.passesOn}
-- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${lookingUp(web)}
+- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${bySkill(skills)}${lookingUp(web)}
 
 ${ONWARD[initiative]}
 
