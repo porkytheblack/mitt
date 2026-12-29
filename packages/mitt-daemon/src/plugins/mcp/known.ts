@@ -15,6 +15,8 @@ export interface KnownServer {
   readonly listedAt?: string;
   /** Why it last failed, until it answers again. */
   readonly problem?: string;
+  /** When it turned the daemon away as somebody it doesn't know, until it answers again. */
+  readonly signInAt?: string;
 }
 
 /** A definition nobody has used for this long is forgotten: changing one gives it another key, and the old key is never asked for again. */
@@ -44,8 +46,12 @@ export class KnownServers {
   }
 
   /** The tools it listed before stay: a server that is down now still has them. */
-  failed(spec: McpServerSpec, problem: string): Promise<void> {
-    return this.write(spec, (known) => ({ ...known, problem: problem.slice(0, MAX_PROBLEM_CHARS) }));
+  failed(spec: McpServerSpec, problem: string, signIn = false): Promise<void> {
+    return this.write(spec, ({ tools, listedAt }) => ({
+      ...(tools ? { tools, listedAt } : {}),
+      problem: problem.slice(0, MAX_PROBLEM_CHARS),
+      ...(signIn ? { signInAt: new Date().toISOString() } : {}),
+    }));
   }
 
   /** Drops what is known of definitions nobody has used for a long time. */
@@ -64,8 +70,8 @@ export class KnownServers {
 
   private async load(key: string): Promise<KnownServer> {
     try {
-      const { tools, listedAt, problem } = JSON.parse(await readFile(this.file(key), "utf8")) as Partial<KnownServer>;
-      return { ...(Array.isArray(tools) ? { tools, listedAt } : {}), ...(problem ? { problem } : {}) };
+      const { tools, listedAt, problem, signInAt } = JSON.parse(await readFile(this.file(key), "utf8")) as Partial<KnownServer>;
+      return { ...(Array.isArray(tools) ? { tools, listedAt } : {}), ...(problem ? { problem } : {}), ...(problem && signInAt ? { signInAt } : {}) };
     } catch {
       // Never written, or not readable: nothing is known, and the next listing writes it again.
       return {};

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,4 +174,43 @@ test("params from outside are checked", async () => {
   await assert.rejects(fake.call("check", { server: { key: "k", name: "n" } }), /neither a command nor a URL/);
   assert.deepEqual(await fake.known("../../../etc/passwd"), { key: "../../../etc/passwd", connected: false }, "a key is never a path");
   await fake.stop();
+});
+
+test("a server that wants a sign-in is asked once, not by every run, until someone checks it", async () => {
+  let asked = 0;
+  let answers = 401;
+  const web = createServer((_request, response) => {
+    asked++;
+    response.writeHead(answers, { "content-type": "application/json", "www-authenticate": "Bearer" }).end("{}");
+  });
+  await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
+  after(() => web.close());
+  const server: McpServerSpec = { key: "mcp:web", name: "web", http: { url: `http://127.0.0.1:${(web.address() as AddressInfo).port}/mcp`, headers: {} } };
+  const fake = await harness("sign-in");
+  const tools = async (on: Pick<typeof fake, "call">) => (await on.call<{ servers: McpServerTools[] }>("tools", { servers: [server] })).servers[0]! as { error?: string; signIn?: true };
+
+  assert.equal((await tools(fake)).signIn, true);
+  const before = asked;
+  assert.equal((await tools(fake)).signIn, true);
+  assert.equal(asked, before, "the second run didn't ask it");
+  assert.ok((await fake.known("mcp:web")).signInAt);
+
+  await fake.stop();
+  const again = await fake.open();
+  assert.equal((await tools(again)).signIn, true, "it is remembered over a restart");
+  assert.equal(asked, before);
+  // Any other failure is no sign-in, and is tried again each time.
+  answers = 500;
+  assert.equal((await again.call<{ signIn?: true }>("check", { server })).signIn, undefined);
+  assert.ok(asked > before, "whoever checks it asks it");
+  assert.equal((await again.known("mcp:web")).signInAt, undefined);
+  await again.stop();
+
+  answers = 401;
+  const soon = await fake.open({ signInMs: 0 });
+  await tools(soon);
+  const count = asked;
+  await tools(soon);
+  assert.ok(asked > count, "and in time a run tries it again by itself");
+  await soon.stop();
 });

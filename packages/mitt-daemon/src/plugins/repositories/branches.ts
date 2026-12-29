@@ -1,11 +1,10 @@
 import { join } from "node:path";
 import { InvalidRequestError } from "../../errors.js";
-import { nulFields } from "../../git/index.js";
+import { nulFields, refusalOf } from "../../git/index.js";
 import { InTurn } from "../../in-turn.js";
 import type { PluginContext, ThreadBranch } from "../../plugin.js";
 import { byThread, Records } from "../../records.js";
 import type { Checkouts, Named } from "./checkouts.js";
-import { refusalOf } from "./git-says.js";
 import type { PullRequest } from "./host.js";
 
 /** A thread's branch at the host of its repository, as clients see it. */

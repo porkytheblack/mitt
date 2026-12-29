@@ -1,4 +1,4 @@
-import { connectMcpEntry, type ConnectedMcpServerConnection, type McpAdapter, type McpCatalogueEntry } from "glove-mcp";
+import { UnauthorizedError, connectMcpEntry, type ConnectedMcpServerConnection, type McpAdapter, type McpCatalogueEntry } from "glove-mcp";
 import { InvalidRequestError } from "../../errors.js";
 
 /**
@@ -77,6 +77,9 @@ export function failureOf(error: unknown, spec: McpServerSpec): string {
     .sort((a, b) => b.length - a.length)
     .reduce((text, secret) => text.replaceAll(secret, "[redacted]"), error instanceof Error ? error.message : String(error));
 }
+
+/** Whether a server turned away whoever asked because it doesn't know them: they have to sign in, or its key isn't right. */
+export const wantsSignIn = (error: unknown): boolean => error instanceof UnauthorizedError || (error as { readonly code?: unknown } | null)?.code === 401;
 
 /** Checks a server definition that arrived over HTTP. */
 export function parseSpec(value: unknown): McpServerSpec {

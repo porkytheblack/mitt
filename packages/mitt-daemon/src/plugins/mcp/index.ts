@@ -2,16 +2,22 @@ import { join } from "node:path";
 import type { ConnectedMcpServerConnection, McpCallToolResult, McpToolDef } from "glove-mcp";
 import type { DaemonPlugin, PluginContext } from "../../plugin.js";
 import { InvalidRequestError, NotFoundError } from "../../errors.js";
-import { connectMcpServer, failureOf, parseSpec, type McpServerSpec } from "./connect.js";
+import { connectMcpServer, failureOf, parseSpec, wantsSignIn, type McpServerSpec } from "./connect.js";
 import { KnownServers, type KnownServer } from "./known.js";
 
-export { connectMcpServer, type McpServerSpec } from "./connect.js";
+export { connectMcpServer, wantsSignIn, type McpServerSpec } from "./connect.js";
 export type { KnownServer, KnownTool } from "./known.js";
 
 /** A server's tools, or why it didn't start. */
 export type McpServerTools =
   | { readonly key: string; readonly name: string; readonly tools: ReadonlyArray<McpToolDef> }
-  | { readonly key: string; readonly name: string; readonly error: string };
+  | {
+      readonly key: string;
+      readonly name: string;
+      readonly error: string;
+      /** It wants whoever uses it to sign in, or doesn't take the key it was given. */
+      readonly signIn?: true;
+    };
 
 /** What the daemon can say of a server without starting it. */
 export interface McpServerState extends KnownServer {
@@ -25,6 +31,8 @@ export interface McpPluginOptions {
   readonly idleMs?: number;
   /** How long `check` waits for a connected server's tools before it connects again. Default 20 seconds. */
   readonly checkMs?: number;
+  /** How long a server that wants a sign-in is left alone, unless someone checks it. Default a day. */
+  readonly signInMs?: number;
 }
 
 interface Pooled {
@@ -47,6 +55,7 @@ interface Pooled {
 export function mcpPlugin(options: McpPluginOptions = {}): DaemonPlugin {
   const idleMs = options.idleMs ?? 15 * 60_000;
   const checkMs = options.checkMs ?? 20_000;
+  const signInMs = options.signInMs ?? 24 * 60 * 60_000;
   const pool = new Map<string, Pooled>();
   let context: PluginContext | undefined;
   let known: KnownServers | undefined;
@@ -82,7 +91,7 @@ export function mcpPlugin(options: McpPluginOptions = {}): DaemonPlugin {
       (error: unknown) => {
         // Asked for again the next time someone wants them.
         if (pooled.tools === listing) pooled.tools = undefined;
-        remember(known?.failed(spec, failureOf(error, spec)));
+        remember(known?.failed(spec, failureOf(error, spec), wantsSignIn(error)));
       },
     );
     return listing;
@@ -118,8 +127,15 @@ export function mcpPlugin(options: McpPluginOptions = {}): DaemonPlugin {
     try {
       return { key: spec.key, name: spec.name, tools: await (pooled.tools ?? list(pooled)) };
     } catch (error) {
-      return { key: spec.key, name: spec.name, error: failureOf(error, spec) };
+      return { key: spec.key, name: spec.name, error: failureOf(error, spec), ...(wantsSignIn(error) ? { signIn: true } : {}) };
     }
+  };
+
+  /** The same for a run. One that turned it away gives the same answer until its definition changes, so not every message asks it again. */
+  const toolsForRun = async (spec: McpServerSpec): Promise<McpServerTools> => {
+    const { problem, signInAt } = pool.has(spec.key) ? {} : ((await known?.read(spec.key)) ?? {});
+    if (problem && signInAt && Date.now() - Date.parse(signInAt) < signInMs) return { key: spec.key, name: spec.name, error: problem, signIn: true };
+    return toolsOf(spec);
   };
 
   /** The server's tools as it lists them now. A connection that no longer answers is replaced. */
@@ -156,7 +172,7 @@ export function mcpPlugin(options: McpPluginOptions = {}): DaemonPlugin {
       async tools(params) {
         const servers = (params as { servers?: unknown } | null)?.servers;
         if (!Array.isArray(servers)) throw new InvalidRequestError("servers must be a list of MCP server definitions.");
-        return { servers: await Promise.all(servers.map((server) => toolsOf(parseSpec(server)))) };
+        return { servers: await Promise.all(servers.map((server) => toolsForRun(parseSpec(server)))) };
       },
       /** Connects one server, or asks the connected one again, for a person who wants to know whether it works. */
       async check(params) {
@@ -169,9 +185,8 @@ export function mcpPlugin(options: McpPluginOptions = {}): DaemonPlugin {
         return {
           servers: await Promise.all(
             keys.map(async (key) => {
-              const { tools, listedAt, problem } = (await known?.read(key)) ?? {};
-              const connected = pool.get(key)?.connected ?? false;
-              return { key, connected, ...(tools ? { tools } : {}), ...(listedAt ? { listedAt } : {}), ...(problem ? { problem } : {}) };
+              const said = (await known?.read(key)) ?? {};
+              return { key, connected: pool.get(key)?.connected ?? false, ...said };
             }),
           ),
         };
