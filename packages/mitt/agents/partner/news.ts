@@ -5,7 +5,7 @@ import { Readings, isPerson } from "../../src/events.js";
 import { tellState } from "../../src/mcp/say.js";
 import { PREFERENCES_SOURCE } from "../../src/protocol.js";
 import { OWN_AGENT, contextOf, heardThem, hostDaemon } from "./run-context.js";
-import { isAnswer } from "./terminals.js";
+import { isTap } from "./terminals.js";
 
 /*
  * What reaches the agent besides the message that began its turn: how the
@@ -44,10 +44,10 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
 
 /**
  * The person's messages read as their own words; anything else as something
- * that happened. What they answer on a terminal comes this way alone: Foundry
+ * that happened. What they do on a terminal comes this way alone: Foundry
  * makes that ready itself.
  */
 export const eventFormatter: EventFormatter = (events, phase) => {
-  if (events.some(isAnswer)) void heardThem();
+  if (events.some(isTap)) void heardThem();
   return readings.formatter(events, phase);
 };

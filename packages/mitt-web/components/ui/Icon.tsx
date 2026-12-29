@@ -66,8 +66,6 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-export const isIcon = (name: string): name is IconName => Object.hasOwn(ICONS, name);
-
 export function Icon({ name }: { name: IconName }) {
   return (
     <svg className="icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden>

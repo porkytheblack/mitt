@@ -32,7 +32,10 @@ beforeEach(() => {
     location: new URL("http://page/mitt"),
     fetch: async (address: string, { headers = {} }: { headers?: Record<string, string> } = {}) => {
       asked.push(`${address} ${headers["x-mitt"]}`);
-      return new Response(JSON.stringify(terminal), { headers: { "content-type": "application/vnd.glove.terminal+json" } });
+      const found = address === `/api/mitt${URL_OF}`;
+      const answer = new Response(found ? JSON.stringify(terminal) : "", { status: found ? 200 : 404, headers: { "content-type": "application/vnd.glove.terminal+json" } });
+      // As a browser says it.
+      return Object.defineProperty(answer, "url", { value: new URL(address, "http://page").href });
     },
   });
 });
@@ -45,6 +48,9 @@ test("a terminal is read through the page's server, and again when the daemon sa
   await settle();
   assert.equal(client.getSnapshot().title, "Which one?");
   assert.deepEqual(new Set(asked), new Set([`/api/mitt${URL_OF} 1`]));
+
+  await client.refresh();
+  assert.equal(client.getSnapshot().state, "open", "read again where it was read before");
 
   const before = asked.length;
   terminal = open(2, "Which of these?");

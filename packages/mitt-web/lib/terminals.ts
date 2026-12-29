@@ -13,8 +13,15 @@ const CHANGES: ReadonlySet<string> = new Set(["terminal.changed", "agent.foundry
 /** Which terminal an event says has changed. */
 export const changedBy = ({ type, data }: MittEvent): string | undefined => (CHANGES.has(type) && typeof data.id === "string" ? data.id : undefined);
 
-/** The addresses are the daemon's, which this page only reaches through its own server. */
-const ask: typeof fetch = (address, init) => api.daemonAt(new URL(String(address), location.origin).pathname, init);
+/**
+ * The addresses are the daemon's, which this page only reaches through its own
+ * server. The client asks again where an answer came from, so an answer doesn't
+ * say that it came from there.
+ */
+const ask: typeof fetch = async (address, init) => {
+  const answer = await api.daemonAt(new URL(String(address), location.origin).pathname, init);
+  return new Response(answer.body, answer);
+};
 
 /** Nothing will change any more: it is over, and what its button does has ended. */
 const isOver = ({ links, answers }: TerminalObject): boolean => !links.stream && !answers.some(({ action }) => action?.state === "pending" || action?.state === "running");

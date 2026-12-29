@@ -11,8 +11,8 @@ import type { PartnerContext } from "./run-context.js";
 /** The tools for them, all of which its model has. */
 export const TERMINAL_TOOLS = [OPEN_TERMINAL_TOOL, "glove_terminal_update", "glove_terminal_check", "glove_terminal_answer"] as const;
 
-/** The person answered one, which is their word as much as a message is. */
-export const isAnswer = ({ source, kind }: AgentEvent): boolean => source === "foundry:terminal" && kind === "terminal.answered";
+/** The person answered one, or tapped something on it: their word as much as a message is. */
+export const isTap = ({ source }: AgentEvent): boolean => source === "foundry:terminal";
 
 /** One that is open is in front of the person, as a message is. */
 export function countOpened(agent: IGloveRunnable, run: PartnerContext): void {
