@@ -88,6 +88,11 @@ export class Session {
     return daemon ? (await daemon.stopThread(this.id)).stopped : false;
   }
 
+  /** Stops one of the commands it has running in the background, as `state()` lists them. */
+  async stopCommand(id: string): Promise<void> {
+    await (await this.link.connect()).call("commands.stop", { threadId: this.id, id });
+  }
+
   /** What was said and done, oldest first: a page of it, the last unless `offset` says where to begin. */
   async messages(page: { readonly offset?: number; readonly limit?: number } = {}): Promise<FoundryConversationTranscript> {
     const daemon = await this.link.connect();

@@ -10,6 +10,8 @@ import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WaitingApproval } from "mitt-daemon/client";
+import type { CommandInfo } from "mitt-daemon/plugins/commands";
+import type { ToolEnd } from "../src/client/turn-events.js";
 import type { AskEvent, ChecksEvent, ReviewEvent } from "../src/protocol.js";
 import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { stage } from "./fixtures/stage.js";
@@ -289,6 +291,40 @@ try {
     assert.equal(leftover, "", "no process from the command is left running");
   });
 
+  await check("one command of a turn can be stopped while the turn goes on, and what it leaves running goes on until it is put away", async () => {
+    const session = await mitt.newSession({ title: "Tide pools" });
+    const { daemon: client } = mitt;
+    const results: ToolEnd[] = [];
+    // It can be stopped once it runs, which is after it is approved.
+    const stopCall = async (callUid: string) => {
+      while (!(await client.call<{ stopping: boolean }>("calls.stop", { threadId: session.id, callUid })).stopping) await new Promise((resolve) => setTimeout(resolve, 100));
+    };
+    let stopping: Promise<void> | undefined;
+    const result = await turn(session, "Make a gallery of tide pools, and watch them.", "build", "gallery", {
+      onApproval: async () => "approve",
+      onToolStart: ({ uid, input }) => {
+        if ((input as { command?: string }).command?.startsWith("sleep")) stopping = stopCall(uid!);
+      },
+      onToolEnd: (tool) => void results.push(tool),
+    });
+    await stopping;
+    assert.match(result.text, /^The gallery is done\..+The user stopped this, and only this/s);
+    const said = results.filter(({ name }) => name === "deliver").map(({ status, message }) => `${status} ${message ?? ""}`);
+    assert.match(said[0]!, /^error .*styles\.css.*app\.js/s);
+
+    const { outputs } = await client.call<{ outputs: Array<{ page?: string }> }>("outputs.list", { threadId: session.id });
+    assert.deepEqual(outputs.map(({ page }) => page), ["index.html"]);
+
+    const commands = async () => (await client.call<{ commands: CommandInfo[] }>("commands.list", { threadId: session.id })).commands;
+    const [server] = await commands();
+    assert.equal(server!.description, "Serve the gallery");
+    const address = `http://localhost:${server!.ports[0]}`;
+    assert.equal(await (await fetch(address)).text(), "the gallery");
+    await mitt.archive(session);
+    await assert.rejects(fetch(address));
+    assert.equal((await commands())[0]!.ended?.by, "person");
+  });
+
   await check("sessions and the project survive a restart of the daemon", async () => {
     const before = (await mitt.sessions()).map((item) => item.id).sort();
     await restart();
@@ -300,7 +336,7 @@ try {
 
   await check("a session that was put away is out of the lists until a message goes into it", async () => {
     const away = await mitt.newSession({ title: "Put away" });
-    await mitt.configureSession(away, { archived: true });
+    await mitt.archive(away);
     const isListed = async (options?: { archived: boolean }) => (await mitt.sessions(options)).some(({ id }) => id === away.id);
     assert.deepEqual([await isListed(), await isListed({ archived: true })], [false, true]);
     assert.doesNotMatch(await cli(["sessions"]), /Put away/);

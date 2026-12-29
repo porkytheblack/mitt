@@ -6,7 +6,7 @@ import type { SessionUsage } from "../models/cost.js";
 import type { Decision, Thinking } from "../project/config.js";
 import type { CatalogueSummary } from "../project/plugins.js";
 import { findProjectRoot } from "../project/root.js";
-import { isArchived, type McpToolName, type Workplace } from "../protocol.js";
+import { ARCHIVED_SETTING, isArchived, type McpToolName, type Workplace } from "../protocol.js";
 import type { KitList, KitSummary, ProjectSummary, ServerView, Setup } from "../setup/types.js";
 
 /** What a session runs on and what it has spent, as the daemon's Mitt app tells it. */
@@ -55,6 +55,12 @@ export class Project {
   /** Keeps settings on a session (`null` removes one), such as its model or thinking level. */
   configureSession(session: Thread, settings: Readonly<Record<string, unknown>>): Promise<Thread> {
     return this.daemon.configureThread(this.id, session.id, settings);
+  }
+
+  /** Takes a session out of the lists, until a message goes into it. What it left running is stopped. */
+  async archive(session: Thread): Promise<void> {
+    await this.configureSession(session, { [ARCHIVED_SETTING]: true });
+    await this.daemon.call("commands.stop", { threadId: session.id });
   }
 
   /** What a session runs on and has spent. */

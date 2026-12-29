@@ -340,6 +340,8 @@ Not there yet: forks (GitHub refuses the push when you may only read a repositor
 
 Changes to your project are in your working tree when the work is done. When what you want is a thing, such as a file, a picture, a 3D model or a table of numbers, Mitt hands it over with its `deliver` tool. The session keeps a copy, apart from everything it made on the way, and the web page shows it under Results. A result can come from the project, from the session's scratch folder or from a file you handed in. A folder is handed over as a zip, and numbers and the like as JSON. The same name again is the next version, and the earlier ones stay. What may hold credentials is never handed over: such files are left out of a folder's zip.
 
+A folder with an `index.html` is a web page: you see it work, with its styles, scripts and pictures, and can open it in a tab of its own. For that it has an address on this computer, `http://v1-….localhost:4151/`, apart from Mitt's own page. An HTML file that needs others beside it isn't handed over without them.
+
 You can say beforehand what you want back: on the web with "Ask for something back" beside the message box, or as `expects` from a program or another agent. A file is asked for by patterns for its name, data by a JSON Schema:
 
 ```json
@@ -399,7 +401,7 @@ Mitt has a browser to check web work by looking at it. It is a Chrome on your co
 - A link or redirect that leaves for a site nobody allowed is stopped, and Mitt is told to ask with `browser_navigate`.
 - Plan mode keeps the tools that only look.
 
-To watch your dev server, Mitt starts it with `bash` and `background: true`. The command keeps running for the rest of the turn, `bash_output` reads what it prints or stops it, and anything still running stops when the turn ends.
+To watch your dev server, Mitt starts it [in the background](#what-is-running).
 
 The daemon finds Chrome, Chromium, Edge or Brave in their usual places. Settings live in your config only, never in a project's: `"browser": { "executable": "/path/to/chrome", "headless": false, "idleMinutes": 30 }`. `"on": false` in there turns the browser off and keeps the rest for later (`"browser": false` turns it off too). A change applies to the next browser that opens, without restarting the daemon. The browser is a daemon plugin that other agents can use too: any client can call `browser.open`, `browser.get`, `browser.release` and `browser.list` with an instance and thread id.
 
@@ -553,12 +555,20 @@ A service that gives out keys works without any of this: add it as a server of y
 { "mcpClients": { "https://mcp.example.com/mcp": { "clientId": "…", "clientSecret": "…" } } }
 ```
 
+## What is running
+
+A command that doesn't end by itself, such as a dev server or a watcher, Mitt starts with `bash` and `background: true`. It goes on when the turn ends, so you can open what it serves. `bash_output` reads what it prints or stops it, and Mitt is told to stop what nobody needs any more.
+
+While something runs, the web page says so over the message box: what it is, for how long, and the address it listens on. **Tasks** in the side panel also has the end of what each one printed. Each has a button to stop it. So has what the turn itself is doing: stop one command, a run of the checks or a subagent, and Mitt is told and goes on with the rest. In the list of sessions, a small prompt marks those that have something running.
+
+A session may have six of these at a time. They stop when you put the session in the archive and when the daemon stops. In a sandbox, one also stops after 30 minutes without a turn, so the sandbox can sleep; its ports can't be reached from this computer.
+
 ## An agent of your own
 
 Beside the sessions there is one agent that is yours rather than a project's. It is at the top of the web page's sidebar, and you have one conversation with it that goes on. Write to it as to a person: "have the shop's failing test fixed", "remind me on Monday to call the printer", "what is still open?".
 
 - **It sends you messages.** Those are all you see of its work, with a line that says what it is doing, and the sessions that are at work for it.
-- **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials. From a sandbox it has to be handed over first.
+- **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials, and a web page comes with all it needs, ready to use. From a sandbox it has to be handed over first.
 - **It shows you what there is to choose.** When you have to pick between a few things, fill something in or go through a list, it puts that into the conversation with buttons and fields, and carries on with what you tap. One waits for up to three days. You can always answer in your own words instead.
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **It hands work over with a skill** when one of yours fits: it knows what [your skills and commands](#plugins-skills-commands-and-mcp-servers) are for, and the session gets the instructions of the one it names. Name one yourself, as in "write the release notes with /changelog", and it takes that one.
@@ -608,7 +618,7 @@ Settings on the web page, under Other agents, has the line for these and for oth
 | `mitt_wait` | waits until the session is done or needs something, 45 seconds unless told otherwise, and says how it stands and what to do next |
 | `mitt_read` | what was said and done, page by page from the end |
 | `mitt_output` | one result: a text or a picture as it is, anything else saved to a file |
-| `mitt_stop` | stops what the session is doing |
+| `mitt_stop` | stops what the session is doing, or with `command` one of the commands it left running |
 | `mitt_answer` | answers what the session asks, in your place. It is there only with `--approve` |
 
 ### A program
@@ -760,6 +770,8 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 - **repositories**: copies a repository from GitHub, starts sessions from what is new there, pushes a session's branch and opens its pull request
 - **outputs**: what sessions hand over, every version of it, and what each is asked for
 - **uploads**: the files a session is given
+- **commands**: what sessions leave running, with its ports and what it prints
+- **calls**: stops one call of a turn while the turn goes on
 - **web**: the web front's servers, one for this computer and one for each other computer you look at, started on first `mitt web` and stopped with the daemon (Mitt's own, in `src/daemon/web/`)
 
 The coder sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
@@ -800,7 +812,7 @@ A call that goes to the person arrives on the run's stream as `mitt.ask`, with w
 
 From Glove it uses tool permission gates, the task list (`glove_update_tasks`), compaction near the model's window with instructions on what to keep, a read-only `explorer` subagent and plugins' agents, content skills, `/name` directives for plugins' commands, and per-request runtime context (git status), all per run.
 
-The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server running until the turn ends), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
+The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server [running](#what-is-running)), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
 
 **Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
 

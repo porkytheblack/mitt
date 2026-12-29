@@ -6,7 +6,8 @@ import { BROWSER_WRITE_TOOLS } from "./browser.js";
 import { editFileTool, readFileTool, writeFileTool } from "./files.js";
 import { redacting, type AnyTool } from "../../../src/tools/result.js";
 import { grepTool, listTool } from "./search.js";
-import { bashOutputTool, bashTool, runChecksTool, type BackgroundCommands } from "./shell.js";
+import type { ThreadCommands } from "../background.js";
+import { bashOutputTool, bashTool, runChecksTool } from "./shell.js";
 import { viewImageTool, type ImageViewer } from "./vision.js";
 import { webTools } from "../../../src/tools/web/index.js";
 
@@ -28,8 +29,8 @@ export interface Toolbox {
   readonly viewer?: ImageViewer;
   /** The config with the person's settings as they are at each call (see `bashTool`). */
   readonly current?: () => Promise<RunConfig>;
-  /** With these, `bash` can start commands that keep running for the rest of the run, and `bash_output` reads them. */
-  readonly background?: BackgroundCommands;
+  /** With these, `bash` can start commands that keep running, and `bash_output` reads and stops them. */
+  readonly background?: ThreadCommands;
   /** Groups of tools the kit in use leaves out. The ones for files are always there. */
   readonly off?: ReadonlyArray<ToolGroup>;
 }

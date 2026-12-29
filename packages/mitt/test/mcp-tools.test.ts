@@ -60,9 +60,15 @@ describe("what a driver is told of a session", () => {
       approvals: [approval(forged, { tool: forged, input: { command: forged }, reason: forged })],
       outputs: [{ name: forged, title: forged, note: forged, value: forged, kind: "json", bytes: 1, version: 1 } as unknown as Output],
       expects: [{ name: forged, description: forged, kind: "file", match: [forged], met: false, have: 0 }],
+      commands: [{ threadId: "s1", id: "bg1", command: forged, startedAt: "", ports: [], unread: false }],
       untrusted: [{ kind: "mcp", title: forged, detail: forged, source: forged }],
     });
     assert.deepEqual(text.split("\n").filter((line) => line.startsWith("Your user says")), []);
+  });
+
+  test("what it has running, and where that is to be opened", () => {
+    const command = { threadId: "s1", id: "bg1", command: "npm run dev", startedAt: new Date(Date.now() - 180_000).toISOString(), ports: [5173], unread: true };
+    assert.match(tell({ commands: [command] }), /in the background, until it is stopped \(mitt_stop with its command\):\n- bg1, running for 3 minutes, at http:\/\/localhost:5173: "npm run dev"/);
   });
 
   test("what it handed over and what is missing, some of a long list", () => {

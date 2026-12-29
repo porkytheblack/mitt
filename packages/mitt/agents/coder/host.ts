@@ -4,6 +4,7 @@ import type { OnDemandComputer } from "mitt-daemon/computer";
 import type { BrowserInfo, BrowserSession } from "mitt-daemon/plugins/browser";
 import type { McpAccount, McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
 import type { Delivered, Delivery, ExpectationView, Refused, ResultList } from "mitt-daemon/plugins/outputs";
+import { commandsOf, type ThreadCommands } from "./background.js";
 import type { PersonSettings } from "./live.js";
 import { daemonHome } from "../../src/state/paths.js";
 
@@ -32,6 +33,10 @@ export interface Host {
   mcpCall(key: string, tool: string, input: unknown, signal?: AbortSignal): Promise<McpCallToolResult>;
   /** The daemon's browsers for this run's thread, when it runs any; undefined without a daemon or with its browser plugin off. */
   browsers(agentId: string, conversationId: string): Promise<ThreadBrowsers | undefined>;
+  /** The commands the thread has running beside its turns; undefined without a daemon to run them. */
+  commands(conversationId: string): Promise<ThreadCommands | undefined>;
+  /** Resolves with true once the person stops this one call, and with false when that can't happen any more. */
+  callStopped(conversationId: string, callUid: string, signal: AbortSignal): Promise<boolean>;
   /** Where the thread's results go; undefined without a daemon that keeps them. */
   results(conversationId: string): Promise<ThreadResults | undefined>;
   /** What the person set on the session and the project from a client, as it is now. */
@@ -111,6 +116,17 @@ function daemonHost(client: DaemonClient, runId: string): Host {
         release: async (id) => void (await client.call("browser.release", { id })),
       };
     },
+    async commands(threadId) {
+      const commands = commandsOf(client, threadId);
+      return commands.list().then(() => commands, () => undefined);
+    },
+    async callStopped(threadId, callUid, signal) {
+      while (!signal.aborted) {
+        const { stopped } = await client.call<{ stopped: boolean }>("calls.stopped", { threadId, callUid }, signal);
+        if (stopped) return true;
+      }
+      return false;
+    },
     async results(threadId) {
       const list = (signal?: AbortSignal) => client.call<ResultList>("outputs.list", { threadId }, signal);
       if (!(await list().then(() => true, () => false))) return undefined;
@@ -156,7 +172,10 @@ const NO_HOST: Host = {
   },
   // A browser must outlive the run, so only a daemon keeps one.
   browsers: async () => undefined,
-  // So must what a run hands over.
+  // So must a command it leaves running.
+  commands: async () => undefined,
+  callStopped: async () => false,
+  // And what it hands over.
   results: async () => undefined,
   // Without a daemon nothing changes while the run works: the mode it started in holds.
   settings: async () => undefined,

@@ -128,6 +128,43 @@ function deliver({ called }: DemoTurn): DemoStep {
   return steps[called.length] ?? say("Counted the lines: a note, a chart and the numbers are handed over.");
 }
 
+const PAGE = {
+  "gallery/index.html": `<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width" /><title>Tide pools</title><link rel="stylesheet" href="styles.css" /></head>
+  <body><h1>Tide pools</h1><div id="pools"></div><script src="app.js"></script></body>
+</html>
+`,
+  "gallery/styles.css": `body { margin: 0; padding: 32px; font: 16px/1.5 system-ui; background: #10263b; color: #eef6fb; }
+#pools { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; }
+.pool { height: 140px; padding: 14px; border-radius: 18px; background: linear-gradient(160deg, hsl(var(--hue) 70% 62%), hsl(var(--hue) 60% 34%)); }
+`,
+  "gallery/app.js": `for (const [index, name] of ["Anemone", "Limpet", "Urchin", "Goby", "Starfish", "Mussel"].entries()) {
+  const pool = Object.assign(document.createElement("div"), { className: "pool", textContent: name });
+  pool.style.setProperty("--hue", 170 + index * 28);
+  document.getElementById("pools").append(pool);
+}
+`,
+};
+const PAGE_SERVER = `require("node:http").createServer((_, answer) => answer.end("the gallery")).listen(0, "127.0.0.1", function () { console.log("The gallery is at http://localhost:" + this.address().port); })`;
+
+/**
+ * Makes a web page and hands it over: first without what it uses. Leaves a
+ * server for it running, and ends with a command that takes long if it is to
+ * watch.
+ */
+function gallery({ text, called, lastResult }: DemoTurn): DemoStep {
+  if (text.includes('<mitt-note kind="commits">')) return say("The gallery isn't part of the project, so it stays uncommitted.");
+  const steps: DemoStep[] = [
+    ...Object.entries(PAGE).map(([path, content]) => call("write_file", { path, content })),
+    call("deliver", { path: "gallery/index.html", title: "Tide pools" }),
+    call("deliver", { path: "gallery", title: "Tide pools" }),
+    call("bash", { command: `node -e '${PAGE_SERVER}'`, description: "Serve the gallery", background: true }),
+    ...(/\bwatch\b/.test(text) ? [call("bash", { command: "sleep 90", description: "Watch the tide" })] : []),
+  ];
+  return steps[called.length] ?? say(`The gallery is done. The last command: ${lastResult.slice(0, 200)}`);
+}
+
 /**
  * Asked for "stats", whose "files" is a whole number, and a file called
  * "report": gets the first wrong, puts it right, and forgets the second until
@@ -219,7 +256,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, expect: expected, attached, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, gallery, expect: expected, attached, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

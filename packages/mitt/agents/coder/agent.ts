@@ -21,8 +21,12 @@ import { WRITE_TOOLS, mittTools, redacting } from "./tools/index.js";
 import type { ImageViewer } from "./tools/vision.js";
 
 /** Mitt's own tools for a run, each saying what it changes. `current`: the config as the person's settings make it now. */
-const ownTools = ({ places, config, kit, redact, live, background }: RunContext, viewer?: ImageViewer) =>
-  mittTools({ places, config, redact, viewer, background, off: kit.kit.off, current: async () => (await live.get()).config });
+const ownTools = async (run: RunContext, viewer?: ImageViewer) => {
+  const { places, config, kit, redact, live } = run;
+  const background = (await run.background())?.commands;
+  return mittTools({ places, config, redact, viewer, background, off: kit.kit.off, current: async () => (await live.get()).config })
+    .map((tool) => observing(run.stoppable.tool(tool), run));
+};
 
 /**
  * Mitt. One instance per project (its context holds the root and what the
@@ -67,7 +71,7 @@ export default defineAgent({
   },
   tools: async (_agent, ctx) => {
     const run = await runContext(ctx);
-    const own = ownTools(run, run.viewer).map((tool) => observing(tool, run));
+    const own = await ownTools(run, run.viewer);
     const results = await run.results();
     const handing = results ? [redacting(deliverTool(run.places, results), run.redact)] : [];
     const tools = [...own, ...handing, ...(await run.mcp()).tools, ...((await run.browser())?.tools ?? [])];
@@ -94,16 +98,16 @@ export default defineAgent({
     const run = await runContext(ctx);
     // A plugin's agents get the tools this run has, minus view_image (its images go to the agent that called it).
     const writes = run.mode === "plan" ? new Set<string>(WRITE_TOOLS) : new Set<string>();
-    const own = ownTools(run)
-      .filter((tool) => !writes.has(tool.name))
-      .map((tool) => observing(tool, run));
+    const own = (await ownTools(run)).filter((tool) => !writes.has(tool.name));
     const tools = withHooks(gatedTools(own, run, ctx), run, ctx.controls.signal);
-    return [...(hasExplorer(run.catalogue) ? [explorer(run.places, run.redact)] : []), ...pluginSubagents(run.catalogue, run.ws, tools)];
+    const subagents = [...(hasExplorer(run.catalogue) ? [explorer(run.places, run.redact)] : []), ...pluginSubagents(run.catalogue, run.ws, tools)];
+    return subagents.map((subagent) => run.stoppable.subagent(subagent));
   },
   contextProviders: async (_agent, ctx) => {
-    const { ws, results } = await runContext(ctx);
+    const { ws, results, background } = await runContext(ctx);
     return [
       { provider: (signal?: AbortSignal) => gitStatus(ws, signal), delivery: "request" as const, key: "git-status" },
+      { provider: async (signal?: AbortSignal) => (await background())?.standing(signal), delivery: "request" as const, key: "background-commands" },
       { provider: async (signal?: AbortSignal) => (await results())?.standing(signal), delivery: "request" as const, key: "expected-results" },
     ];
   },
@@ -137,6 +141,7 @@ export default defineAgent({
     ctx.onCleanup(() => run.close());
     // view_image's images reach the next model call through the viewer.
     viewer.mount(agent);
+    run.stoppable.watch(agent);
     // The kit's skills and those of the person's and the project's plugins, read on demand.
     if (catalogue.skills.length > 0) useReadSkill(agent, readableSkills(catalogue));
   },

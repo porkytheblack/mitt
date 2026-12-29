@@ -29,6 +29,10 @@ const files = {
   "project/keys/id_rsa": "hidden",
   "elsewhere/private.txt": "private",
   "scratch/render.png": "render",
+  "scratch/site/index.html": '<link rel="stylesheet" href="styles.css?v=2"><img src=\'img/my%20cat.png\'><script src="https://cdn.example/x.js"></script><a href="#top">Up</a><a href="gone.html">Gone</a>',
+  "scratch/site/styles.css": "",
+  "scratch/site/img/my cat.png": "cat",
+  "scratch/alone.html": '<h1>Hi</h1><img src="data:image/png;base64,AAAA"><a href="https://example.com">Out</a>',
   "uploads/sketch.png": "sketch",
 };
 const links = {
@@ -92,6 +96,15 @@ describe("handing something over", () => {
     for (const left of [".env.local (it may hold credentials)", "certs/server.pem (it may hold credentials)", "settings.txt (it may hold credentials)", "private.txt (a link that leads elsewhere)", "parts (a link to a folder)", "gone.glb (a link to nothing)", "node_modules"]) {
       assert.ok(note.includes(left), `${left} is named in: ${note}`);
     }
+  });
+
+  test("a web page with all it uses, never without", async () => {
+    const page = join(base, "scratch/site/index.html");
+    assert.match(await deliver({ path: page }), /^error: .*uses styles\.css, img\/my cat\.png beside it, and would arrive without\. Hand over the folder/);
+    assert.equal(kept.length, 0);
+    await deliver({ path: join(base, "scratch/site") });
+    await deliver({ path: join(base, "scratch/alone.html") });
+    assert.deepEqual(kept.map(({ files: sent, file }) => sent?.map(({ name }) => name) ?? file), [["img/my cat.png", "index.html", "styles.css"], join(base, "scratch/alone.html")]);
   });
 
   test("nothing that may hold credentials, by its own name or through a link", async () => {

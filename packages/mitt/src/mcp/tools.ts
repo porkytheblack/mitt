@@ -272,10 +272,14 @@ const peruse = tool({
 const stop = tool({
   name: "mitt_stop",
   title: "Stop a Mitt session",
-  description: "Stops what a session is doing. What it did stays, and mitt_send has it go on.",
+  description: "Stops what a session is doing. What it did stays, and mitt_send has it go on. With command, it stops only that one of the commands it has running in the background, such as a dev server nobody needs any more.",
   annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-  takes: { session },
-  async run({ session: id }, { mitt }) {
+  takes: { session, command: z.string().optional().describe("The id of a command it has running in the background, like bg1") },
+  async run({ session: id, command }, { mitt }) {
+    if (command) {
+      await mitt.session(id).stopCommand(command);
+      return `${quoted(command)} is stopped.`;
+    }
     return (await mitt.session(id).stop()) ? "It is stopped. What it did until then is kept." : "It wasn't at work.";
   },
 });

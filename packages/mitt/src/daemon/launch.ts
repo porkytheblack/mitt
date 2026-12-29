@@ -1,7 +1,9 @@
 import { join } from "node:path";
 import { startDaemon, type Daemon, type DaemonPlugin } from "mitt-daemon";
 import { browserPlugin, type BrowserPluginOptions } from "mitt-daemon/plugins/browser";
+import { callsPlugin } from "mitt-daemon/plugins/calls";
 import { checkpointsPlugin } from "mitt-daemon/plugins/checkpoints";
+import { commandsPlugin } from "mitt-daemon/plugins/commands";
 import { filesPlugin } from "mitt-daemon/plugins/files";
 import { gitPlugin } from "mitt-daemon/plugins/git";
 import { lspPlugin } from "mitt-daemon/plugins/lsp";
@@ -13,6 +15,7 @@ import { uploadsPlugin } from "mitt-daemon/plugins/uploads";
 import { worktreesPlugin } from "mitt-daemon/plugins/worktrees";
 import { remoteComputer } from "../client/link.js";
 import { demoContext } from "../models/demo.js";
+import { agentsComputer, unwatched } from "../project/computer.js";
 import { readUserConfig, type MittConfig } from "../project/config.js";
 import { expandHome } from "../project/paths.js";
 import { machineLimits } from "../project/sandboxes.js";
@@ -62,6 +65,9 @@ export function mittPlugins(config: MittConfig, { machines = machineProviders(),
     mcpPlugin({ clientName: "Mitt" }),
     gitPlugin(),
     filesPlugin(),
+    // What sessions leave running finds what their other commands do.
+    commandsPlugin({ computer: agentsComputer, env: unwatched }),
+    callsPlugin(),
     outputsPlugin(),
     uploadsPlugin(),
     // Read as a browser opens, so a change holds for the next one without starting the daemon again.

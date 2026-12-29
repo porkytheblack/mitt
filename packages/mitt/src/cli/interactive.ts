@@ -280,7 +280,7 @@ class InteractiveSession {
             print(dim("no session yet\n"));
             break;
           }
-          await this.project.configureSession(this.session, { [ARCHIVED_SETTING]: true });
+          await this.project.archive(this.session);
           this.session = undefined;
           print(dim("put away: mitt sessions -a still lists it, and a message brings it back\n"));
           break;

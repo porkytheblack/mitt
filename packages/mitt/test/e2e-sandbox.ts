@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import type { CommandInfo } from "mitt-daemon/plugins/commands";
 import type { MachineInfo, ThreadProgress } from "mitt-daemon/plugins/machines";
 import { FolderMachines } from "../../mitt-daemon/test/fixtures/folder-machines.js";
 import { stage } from "./fixtures/stage.js";
@@ -112,6 +113,19 @@ try {
     await mitt.daemon.call("machines.sleep", { threadId: session.id });
     const file = await mitt.daemon.file("outputs.file", { threadId: session.id, id: note.id });
     assert.match(await file.text(), /Most of it is in `src`/);
+  });
+
+  await check("what it leaves running there goes on after the turn, and keeps its machine awake until it is stopped", async () => {
+    const { status, error } = await turn(session, "Make a gallery of tide pools.", "gallery");
+    assert.equal(status, "completed", error);
+    const { commands } = await mitt.daemon.call<{ commands: CommandInfo[] }>("commands.list", { threadId: session.id });
+    const [server] = commands;
+    assert.deepEqual([server!.description, server!.elsewhere, server!.ports, server!.ended], ["Serve the gallery", true, [], undefined]);
+    const { output } = await mitt.daemon.call<{ output: string }>("commands.tail", { threadId: session.id, id: server!.id });
+    const address = /http:\S+/.exec(output)![0];
+    assert.equal(await (await fetch(address)).text(), "the gallery");
+    await mitt.daemon.call("commands.stop", { threadId: session.id, id: server!.id });
+    await assert.rejects(fetch(address));
   });
 
   await check("when as many are awake as may be, a session waits until one of them has nothing to do", async () => {

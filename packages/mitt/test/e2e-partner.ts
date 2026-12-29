@@ -187,6 +187,21 @@ try {
     }
   });
 
+  await check("a web page a session made is sent whole, and never its page without the rest", async () => {
+    await after(2, () => say("Make a gallery of tide pools", "gallery"));
+    await idle();
+    const send = async (name: string) => {
+      const [letter] = await after(1, () => say(`send me ${name}`));
+      await idle();
+      return letter!;
+    };
+    const [page] = (await send("gallery")).files!;
+    assert.deepEqual([page!.title, page!.page, page!.version], ["Tide pools", "index.html", 1]);
+    const alone = await send("gallery/index.html");
+    assert.equal(alone.files, undefined);
+    assert.match(alone.text, /styles\.css.+app\.js.+Name its folder instead/);
+  });
+
   await check("a file the person sends it can go on to a session", async () => {
     const { path } = await client.upload<{ path: string }>("uploads.put", { threadId, name: "map.txt" }, "Two steps north.");
     const [, done] = await after(2, () => say(`Pass this on\n\n<attachment name="map.txt" path="${path}" bytes="16" />`, "attached"));

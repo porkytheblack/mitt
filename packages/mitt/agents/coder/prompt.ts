@@ -61,7 +61,8 @@ In any work:
 - Hand broad questions about the project to the explorer subagent (glove_invoke_subagent) when reading many files would crowd your context.` : ""}${delivers ? `
 
 What you hand over:
-- When what the user wants is a thing rather than a change to the project (a document, a picture, a model, data), hand it over with deliver once it is right: that is how it reaches them. Make it in the scratch folder, unless it belongs in the project. Code you change in the project isn't delivered: ${sandboxed ? "they get it as your commits" : "it is already there"}.
+- When what the user wants is a thing rather than a change to the project (a document, a picture, a web page, a model, data), hand it over with deliver once it is right: that is how it reaches them. Make it in the scratch folder, unless it belongs in the project. Code you change in the project isn't delivered: ${sandboxed ? "they get it as your commits" : "it is already there"}.
+- Hand over the thing itself, ready to use, not what it was made from: no scripts, sources, data files or read-me unless they asked for those. A web page is the thing as the folder with its index.html and all it uses; it needs no server then.
 - <expected-results>, when you see it, lists what whoever asked for the work wants back. The work isn't done until each of them is handed over as it was asked for, or you have said why it can't be.` : ""}
 
 How you write:
@@ -111,7 +112,7 @@ async function lookingAtPages(ws: Workspace, { kit, browser = false, scratch }: 
   const has = (group: ToolGroup) => !kit?.off.includes(group);
   if (!browser) return has("shell") && has("vision") ? screenshotHint(ws, scratch) : undefined;
   const look = has("shell")
-    ? "To check web work, start its dev server with bash (background: true), load it, take a screenshot with browser_screenshot and compare"
+    ? "To check web work, start its dev server with bash (background: true), load it, take a screenshot with browser_screenshot and compare. Stop the server when you are done, unless the user is to use it: then leave it running and say at which address"
     : "Take a screenshot of a page with browser_screenshot";
   return `Browser: browser_navigate and the other browser_* tools drive a Chrome on this computer, kept for this session. ${look}; act on it with browser_observe and browser_interact.`;
 }

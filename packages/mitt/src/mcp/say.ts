@@ -1,6 +1,7 @@
 import { counted, cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval } from "mitt-daemon/client";
 import type { ThreadMachine } from "mitt-daemon/plugins/machines";
 import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
+import { since, standingOf } from "../background.js";
 import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
 import type { Initiative } from "../partner/preferences.js";
@@ -63,23 +64,15 @@ export const paragraphs = (...parts: ReadonlyArray<ReadonlyArray<string>>): stri
 const list = (lines: ReadonlyArray<string>): string[] =>
   [...lines.slice(0, MOST_LINES), ...(lines.length > MOST_LINES ? [`${lines.length - MOST_LINES} more`] : [])].map((line) => `- ${line}`);
 
-/** How long ago something was, roughly. */
-function since(at: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1_000));
-  if (seconds < 2) return "a moment";
-  if (seconds < 90) return `${seconds} seconds`;
-  if (seconds < 90 * 60) return `${Math.round(seconds / 60)} minutes`;
-  return seconds < 36 * 3_600 ? `${Math.round(seconds / 3_600)} hours` : `${Math.round(seconds / 86_400)} days`;
-}
-
 /** How a session stands, what to do next, what it made, and what its agent said. */
 export function tellState(state: ThreadState, listener: Listener): string {
-  const { threadId, title, root, machine, notices = [], outputs = [], expects = [], untrusted = [], reply } = state;
+  const { threadId, title, root, machine, notices = [], commands = [], outputs = [], expects = [], untrusted = [], reply } = state;
   const missing = expects.filter(({ met, required }) => !met && required !== false);
   return paragraphs(
     [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${machine ? `a sandbox of ${quoted(machine.projectRoot, 500)}` : quoted(root, 500)}: ${standing(state)}`, ...next(state, listener)],
     machine ? workOf(machine) : [],
     notices.length ? ["To know of this turn:", ...list(notices.map((notice) => quoted(notice, 1_000)))] : [],
+    commands.length ? ["It has this running in the background, until it is stopped (mitt_stop with its command):", ...list(commands.map((command) => `${command.id}, ${standingOf(command)}: ${quoted(command.command)}`))] : [],
     outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}):`, ...list(outputs.map(outputLine))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
     untrusted.length
@@ -172,8 +165,8 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
 const approvalLine = ({ id, tool, input, reason, since: at }: WaitingApproval, most: number): string =>
   `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${shown(input, most)}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}`;
 
-export function outputLine({ name, kind, bytes, version, title, note, value }: Output): string {
-  const about = [kind === "json" ? "JSON" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");
+export function outputLine({ name, kind, page, bytes, version, title, note, value }: Output): string {
+  const about = [kind === "json" ? "JSON" : page ? "a web page" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");
   return `${quoted(name)}: ${about}${title ? `, ${quoted(title)}` : ""}${note ? `, with the note ${quoted(note, 500)}` : ""}${value === undefined ? "" : `, ${shown(value, 500)}`}`;
 }
 

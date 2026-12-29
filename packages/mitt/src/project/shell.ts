@@ -1,4 +1,4 @@
-import type { Exit, Process } from "mitt-daemon/computer";
+import type { Process } from "mitt-daemon/computer";
 import { unwatched } from "./computer.js";
 import type { Workspace } from "./workspace.js";
 
@@ -88,81 +88,6 @@ export async function runShell(place: ShellPlace, command: string, { timeoutMs =
     clearTimeout(timer);
     signal?.removeEventListener("abort", abort);
   }
-}
-
-/** What a background command has printed since it was last read, and whether it still runs. */
-export interface BackgroundRead {
-  readonly output: string;
-  /** Some of it was cut: the middle of a long stretch, or what came before the buffer's limit. */
-  readonly truncated: boolean;
-  readonly running: boolean;
-  readonly exitCode: number | null;
-  readonly signal: NodeJS.Signals | null;
-}
-
-export interface BackgroundCommand {
-  readonly command: string;
-  readonly startedAt: number;
-  /** Until it exits. */
-  readonly running: boolean;
-  /** Output since the last read, at most `max` characters of it (the start and the end). */
-  read(max?: number): BackgroundRead;
-  /** Stops it and everything it started; resolves once it has exited. */
-  stop(): Promise<void>;
-  /** Resolves when it exits. */
-  readonly done: Promise<void>;
-}
-
-/** Most output kept unread: a server's chatter beyond this drops its oldest part. */
-const BACKGROUND_BUFFER = 1_000_000;
-
-/**
- * Starts a command that keeps running, a dev server or a watcher. Its output
- * waits to be read. Whoever starts one stops it: none outlives the process
- * that started it, wherever it runs.
- */
-export async function startBackground(place: ShellPlace, command: string): Promise<BackgroundCommand> {
-  let unread = "";
-  let dropped = 0;
-  const say = (text: string) => {
-    unread += text;
-    if (unread.length > BACKGROUND_BUFFER) {
-      dropped += unread.length - BACKGROUND_BUFFER;
-      unread = unread.slice(-BACKGROUND_BUFFER);
-    }
-  };
-  const program = await startLine(place, command, say);
-  let exit: Pick<Exit, "code" | "signal"> | undefined;
-  const done = program.exited.then(
-    (ended) => {
-      exit = ended;
-    },
-    (error) => {
-      say(`${unread && !unread.endsWith("\n") ? "\n" : ""}${messageOf(error)}`);
-      exit = { code: null, signal: null };
-    },
-  );
-  return {
-    command,
-    startedAt: Date.now(),
-    get running() {
-      return exit === undefined;
-    },
-    done,
-    read(max = 30_000) {
-      const ends = new Ends(max);
-      ends.add(`${dropped > 0 ? `… ${dropped} earlier characters dropped …\n` : ""}${unread}`);
-      const truncated = dropped > 0 || ends.cut > 0;
-      unread = "";
-      dropped = 0;
-      return { output: ends.text, truncated, running: exit === undefined, exitCode: exit?.code ?? null, signal: exit?.signal ?? null };
-    },
-    async stop() {
-      if (exit) return;
-      program.stop();
-      await done;
-    },
-  };
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

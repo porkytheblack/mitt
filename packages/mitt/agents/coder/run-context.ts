@@ -13,6 +13,7 @@ import { Workspace } from "../../src/project/workspace.js";
 import { keepImage } from "../../src/state/images.js";
 import { scratchDir, uploadsDir } from "../../src/state/paths.js";
 import { Baseline } from "./baseline.js";
+import { Background } from "./background.js";
 import { TurnChanges } from "./changes.js";
 import { personMode } from "../../src/events.js";
 import { HOOK_FAILED_EVENT, KIT_SETTING, MCP_PERMISSIONS_SETTING, MODE_SETTING, modeOf } from "../../src/protocol.js";
@@ -22,10 +23,10 @@ import { LiveSettings } from "./live.js";
 import type { Mode } from "./prompt.js";
 import { RunResults } from "./results.js";
 import { Sandbox } from "./sandbox.js";
+import { StoppableCalls } from "./stoppable.js";
 import { mcpTools, type McpTools } from "./tools/mcp.js";
 import { ImageViewer } from "./tools/vision.js";
 import { browserTools, type BrowserTools } from "./tools/browser.js";
-import { BackgroundCommands } from "./tools/shell.js";
 
 type Emit = (event: { type: string; data: unknown }) => void;
 
@@ -70,8 +71,10 @@ export interface RunContext {
   readonly emit: Emit;
   /** The tools of the MCP servers this run may use, connected the first time they're asked for. */
   mcp(): Promise<McpTools>;
-  /** Commands the run started in the background with bash, stopped when it ends. */
-  readonly background: BackgroundCommands;
+  /** What the session has running beside its turns; undefined without a daemon that runs it. */
+  background(): Promise<Background | undefined>;
+  /** The calls of this turn that the person can stop one by one. */
+  readonly stoppable: StoppableCalls;
   /** The browser tools, on the session's browser in the daemon; undefined without a daemon that runs browsers, or where the kit has no use for one. */
   browser(): Promise<BrowserTools | undefined>;
   /** What the session hands over; undefined without a daemon that keeps it. */
@@ -148,14 +151,15 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       let browser: Promise<BrowserTools | undefined> | undefined;
       let results: Promise<RunResults | undefined> | undefined;
       const viewer = new ImageViewer((bytes, mediaType) => keepImage(ctx.conversationId, bytes, mediaType));
-      const background = new BackgroundCommands();
+      let background: Promise<Background | undefined> | undefined;
       return {
         ws, config, kit, mode, live, waiting, redact, catalogue, trusted, host, hooks, emit, scratch, uploads,
         ...(sandbox && typeof given?.detail?.branch === "string" ? { branch: given.detail.branch } : {}),
         bringUploads: async (signal) => sandbox?.bringUploads(signal),
         places: new Places(ws, [scratch, uploads, ...(config.skillFolders ?? [])]),
         viewer,
-        background,
+        background: () => (background ??= host.commands(ctx.conversationId).then((commands) => commands && new Background(commands))),
+        stoppable: new StoppableCalls((callUid, signal) => host.callStopped(ctx.conversationId, callUid, signal)),
         changes: new TurnChanges(),
         baseline: Baseline.forWorkspace(ws),
         mcp: () => (mcp ??= mcpTools({ servers: catalogue.mcp, trusted, live, mode, redact, host, emit })),
@@ -168,8 +172,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
         results: () => (results ??= host.results(ctx.conversationId).then((thread) => thread && new RunResults(sandbox?.results(thread) ?? thread))),
         close: async () => {
           waiting.stop();
-          // A dev server the turn started stops with it.
-          await background.stopAll();
+          await (await background)?.close();
           if (mcp) await (await mcp).close();
           // The daemon keeps the browser for the next turn; this only disconnects.
           if (browser) await (await browser)?.close().catch(() => undefined);

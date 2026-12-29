@@ -1,10 +1,14 @@
 import { stat } from "node:fs/promises";
-import { basename, relative, resolve } from "node:path";
+import { basename, dirname, relative, resolve } from "node:path";
 import { counted, type ThreadState } from "mitt-daemon/client";
 import { brief, type Delivered, type Output, type ResultList } from "mitt-daemon/plugins/outputs";
 import { quoted } from "../../src/mcp/say.js";
+import { folderFiles } from "../../src/project/folder-files.js";
+import { neededBy } from "../../src/project/page-needs.js";
 import { expandHome, inside, realOfNearest } from "../../src/project/paths.js";
 import { isSecretPath } from "../../src/project/permissions.js";
+import { Places } from "../../src/project/places.js";
+import { Workspace } from "../../src/project/workspace.js";
 import type { PartnerContext } from "./run-context.js";
 
 /*
@@ -12,7 +16,7 @@ import type { PartnerContext } from "./run-context.js";
  * names it, and the person gets the thing itself.
  */
 
-/** What of a session's goes with a message: its results, by name, and files it only left in its folder, by path. */
+/** What of a session's goes with a message: its results, by name, and files and folders it only left in its own, by path. */
 export async function filesOf(session: ThreadState, names: ReadonlyArray<string>, { daemon }: Pick<PartnerContext, "daemon">, runId: string): Promise<Output[]> {
   const { outputs } = await daemon.call<ResultList>("outputs.list", { threadId: session.threadId });
   const found: Output[] = [];
@@ -23,25 +27,33 @@ export async function filesOf(session: ThreadState, names: ReadonlyArray<string>
 /** As the message keeps it: that version, whatever comes after it. */
 const sent = (output: Output): Output => ({ ...brief(output), versions: undefined });
 
-/** By its name or id, else by what else it may be called: its title, or its name without the folder. */
+/** By its name or id, else by what else it may be called: its title, its name without the folder, or a folder's own name, which is kept as a zip. */
 function resultCalled(called: string, outputs: ReadonlyArray<Output>): Output | undefined {
   const wanted = called.toLowerCase();
-  return outputs.find(({ name, id }) => name === called || id === called) ?? outputs.find(({ name, title }) => [name, title, basename(name)].some((one) => one?.toLowerCase() === wanted));
+  return outputs.find(({ name, id }) => name === called || id === called) ?? outputs.find(({ name, title, entries }) => [name, title, basename(name), ...(entries ? [basename(name, ".zip")] : [])].some((one) => one?.toLowerCase() === wanted));
 }
 
-/** A file in the session's folder becomes one of its results, so the person gets it as it is now. */
+/** What is in the session's folder becomes one of its results, so the person gets it as it is now. */
 async function handOver(path: string, { threadId, root, machine }: ThreadState, outputs: ReadonlyArray<Output>, daemon: PartnerContext["daemon"], runId: string): Promise<Output> {
   if (machine) throw new Error(`${missing(path, outputs)} Its folder is in a sandbox: ask it with mitt_send to hand the file over.`);
   const folder = realOfNearest(root);
   const file = realOfNearest(resolve(folder, expandHome(path)));
   if (!inside(file, folder)) throw new Error(`${missing(path, outputs)} Of files, only those in its folder can be sent: ${root}.`);
-  const source = relative(folder, file);
+  const source = relative(folder, file) || ".";
   if (isSecretPath(resolve(folder, expandHome(path))) || isSecretPath(file)) throw new Error(`${quoted(path)} isn't sent: it may hold credentials.`);
   const info = await stat(file).catch(() => undefined);
   if (!info) throw new Error(`${missing(path, outputs)} Nor is there such a file in ${root}.`);
-  if (!info.isFile()) throw new Error(`${quoted(path)} is a folder. Ask the session with mitt_send to hand it over: it goes as a zip then.`);
-  const answer = await daemon.call<Delivered>("outputs.deliver", { threadId, runId, file, source });
-  return answer.output;
+  const deliver = async (what: object) => (await daemon.call<Delivered>("outputs.deliver", { threadId, runId, ...what })).output;
+  const places = new Places(await Workspace.open(folder));
+  if (info.isDirectory()) {
+    const { files } = await folderFiles(places, file);
+    if (files.length === 0) throw new Error(`There is nothing in ${quoted(path)} to send.`);
+    return deliver({ files, folder: file, ...(source === "." ? {} : { source }) });
+  }
+  if (!info.isFile()) throw new Error(`${quoted(path)} is neither a file nor a folder.`);
+  const needs = await neededBy(places.ws.files, file);
+  if (needs.length) throw new Error(`${quoted(path)} is a web page that uses ${needs.slice(0, 5).map((name) => quoted(name)).join(", ")} beside it. Name its folder instead, ${quoted(dirname(source))}: that goes as one page that works. If the folder holds more than the page, ask the session with mitt_send to hand over the page as a folder of its own.`);
+  return deliver({ file, source });
 }
 
 const missing = (name: string, outputs: ReadonlyArray<Output>): string => {
