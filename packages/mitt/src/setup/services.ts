@@ -30,7 +30,7 @@ const SERVICES: Readonly<Record<string, Service>> = {
   },
   "googleapis.com": {
     page: "https://console.cloud.google.com/auth/clients",
-    steps: ["In a project of yours, turn on the service's API and set up the consent screen.", "Make a client of the kind Desktop app, for an AI-powered agent."],
+    steps: ["In a project of yours, turn on both the service's API and its MCP service, and set up the consent screen.", "Make a client of the kind Desktop app, with “Use this client for an AI-powered agent” selected."],
   },
   "mcp.figma.com": { closed: "Figma only lets in apps from its own list, and Mitt isn't on it." },
 };
