@@ -22,9 +22,15 @@ const app: DaemonApp = {
   methods: {
     "helper.set": (params, { standing }) => standing.configure("helper", () => params as { name?: string; settings?: Record<string, unknown> }),
     "helper.count": (_params, { standing }) => standing.configure("helper", ({ settings }) => ({ settings: { count: Number(settings.count ?? 0) + 1 } })),
+    "thread.tell": async (params, { tell }) => {
+      const { instanceId, threadId, ...news } = params as { instanceId: string; threadId: string; id: string; source: string; content: string };
+      return tell(instanceId, threadId, news);
+    },
     "helper.tell": async (params, { standing }) => standing.tell("helper", params as { id: string; source: string; content: string }),
   },
 };
+
+const refused = (status: number, words: RegExp) => (error: unknown) => error instanceof DaemonError && error.status === status && words.test(error.message);
 
 /** Would run a program of the person's when a thread needs it. */
 let context: PluginContext;
@@ -117,6 +123,19 @@ describe("an agent without a project", () => {
   });
 });
 
+describe("a thread that the app tells something", () => {
+  test("hears it once, in a turn of its own when it is idle", async () => {
+    const { id } = await client.open(project);
+    const thread = await client.createThread(id);
+    const news = { instanceId: id, threadId: thread.id, id: "news-2", source: "test", content: "say it is there" };
+    await client.callApp("thread.tell", news);
+    await client.callApp("thread.tell", news);
+    await until("its turn to end", async () => (await client.threadRuns(thread.id)).some(({ status }) => status === "completed"));
+    assert.equal((await client.threadRuns(thread.id)).length, 1);
+    await assert.rejects(client.callApp("thread.tell", { ...news, threadId: "nobody" }), refused(404, /No thread nobody/));
+  });
+});
+
 describe("telling one thread of another", () => {
   test("it hears once that a thread is done, and again only after the next message", async () => {
     const { thread } = await client.start({ root: project, message: "say hello", tell: "helper-thread" });
@@ -181,7 +200,6 @@ describe("telling one thread of another", () => {
   });
 
   test("only a thread that is there can be told, and not of itself", async () => {
-    const refused = (status: number, words: RegExp) => (error: unknown) => error instanceof DaemonError && error.status === status && words.test(error.message);
     await assert.rejects(client.start({ root: project, message: "say hello", tell: "nobody" }), refused(404, /No thread nobody/));
     const { thread } = await client.start({ root: project });
     await assert.rejects(client.say(thread.id, { message: "say hello", tell: thread.id }), refused(400, /itself/));

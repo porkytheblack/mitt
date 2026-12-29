@@ -114,6 +114,10 @@ export function describe(tool: ToolItem, settled = false): Line {
       const detail = shown.width && shown.height ? `${shown.width}×${shown.height}` : undefined;
       return { verb: pick("Looking at", "Looked at", "Look at"), target: text(input.path), ...(detail ? { detail } : {}) };
     }
+    case "find_servers":
+      return { verb: pick("Looking for", "Looked for", "Look for"), target: "an MCP server", detail: text(input.query) };
+    case "suggest_server":
+      return { verb: pick("Suggesting", "Suggested", "Suggest"), target: "an MCP server", detail: text(input.name) || text(input.listing) };
     case "deliver":
       return { verb: pick("Handing over", "Handed over", "Hand over"), target: text(input.title) || text(input.path) || "a result" };
     default: {

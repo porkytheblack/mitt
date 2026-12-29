@@ -26,6 +26,9 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
     case "view_image":
     case "browser_screenshot":
       return { kind: "image", icon: "image" };
+    case "find_servers":
+    case "suggest_server":
+      return { kind: "plug", icon: "plug" };
     case "deliver":
       return { kind: "mitt", icon: "box" };
     case "web":

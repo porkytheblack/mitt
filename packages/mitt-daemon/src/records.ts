@@ -4,7 +4,7 @@ import { join } from "node:path";
 /** What names the record of a thread. */
 export const byThread = ({ threadId }: { readonly threadId: string }): string => threadId;
 
-/** What a plugin remembers of each of several things: `<key>.json` files in a folder of its own. */
+/** What a plugin or the app remembers of each of several things: `<key>.json` files in a folder of its own. */
 export class Records<T> {
   /** A key names a file, so it holds nothing that means something in a path. */
   constructor(readonly dir: string, private readonly keyOf: (record: T) => string) {}

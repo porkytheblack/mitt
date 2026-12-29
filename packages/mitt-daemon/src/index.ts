@@ -8,7 +8,8 @@ export { instanceIdFor, trustedKeys, type ThreadWorkspace, type TrustState } fro
 export { DaemonRunningError, isAlive } from "./lock.js";
 export { mediaTypeOf, readHead, sniffImage, type ImageInfo, type ImageType } from "./media.js";
 export { daemonPaths, readInfo, replacePrivate, type DaemonInfo, type DaemonPaths } from "./state.js";
-export type { StandingAgent, StandingChange, StandingNews, StandingState } from "./standing-agents.js";
+export { Records } from "./records.js";
+export type { AgentNews, StandingAgent, StandingChange, StandingState } from "./standing-agents.js";
 export { MAX_SETTINGS_BYTES, mergeSettings, settingsOf, type Settings } from "./settings.js";
 export { PROJECT_WORKSPACE, type NewThread, type Thread, type ThreadSummary } from "./threads.js";
 export { FileEventLog, RunHistory, lastingByDefault, type EventLogOptions, type RunHistoryOptions, type RunRecord, type RunStatus } from "./history/index.js";

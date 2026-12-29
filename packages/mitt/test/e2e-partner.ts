@@ -13,8 +13,13 @@ import type { TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import type { ThreadState } from "mitt-daemon/client";
+import type { SignInState } from "mitt-daemon/plugins/mcp";
+import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
-import { OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, asPerson, type SentMessage } from "../src/protocol.js";
+import { OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL, asPerson, type SentMessage, type SuggestedServer } from "../src/protocol.js";
+import type { SignInAnswer } from "../src/setup/accounts.js";
+import type { SuggestionView } from "../src/setup/types.js";
+import { fakeRegistry } from "./fixtures/fake-registry.js";
 import { stage } from "./fixtures/stage.js";
 
 const on = await stage("partner");
@@ -336,6 +341,65 @@ try {
   await check("a change made while it works moves the brief too", async () => {
     await after(1, () => say("brief me at 05:30"));
     await until("the brief to move", async () => (await brief())?.status !== "cancelled" && JSON.stringify((await brief())?.timing).includes("30 5 * * *"));
+    await idle();
+  });
+
+  await check("a server it puts before the person works once they have added it and signed in, and so do those of sessions", async () => {
+    const service = await fakeService();
+    const registry = await fakeRegistry({ remotes: [{ type: "streamable-http", url: service.url }] });
+    cleanups.push(service.close, registry.close);
+    await configure({ mcpRegistry: registry.url });
+    // A turn that news of the server begins is no client's message, so it goes by the daemon's script.
+    await daemon.stop();
+    process.env.MITT_DEMO_SCRIPT = "connects";
+    await start();
+    const projectId = (await client.instances()).find(({ root }) => root === project)!.id;
+    const messagesOf = async (agent: string, thread: string) => (await client.foundry.conversationTranscript(agent, thread, { limit: 500 })).messages;
+    /** The server that a conversation has put before the person. */
+    const suggested = (agent: string, thread: string) =>
+      until("a server to add", async () => {
+        const results = (await messagesOf(agent, thread)).flatMap(({ tool_results = [] }) => tool_results).filter(({ tool_name }) => tool_name === SUGGEST_SERVER_TOOL);
+        assert.ok(results.every(({ result }) => result.status === "success"), JSON.stringify(results));
+        const { suggestion } = (results.at(-1)?.result.data ?? {}) as { suggestion?: SuggestedServer };
+        return suggestion && { threadId: suggestion.threadId, id: suggestion.id };
+      });
+    const add = (which: object) => client.callApp<SuggestionView>("suggestions.add", { ...which, everywhere: true });
+    const signIn = async (who: string) => {
+      const begun = await client.callApp<SignInAnswer>("mcp.signIn", { name: "lamp" });
+      assert.ok("id" in begun);
+      await service.signIn(begun.url, who);
+      assert.equal((await client.callApp<SignInState>("mcp.signInState", { id: begun.id, waitMs: 10_000 })).state, "done");
+    };
+    /** A session that is asked for the lamp, in auto mode: that adds nothing by itself either. */
+    const session = async (text: string) => {
+      const { id } = await client.createThread(projectId);
+      await client.configureThread(projectId, id, { mode: "auto" });
+      await client.foundry.send(projectId, id, text, { context: { demo: "connects" } });
+      return id;
+    };
+    const said = async (id: string) => (await messagesOf(projectId, id)).filter(({ sender, text }) => sender === "agent" && text).map(({ text }) => text);
+
+    const before = (await sent()).length;
+    await say("connect lamp");
+    const here = await suggested(PARTNER, threadId);
+    await idle();
+    assert.equal((await sent()).length, before, "the card is an answer");
+    const [idling, busy] = [await session("Add lamp"), await session("Add lamp, and do the rest meanwhile")];
+    const [inIdling, inBusy] = [await suggested(projectId, idling), await suggested(projectId, busy)];
+    assert.equal(JSON.parse(await readFile(configFile, "utf8")).mcpServers, undefined, "only the person adds one");
+
+    // A session that is still at work has its tools in that turn, and one that has ended begins another.
+    const wanting = await add(inBusy);
+    assert.deepEqual([wanting.state, wanting.now?.state], ["added", "sign-in"]);
+    await signIn("ada");
+    assert.equal((await client.callApp<SuggestionView>("suggestions.check", inBusy)).state, "done");
+    const used = (id: string) => until("it to be used", async () => (await said(id)).find((text) => /You are ada\./.test(text)), 60);
+    await used(busy);
+    assert.equal((await client.threadRuns(busy)).length, 1, "in the turn that asked for it");
+    await add(inIdling);
+    await used(idling);
+    assert.equal((await client.threadRuns(idling)).length, 2);
+    assert.deepEqual(texts(await after(1, () => add(here))), ["Your sessions have lamp now."]);
     await idle();
   });
 

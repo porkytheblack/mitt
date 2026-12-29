@@ -128,6 +128,18 @@ test("a server that doesn't start says so, and the next check tries again", asyn
   await fake.stop();
 });
 
+test("a server on the web that can't be reached says why, in words", async () => {
+  const web = createServer();
+  await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
+  const { port } = web.address() as AddressInfo;
+  await new Promise((resolve) => web.close(resolve));
+  const fake = await harness("gone");
+  const failed = await fake.call<McpServerTools>("check", { server: { key: "mcp:gone", name: "gone", http: { url: `http://127.0.0.1:${port}/mcp`, headers: {} } } });
+  assert.ok("error" in failed);
+  assert.equal(failed.error, "Its address can't be reached: nothing listens there.");
+  await fake.stop();
+});
+
 test("a server that stopped on its own isn't called connected, and starts again when it is next wanted", async () => {
   const fake = await harness("dies");
   await fake.tools();

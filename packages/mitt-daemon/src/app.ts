@@ -3,7 +3,7 @@ import type { ApprovalNote } from "./driving/index.js";
 import type { Migration } from "./migrations/store.js";
 import type { TrustItem } from "./plugin.js";
 import type { Settings } from "./settings.js";
-import type { StandingAgent, StandingChange, StandingNews, StandingState } from "./standing-agents.js";
+import type { AgentNews, StandingAgent, StandingChange, StandingState } from "./standing-agents.js";
 import type { Thread } from "./threads.js";
 
 /**
@@ -100,13 +100,15 @@ export interface AppCall {
   configure(instanceId: string, changes: (current: Settings) => Settings): Promise<ProjectInstance>;
   /** Asks the app to describe a project again, or every project when none is named: something its summary shows has changed. */
   refreshSummary(instanceId?: string): Promise<void>;
+  /** Tells a thread's agent something: it joins the turn under way, or starts one. */
+  tell(instanceId: string, threadId: string, news: AgentNews): Promise<void>;
   /** The app's standing agents, each by its id. */
   readonly standing: {
     get(id: string): Promise<StandingState>;
     /** Changes an agent's name and settings, given what it is now. Changes to one agent happen one after another. */
     configure(id: string, change: (current: StandingState) => StandingChange): Promise<StandingState>;
     /** Tells an agent something: it joins the turn under way, or starts one. */
-    tell(id: string, news: StandingNews): Promise<void>;
+    tell(id: string, news: AgentNews): Promise<void>;
   };
   /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
   plugin<T = unknown>(method: string, params: unknown): Promise<T>;

@@ -35,8 +35,8 @@ export interface StandingChange {
   readonly settings?: Settings;
 }
 
-/** Something a standing agent is told: it joins the turn under way, or starts one. */
-export interface StandingNews {
+/** Something an agent is told by the app: it joins the turn under way, or starts one. */
+export interface AgentNews {
   readonly id: string;
   /** Where it comes from, by which the app knows how to put it to the agent. */
   readonly source: string;
@@ -93,7 +93,7 @@ export class StandingAgents {
   }
 
   /** Tells it something. News with an id it has had before is no news. */
-  async tell(id: string, news: StandingNews): Promise<void> {
+  async tell(id: string, news: AgentNews): Promise<void> {
     await this.runtime.emitEvent({ agentId: this.known(id).id, conversationId: threadOf(id) }, news, { whenIdle: "wake" });
   }
 

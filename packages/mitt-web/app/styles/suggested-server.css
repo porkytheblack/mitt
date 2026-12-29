@@ -1,0 +1,51 @@
+/* ── An MCP server an agent suggests ──────────────────────────────────────── */
+
+.suggested-server {
+  width: min(560px, 100%);
+}
+
+/* It stays in the conversation, so it lies flatter than what waits over the box. */
+.suggested-server .ask-card {
+  box-shadow: var(--shadow-card), 0 0 0 1.5px var(--sun-ring);
+}
+
+/* What would be added, word for word. */
+.server-place {
+  display: grid;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+
+.server-place code {
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.server-place strong {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.server-problem {
+  padding: 10px 13px;
+  border-radius: 12px;
+  background: var(--clay-wash);
+}
+
+.server-outcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.server-outcome .pill {
+  margin-left: 8px;
+}

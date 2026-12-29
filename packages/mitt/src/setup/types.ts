@@ -129,6 +129,30 @@ export interface ServerView extends Placed {
   readonly tools?: ReadonlyArray<ToolView>;
 }
 
+/** An MCP server an agent suggested, as the person sees it before and after they add it. */
+export interface SuggestionView {
+  readonly threadId: string;
+  readonly id: string;
+  /** What it will be called. */
+  readonly name: string;
+  readonly title?: string;
+  readonly about?: string;
+  /** Who published it in the registry: their domain, or their account on GitHub. Without it, the agent found the server itself. */
+  readonly by?: string;
+  /** What the agent wants it for. */
+  readonly why?: string;
+  readonly server: { readonly url: string } | { readonly command: string; readonly args: ReadonlyArray<string> };
+  /** What only the person can fill in: headers of a server on the web, variables of a program. */
+  readonly asks: ReadonlyArray<{ readonly name: string; readonly about?: string; readonly optional?: true; readonly form?: string }>;
+  /** For every project, or for `project` alone: as suggested, and then as it was added. */
+  readonly everywhere: boolean;
+  readonly project?: { readonly id: string; readonly name: string };
+  /** `open` until the person decides; `added` while it still wants something of them; `done` once it has worked. */
+  readonly state: "open" | "added" | "done" | "declined";
+  /** How it stands now, once it is added and unless it was taken out again. */
+  readonly now?: ServerView;
+}
+
 export interface Setup {
   readonly projectId?: string;
   readonly root?: string;

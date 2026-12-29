@@ -7,6 +7,8 @@ import { driverOf } from "./drivers";
 import type { EventHub } from "./hub";
 import type { Output } from "./results";
 import type { Place } from "./routes";
+import type { SuggestedServer } from "./setup";
+import { suggestedBy } from "./suggested-server";
 import { terminalFetch } from "./terminals";
 import { isWaiting, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
 import type { ListedSession, Thinking } from "./types";
@@ -109,6 +111,8 @@ export type Letter =
       readonly title?: string;
       readonly live: boolean;
     }
+  /** An MCP server for them to add. */
+  | { readonly kind: "server"; readonly key: string; readonly suggested: SuggestedServer; readonly live: boolean }
   | { readonly kind: "note"; readonly key: string; readonly item: NoteItem };
 
 function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
@@ -128,7 +132,11 @@ function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {
   return terminal ? [{ kind: "terminal", key, url: terminal.url, ...(typeof input.title === "string" ? { title: input.title } : {}), live: startedAt !== undefined }] : [];
 }
 
-const lettersBy = (tool: ToolItem): Letter[] => (tool.name === OPEN_TERMINAL ? openedBy(tool) : sentBy(tool));
+function lettersBy(tool: ToolItem): Letter[] {
+  const suggested = suggestedBy(tool);
+  if (suggested) return [{ kind: "server", key: tool.key, suggested, live: tool.startedAt !== undefined }];
+  return tool.name === OPEN_TERMINAL ? openedBy(tool) : sentBy(tool);
+}
 
 /** The last words of every turn that put nothing before the person: those are its message, so none is lost for not being sent. */
 function lastWordsOf(items: ReadonlyArray<Item>, running: boolean): ReadonlySet<Item> {
@@ -159,8 +167,15 @@ function lastWordsOf(items: ReadonlyArray<Item>, running: boolean): ReadonlySet<
 
 const saidBy = ({ key, text, streaming }: TextItem): Letter => ({ kind: "sent", key, text, files: [], asks: [], untrusted: [], live: streaming !== undefined });
 
+type FromIt = Extract<Letter, { kind: "sent" | "terminal" | "server" }>;
 /** Whether it is from the agent, for the person to see. */
-export const isFromIt = (letter: Letter): letter is Extract<Letter, { kind: "sent" | "terminal" }> => letter.kind === "sent" || letter.kind === "terminal";
+export const isFromIt = (letter: Letter): letter is FromIt => letter.kind === "sent" || letter.kind === "terminal" || letter.kind === "server";
+
+/** One of its own, where there is only room for words. */
+export function wordsOf(letter: FromIt): string {
+  if (letter.kind === "sent") return letter.text;
+  return letter.kind === "terminal" ? (letter.title ?? "Something for you to look at") : `${letter.suggested.name}, for you to add`;
+}
 
 /** The conversation as the two of them have it. `running`: a turn is under way. */
 export function lettersOf(items: ReadonlyArray<Item>, running = false): Letter[] {
@@ -188,6 +203,8 @@ const DOING: Readonly<Record<string, string>> = {
   mitt_output: "Reading what a session made",
   mitt_answer: "Answering a session",
   mitt_stop: "Stopping a session",
+  find_servers: "Looking for a server",
+  suggest_server: "Getting a server ready for you",
   repositories: "Looking at your repositories",
   open_repository: "Getting a repository",
   remind: "Putting it on the clock",

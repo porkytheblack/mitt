@@ -118,6 +118,33 @@ export interface ServerView extends Placed {
   readonly tools?: ReadonlyArray<ToolView>;
 }
 
+/** One an agent suggested, by the conversation it was in. */
+export interface SuggestedServer {
+  readonly threadId: string;
+  readonly id: string;
+  readonly name: string;
+}
+
+/** What it would add, and how that stands (mitt/src/setup/types.ts). */
+export interface SuggestionView extends SuggestedServer {
+  readonly title?: string;
+  readonly about?: string;
+  /** Who published it in the registry. Without it, the agent found the server itself. */
+  readonly by?: string;
+  /** What the agent wants it for. */
+  readonly why?: string;
+  readonly server: { readonly url: string } | { readonly command: string; readonly args: ReadonlyArray<string> };
+  /** What only the person can fill in. */
+  readonly asks: ReadonlyArray<{ readonly name: string; readonly about?: string; readonly optional?: true }>;
+  /** For every project, or for `project` alone. */
+  readonly everywhere: boolean;
+  readonly project?: { readonly id: string; readonly name: string };
+  /** `open` until the person decides; `added` while it still wants something of them; `done` once it has worked. */
+  readonly state: "open" | "added" | "done" | "declined";
+  /** Once it is added, unless it was taken out again. */
+  readonly now?: ServerView;
+}
+
 export interface Setup {
   readonly projectId?: string;
   readonly root?: string;

@@ -1,9 +1,11 @@
 import type { GloveFoldArgs, ToolCallContext } from "glove-core";
 import { ASK_EVENT, parseMcpToolName, type AskEvent } from "../../src/protocol.js";
 import { autoTools, type AutoAssembly } from "./auto.js";
+import { withHooks } from "./hooks.js";
 import type { Host } from "./host.js";
 import type { LiveSettings } from "./live.js";
 import type { RunContext } from "./run-context.js";
+import type { AnyTool } from "../../src/tools/result.js";
 
 type Gate = (input: unknown, call?: ToolCallContext) => Promise<boolean>;
 
@@ -44,6 +46,13 @@ export function gatedTools<T extends GloveFoldArgs<any>>(tools: ReadonlyArray<T>
     };
   });
 }
+
+/**
+ * Tools as the agent has them. A call that would ask goes to the reviewer in
+ * Auto and to the person otherwise. Hooks go outside, so a hook that asks
+ * reaches the person, not the reviewer.
+ */
+export const guardedTools = (tools: ReadonlyArray<AnyTool>, run: RunContext, ctx: AutoAssembly, signal: AbortSignal): AnyTool[] => withHooks(gatedTools(tools, run, ctx), run, signal);
 
 /** What to offer as "always allow" for a call that asks: patterns for a command, or an MCP server's tool by its name. */
 function allowFor(run: RunContext, tool: string, input: unknown): Pick<AskEvent, "allow" | "mcp"> {

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
-import { doingOf, isFromIt, lettersOf, workingFor, type Letter } from "../lib/partner";
+import { doingOf, isFromIt, lettersOf, wordsOf, workingFor, type Letter } from "../lib/partner";
 import { wantedIn } from "../lib/trust";
 import { isCover, placeOf, urlOf } from "../lib/routes";
 import { fromTranscript } from "../lib/timeline";
 import type { ListedSession, Run, StoredMessage } from "../lib/types";
 import { withMessageOf } from "../lib/waiting";
 
-const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${letter.kind === "sent" ? letter.text : letter.kind === "terminal" ? letter.title : letter.item.text}`);
+const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${isFromIt(letter) ? wordsOf(letter) : letter.item.text}`);
 const user = (text: string, more: object = {}) => ({ sender: "user", text, ...more }) as StoredMessage;
 const calls = (id: string, tool: string, input: object) => ({ sender: "agent", text: "", tool_calls: [{ id, tool_name: tool, input_args: input }] }) as unknown as StoredMessage;
 const answers = (id: string, result: object) => user("tool results", { tool_results: [{ call_id: id, result }] });

@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 import type { AgentEvent, ContentPart, Message } from "glove-core";
 import { admit } from "../agents/coder/admit.js";
-import { eventFormatter, prepareEvent, takeMessages } from "../agents/coder/joining.js";
+import { eventFormatter, prepareEvent, takeMessages, takeServers } from "../agents/coder/joining.js";
 import type { RunContext } from "../agents/coder/run-context.js";
 import { Places } from "../src/project/places.js";
 import { makeRedactor } from "../src/project/redact.js";
 import { Workspace } from "../src/project/workspace.js";
-import { PERSON_SOURCE, PROMPT_BLOCKED_EVENT, asTyped } from "../src/protocol.js";
+import { PERSON_SOURCE, PROMPT_BLOCKED_EVENT, SERVER_SOURCE, asTyped } from "../src/protocol.js";
 
 const root = await realpath(await mkdtemp(join(tmpdir(), "mitt-joining-")));
 after(() => rm(root, { recursive: true, force: true }));
@@ -33,6 +33,8 @@ const run = {
 
 let kept: Message[] = [];
 const messages = takeMessages("run", run, { appendMessages: async (more) => void kept.push(...more) });
+const arrived: string[] = [];
+takeServers("run", async (server) => void arrived.push(server));
 beforeEach(() => {
   hook = () => ({ block: false });
   kept = [];
@@ -52,6 +54,23 @@ async function read(...events: AgentEvent[]): Promise<{ readonly before: string[
   }
   return { before: kept.map(({ text }) => text), ...(taken.length ? { message: eventFormatter(taken, "loop") } : {}) };
 }
+
+describe("news of a server the person added", () => {
+  const news = (id: string, metadata?: AgentEvent["metadata"]): AgentEvent => ({ id, source: SERVER_SOURCE, content: "The MCP server linear works now.", ...(metadata ? { metadata } : {}) });
+  beforeEach(() => void (arrived.length = 0));
+
+  test("brings it into the turn, and reads as something that happened", async () => {
+    const { message } = await read(news("s-1", { server: "linear" }));
+    assert.deepEqual(arrived, ["linear"]);
+    assert.match(message!.text, /^<events [\s\S]*The MCP server linear works now\./);
+    assert.equal(messages.taken, 0, "it is no message of theirs");
+  });
+
+  test("brings nothing when it was left out", async () => {
+    await read(news("s-2"));
+    assert.deepEqual(arrived, []);
+  });
+});
 
 describe("a message that joins a turn", () => {
   test("is what it would be if it began one", async () => {

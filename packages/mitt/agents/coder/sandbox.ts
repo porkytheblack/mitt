@@ -36,10 +36,13 @@ export class Sandbox {
    * the same paths, but for what may hold credentials and git's own.
    */
   async take(catalogue: Catalogue): Promise<Catalogue> {
-    const taken = { ...catalogue, mcp: catalogue.mcp.filter(({ stdio, origin, personal }) => !stdio || origin === "user" || personal) };
+    const taken = { ...catalogue, mcp: this.reaches(catalogue.mcp) };
     for (const folder of foldersIn(taken)) await bringFolder(folder, thisComputer, this.computer, { leaveOut: (name) => name === ".git" || isSecretName(name) });
     return taken;
   }
+
+  /** The servers a session there may use: a program of the project's would run on the person's computer. */
+  reaches = (servers: Catalogue["mcp"]): Catalogue["mcp"] => servers.filter(({ stdio, origin, personal }) => !stdio || origin === "user" || personal);
 
   /** Brings the files the person handed the session, all of them: they gave them for this work. */
   async bringUploads(signal?: AbortSignal): Promise<void> {

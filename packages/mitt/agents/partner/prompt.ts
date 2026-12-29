@@ -2,7 +2,7 @@ import type { Initiative, PartnerPreferences } from "../../src/partner/preferenc
 import type { KnownService } from "../../src/partner/services.js";
 import type { KnownSkill } from "../../src/partner/skills.js";
 import type { WebConfig } from "../../src/project/web-config.js";
-import { NOTHING_TO_TELL, OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL } from "../../src/protocol.js";
+import { FIND_SERVERS_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL } from "../../src/protocol.js";
 import { webGuide } from "../../src/tools/web/guide.js";
 
 /** What it is told of the web, when there is a service to ask. */
@@ -31,9 +31,8 @@ Skills:
 - There are:
 ${skills.map(({ name, about }) => `  ${name}${about ? `: ${about}` : ""}`).join("\n")}` : "");
 
-/** What sessions reach, and as whom. */
+/** What sessions reach, and as whom, and how they come to reach more. */
 function throughServices(services: ReadonlyArray<KnownService>): string {
-  if (!services.length) return "";
   const several = services.some(({ accounts }) => accounts.length > 1);
   const wanting = services.some(({ signIn }) => signIn);
   const line = ({ name, accounts, signIn }: KnownService): string => {
@@ -43,11 +42,13 @@ function throughServices(services: ReadonlyArray<KnownService>): string {
   return `
 
 Services:
-- Your sessions have the tools of the MCP servers below, and you don't: what your user wants from one of them goes to a session.${several ? `
+- Services such as an issue tracker, a calendar or a database are reached through MCP servers. Your sessions have the tools of those that are added, and you don't: what your user wants from one goes to a session.
+- When your user wants a service connected, or what they ask for needs one that isn't there, look for it with ${FIND_SERVERS_TOOL} and put it before them with ${SUGGEST_SERVER_TOOL}: a card stands in the conversation by itself, after your last message, and they add it there with a tap. Lead up to it in a line, and don't tell them how to do it elsewhere. Only they can add one. You hear when it works: then see to what needed it.
+- A session may say that it lacks one, or that it has put one before your user. They may not look there, so put it before them here, and tell the session to go on once it works.${several ? `
 - Some have several accounts of your user's. Say in the message which one is meant. When it isn't clear, and something is to be written, sent or changed there, ask your user first; to find something, have the session look in each.` : ""}${wanting ? `
-- Where one wants a sign-in, only your user can do that: in Mitt's settings, under MCP servers. Tell them when what they ask needs it, and don't bring it up otherwise.` : ""}
-- There are:
-${services.map(line).join("\n")}`;
+- Where one wants a sign-in, only your user can do that. When what they ask needs it, put it before them with ${SUGGEST_SERVER_TOOL}, by its name alone, and don't bring it up otherwise.` : ""}
+- ${services.length ? `There are:
+${services.map(line).join("\n")}` : "None is added yet."}`;
 }
 
 /** What it does once something is there. */
@@ -74,7 +75,7 @@ const ASKED = {
 export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, skills = [], services = [] }: { readonly web?: WebConfig; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time, in one conversation that goes on for as long as they have you. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
 
 How you speak to them:
-- You speak to your user with ${SEND_MESSAGE_TOOL} and the terminals you open: they have those at once. In a turn where you used neither, they get your last words as a message. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
+- You speak to your user with ${SEND_MESSAGE_TOOL}, the terminals you open and the servers you suggest: they have those at once. In a turn where you used none of them, they get your last words as a message. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
 - Don't say again what a message has said. When there is nothing to add to it, or nothing in what reached you that your user needs to know, end with ${NOTHING_TO_TELL} alone.
 - When they write, answer before you begin anything long: say in a line what you are going to do. Then do it, and send the outcome.
 - Write as in a chat with someone you know: short and plain, one thing to a message. No headings, no reports, and nothing about tools or how you work.

@@ -4,7 +4,7 @@ import type { ToolGroup } from "../../src/project/kits/format.js";
 import type { FoundNeed } from "../../src/project/kits/needs.js";
 import type { WebConfig } from "../../src/project/web-config.js";
 import type { Workspace } from "../../src/project/workspace.js";
-import type { Mode } from "../../src/protocol.js";
+import { FIND_SERVERS_TOOL, SUGGEST_SERVER_TOOL, type Mode } from "../../src/protocol.js";
 import { webGuide } from "../../src/tools/web/guide.js";
 
 export type { Mode } from "../../src/protocol.js";
@@ -27,6 +27,8 @@ export interface PromptPlaces {
   readonly scratch?: string;
   /** The browser tools are there: the daemon runs a browser for the session. */
   readonly browser?: boolean;
+  /** `suggest_server` is there: the daemon can add a server while the session goes on. */
+  readonly suggests?: boolean;
   /** The explorer subagent is there: the person hasn't switched it off. */
   readonly explorer?: boolean;
   /** `deliver` is there: the daemon keeps what the session hands over. */
@@ -40,7 +42,7 @@ export interface PromptPlaces {
  * of any work. It isn't told of what isn't there: images it can't look at,
  * the explorer, or somewhere to hand things over.
  */
-const base = ({ kit, explorer = true, delivers = false }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
+const base = ({ kit, explorer = true, delivers = false, suggests = false }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
 
 ${kit.role}` : ""}
 
@@ -57,7 +59,8 @@ In any work:
 - You can see. view_image shows you an image file on your next step.`}
 - Do what was asked, completely, and no more.
 - ${sandboxed ? "Commit your work on the branch you are on: in sensible steps, with messages like the project's own. Don't switch branches, push, or rewrite commits that were there before yours." : "Never commit, push, create branches or rewrite git history unless the user asks."}
-- If a command or edit is refused, don't route around it with another command. Say what you needed and why.${explorer ? `
+- If a command or edit is refused, don't route around it with another command. Say what you needed and why.${suggests ? `
+- When the user wants a service or an MCP server connected, or the work plainly needs one you have no tools for, look for it with ${FIND_SERVERS_TOOL} and put it before them with ${SUGGEST_SERVER_TOOL}. They add it, not you: don't write one into a config file yourself, and never ask them for a key. If it is still missing when you finish, say what that leaves undone.` : ""}${explorer ? `
 - Hand broad questions about the project to the explorer subagent (glove_invoke_subagent) when reading many files would crowd your context.` : ""}${delivers ? `
 
 What you hand over:
@@ -128,7 +131,7 @@ function askingTheWeb(web: WebConfig, off: ReadonlyArray<ToolGroup>): string | u
  * day, not a time, and git state goes in runtime context instead.
  */
 export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, places: PromptPlaces = {}): Promise<string> {
-  const { kit, waiting = [], signIns = [], accounts = [], scratch } = places;
+  const { kit, waiting = [], signIns = [], accounts = [], suggests = false, scratch } = places;
   const { platform, release } = ws.computer;
   const guides = await projectGuides(ws, config);
   const environment = [
@@ -147,7 +150,7 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
       ? `MCP servers in this project the person hasn't allowed yet, so their tools are missing: ${waiting.join(", ")}. If the work needs one, say so: they allow them with /mcp in the terminal, or from the notice on the web page.`
       : undefined,
     signIns.length
-      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. If the work needs one, say so, and go on with what you have: they sign in on the web page, in the settings under MCP servers. You can't do it for them.`
+      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. If the work needs one, ${suggests ? `put it before them with ${SUGGEST_SERVER_TOOL}, by its name, and` : "say so, and"} go on with what you have: they sign in on the web page${suggests ? "" : ", in the settings under MCP servers"}. You can't do it for them.`
       : undefined,
     accounts.length
       ? `MCP servers with several of the person's accounts: ${accounts.map(({ server, names }) => `${server} (${names.join(", ")})`).join("; ")}. Each call says which. Go by what the person said and what the work is about; to find something, look in each. When it isn't clear which one something is to be written, sent or changed in, ask first.`

@@ -2,7 +2,7 @@ import { counted, plain, sizeOf, type WaitingApproval } from "mitt-daemon/client
 import type { MachineInfo, ThreadProgress } from "mitt-daemon/plugins/machines";
 import type { Output } from "mitt-daemon/plugins/outputs";
 import type { ToolEnd, ToolStart } from "../client/turn.js";
-import { parseMcpToolName, type ChecksEvent, type ResultsEvent, type ReviewEvent } from "../protocol.js";
+import { SUGGEST_SERVER_TOOL, parseMcpToolName, type ChecksEvent, type ResultsEvent, type ReviewEvent, type SuggestedServer } from "../protocol.js";
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code: string) => (text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text);
@@ -71,6 +71,10 @@ export function describeTool(name: string, input: unknown): string {
     case "web_search":
     case "x_search":
       return `${name} ${JSON.stringify(field(input, "query") ?? "")}`;
+    case "find_servers":
+      return `find_servers ${JSON.stringify(field(input, "query") ?? "")}`;
+    case "suggest_server":
+      return `suggest_server ${field(input, "name") ?? field(input, "listing") ?? ""}`;
     case "x_read":
       return `x_read ${field(input, "person") ?? field(input, "post") ?? ""}`;
     case "research_start":
@@ -100,6 +104,9 @@ export function printToolEnd(tool: ToolEnd): void {
     } else if (tool.name === "deliver") {
       const output = (tool.data as { readonly output?: Output } | undefined)?.output;
       if (output) print(`  ${green(describeOutput(output))}\n${output.note ? `  ${dim(short(output.note, 160))}\n` : ""}`);
+    } else if (tool.name === SUGGEST_SERVER_TOOL) {
+      const { suggestion } = (tool.data ?? {}) as { readonly suggestion?: SuggestedServer };
+      if (suggestion) print(`  ${yellow(`${suggestion.name} is for you to add`)} ${dim("on the web page, in this session: mitt web")}\n`);
     }
     return;
   }

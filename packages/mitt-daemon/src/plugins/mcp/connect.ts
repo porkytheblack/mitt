@@ -1,5 +1,6 @@
 import { UnauthorizedError, connectMcp, headers, type ConnectedMcpServerConnection, type McpFetch } from "glove-mcp";
 import { InvalidRequestError } from "../../errors.js";
+import { networkFailure } from "../../network-failure.js";
 
 /**
  * An MCP server as the app defines it. The values a server needs (its
@@ -77,7 +78,13 @@ export function failureOf(error: unknown, spec: McpServerSpec, more: ReadonlyArr
   const secrets = values.flatMap((value) => [value, ...value.split(/\s+/)]).filter((value) => value.length >= SECRET_CHARS);
   return secrets
     .sort((a, b) => b.length - a.length)
-    .reduce((text, secret) => text.replaceAll(secret, "[redacted]"), error instanceof Error ? error.message : String(error));
+    .reduce((text, secret) => text.replaceAll(secret, "[redacted]"), wordsOf(error));
+}
+
+/** `fetch` itself says only that it failed, and has the reason in its cause. */
+function wordsOf(error: unknown): string {
+  if (error instanceof TypeError && error.cause) return `Its address can't be reached: ${networkFailure(error).reason}.`;
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Whether a server turned away whoever asked because it doesn't know them: they have to sign in, or its key isn't right. */

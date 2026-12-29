@@ -5,11 +5,13 @@ import { elapsed } from "@/lib/activity";
 import { collapseRepeats, noteLine, noticeLine } from "@/lib/notices";
 import { placeByTime, type RunMark } from "@/lib/placement";
 import { latestVersions, outputOf, type Output } from "@/lib/results";
+import { suggestedBy } from "@/lib/suggested-server";
 import { useNow } from "@/lib/time";
 import { isWaiting, turns, type Block, type Item, type NoticeItem, type Turn } from "@/lib/timeline";
 import type { Session, TurnRecord } from "@/lib/types";
 import { Arrive } from "../motion";
 import { ResultCard } from "../results/ResultCard";
+import { SuggestedServerCard } from "../servers/SuggestedServer";
 import { Tile } from "../ui/Icon";
 import { TurnChanges } from "./Changes";
 import { CopyButton } from "./Code";
@@ -64,7 +66,7 @@ function grouped(blocks: ReadonlyArray<Block>): Group[] {
     if (handed) {
       if (last?.kind === "results") last.handed.push(handed);
       else groups.push({ kind: "results", key: `results:${block.key}`, handed: [handed] });
-    } else if (block.kind === "explore" || ROWS.has(block.item.kind)) {
+    } else if (block.kind === "explore" || (ROWS.has(block.item.kind) && !(block.item.kind === "tool" && suggestedBy(block.item)))) {
       if (last?.kind === "rows") last.blocks.push(block);
       else groups.push({ kind: "rows", key: `rows:${block.key}`, blocks: [block] });
     } else groups.push({ kind: "one", key: block.key, block });
@@ -87,8 +89,10 @@ function BlockView({ block, running }: { block: Block; running: boolean }) {
           )}
         </div>
       );
-    case "tool":
-      return <ToolRow tool={item} sessionRunning={running} />;
+    case "tool": {
+      const suggested = suggestedBy(item);
+      return suggested ? <SuggestedServerCard suggested={suggested} /> : <ToolRow tool={item} sessionRunning={running} />;
+    }
     case "compaction":
       return (
         <Row status="stopped" tile={<Tile kind="quiet" icon="layers" />} line={<span className="row-text row-target-plain">Earlier work was summarised to make room</span>}>

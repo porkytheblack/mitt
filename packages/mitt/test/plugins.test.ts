@@ -174,6 +174,9 @@ test("the explorer is listed and switched off like any other agent, and the prom
   assert.deepEqual(pluginSubagents(on, ws, []).map((agent) => agent.name).sort(), ["critic", "tester"]);
   assert.match(await mittPrompt(ws, {}, "build", { explorer: true }), /explorer subagent/);
   assert.doesNotMatch(await mittPrompt(ws, {}, "build", { explorer: false }), /explorer/);
+  // A server can be put before the person only where there is a daemon to add it.
+  assert.match(await mittPrompt(ws, {}, "build", { suggests: true, signIns: ["lamp"] }), /find_servers[^]*sign in, so their tools are missing: lamp\. If the work needs one, put it before them with suggest_server/);
+  assert.doesNotMatch(await mittPrompt(ws, {}, "build", { signIns: ["lamp"] }), /suggest_server|find_servers/);
 });
 
 test("a skill can be for the person alone, or for the agent alone", async () => {

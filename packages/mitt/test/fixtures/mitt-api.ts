@@ -4,18 +4,20 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { pluginContext } from "../../../mitt-daemon/test/fixtures/context.js";
-import type { AppCall, ProjectInstance, DaemonPlugin, Settings, StandingState } from "mitt-daemon";
+import type { AgentNews, AppCall, ProjectInstance, DaemonPlugin, Settings, StandingState } from "mitt-daemon";
 import { InvalidRequestError, NotFoundError, mergeSettings } from "mitt-daemon";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
 import { freePort } from "../../../mitt-daemon/test/fixtures/fake-service.js";
 import { mittMethods } from "../../src/daemon/methods/index.js";
-import { PARTNER } from "../../src/protocol.js";
+import { PARTNER, SERVER_SOURCE } from "../../src/protocol.js";
 
 export interface ApiOptions {
   /** The folder the daemon's MCP plugin keeps what servers said in. */
   readonly home: string;
   /** The projects it hosts, by the id a client names them by. */
   readonly projects?: Readonly<Record<string, string>>;
+  /** The sessions of its projects. */
+  readonly threads?: ReadonlyArray<string>;
   /** What no answer, nor any error, may ever hold. */
   readonly secrets?: ReadonlyArray<string>;
 }
@@ -32,7 +34,7 @@ interface Kept {
  * the test's own: projects held here, and the real MCP plugin. Every answer
  * and every error is searched for the secrets, whole.
  */
-export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions) {
+export async function mittApi({ home, projects = {}, threads = [], secrets = [] }: ApiOptions) {
   const kept = new Map(Object.entries(projects).map(([id, root]): [string, Kept] => [id, { root, settings: {}, trusted: [] }]));
   const mcp: DaemonPlugin = mcpPlugin({ signInPort: await freePort() });
   await mcp.start!(pluginContext(home));
@@ -40,9 +42,10 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
   /** The projects whose summary a method asked for again; `*` for all of them. */
   const refreshed: string[] = [];
 
-  /** The person's own agent, and what it was told, as "<who> <source>". */
+  /** The person's own agent, and what it and the sessions were told: as "<who> <source>", or with what it says when that is about a server. */
   const agent: { name: string; settings: Settings } = { name: "Mitt", settings: {} };
   const told: string[] = [];
+  const sayNews = (who: string, { source, content, metadata }: AgentNews) => `${who} ${source}${metadata ? ` ${JSON.stringify(metadata)}` : ""} ${content}`;
   const standing = (id: string): StandingState => {
     if (id !== PARTNER) throw new NotFoundError(`No standing agent ${id}.`);
     return { ...agent, id, route: id, workspaceId: `standing-${id}`, threadId: `${id}-thread`, running: false };
@@ -60,7 +63,12 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
   const call: AppCall = {
     signal,
     instance,
-    thread: async () => { throw new NotFoundError("There are no threads here."); },
+    thread: async (instanceId, threadId) => {
+      project(instanceId);
+      if (!threads.includes(threadId)) throw new NotFoundError(`No thread ${threadId}.`);
+      return { id: threadId, settings: {} };
+    },
+    tell: async (_instanceId, threadId, news) => void told.push(sayNews(threadId, news)),
     async configure(id, changes) {
       const at = project(id);
       at.settings = mergeSettings(at.settings, changes(at.settings));
@@ -73,7 +81,7 @@ export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions)
         Object.assign(agent, { name, settings: mergeSettings(agent.settings, settings) });
         return standing(id);
       },
-      tell: async (id, { source }) => void told.push(`${standing(id).id} ${source}`),
+      tell: async (id, news) => void told.push(news.source === SERVER_SOURCE ? sayNews(standing(id).id, news) : `${standing(id).id} ${news.source}`),
     },
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
@@ -137,7 +145,7 @@ export async function scene(t: TestContext, { config, mine = {}, project = {}, s
   await write(folder, { ...mine, ...(config ? { "config.json": JSON.stringify(config) } : {}) });
   await write(roots.shop, project);
   await write(roots.other, {});
-  const open = () => mittApi({ home: join(dir, "mcp"), projects: roots, secrets });
+  const open = () => mittApi({ home: join(dir, "mcp"), projects: roots, threads: ["session"], secrets });
   const api = await open();
   t.after(async () => {
     await api.stop();

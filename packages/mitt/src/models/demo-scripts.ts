@@ -67,6 +67,26 @@ function accounts({ called, results }: DemoTurn): DemoStep {
   return who ? call("mcp__lamp__whoami", { account: who }) : say(`Results: ${results.map((result) => result.slice(0, 200)).join(" | ")}`);
 }
 
+/** What a call to look for a server found first, by its listing. */
+const listingIn = (result: string): string => /- ([\w.-]+\/[\w.-]+): /.exec(result)?.[1] ?? "none";
+
+/**
+ * "Add lamp": looks for that server and puts it before the person. Uses it
+ * once it works, in the same turn when it still has something to do
+ * ("meanwhile"), and goes without when they don't want it.
+ */
+function connects({ text, called, lastResult }: DemoTurn): DemoStep {
+  const server = /The MCP server (\S+) works now/.exec(text)?.[1];
+  if (server) return called.length === 0 ? call(`mcp__${server}__whoami`, {}) : say(`It says: ${lastResult.slice(0, 200)}`);
+  if (/doesn't want the MCP server/.test(text)) return say("Then I'll go on without it.");
+  const steps: DemoStep[] = [
+    call("find_servers", { query: /add ([\w-]+)/i.exec(text)?.[1] ?? text }),
+    call("suggest_server", { listing: listingIn(lastResult), why: "To see to the lights" }),
+    ...(/meanwhile/.test(text) ? [call("bash", { command: "sleep 12", description: "Do what needs no lamp" })] : []),
+  ];
+  return steps[called.length] ?? say("It is there for you to add.");
+}
+
 /**
  * Breaks sum and says it's done; once Mitt's own check run sends it back,
  * fixes it. For the checks Mitt runs after a turn changes files.
@@ -200,8 +220,8 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
 /**
  * The person's own agent. It does what they say in so many words: gives work
  * to a session, with the files that came with it, sends them what one made,
- * looks things up, puts before them what they describe, reminds them, changes
- * what it goes by. It answers what a session asks when it may, asks the person
+ * looks things up, puts before them what they describe and servers to add,
+ * reminds them, changes what it goes by. It answers what a session asks when it may, asks the person
  * the rest, and has nothing for a brief.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
@@ -231,6 +251,10 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text.replace(/ by \/\S+$/, ""), ...(by ? { skill: by } : {}) })];
     const sought = /^look up (.+)/is.exec(text)?.[1];
     if (sought) return [call("web_search", { query: sought }), send(`I found ${/https:[^\s\\"]+/.exec(lastResult)?.[0] ?? "nothing"}.`)];
+    const service = /^connect (.+)/is.exec(text)?.[1];
+    if (service) return [call("find_servers", { query: service }), call("suggest_server", { listing: listingIn(lastResult), why: "So that your sessions reach it" })];
+    const works = /The MCP server (\S+) works now/.exec(text)?.[1];
+    if (works) return [send(`Your sessions have ${works} now.`)];
     const page = /^read (https:\S+)/i.exec(text)?.[1];
     if (page) return [call("web_fetch", { url: page }), send(/"status":"error"[^]*mitt_start/.test(lastResult) ? "A session has to ask you for that one." : "I read it.")];
     const described = /^let me choose: (\{.+\})$/is.exec(text)?.[1];
@@ -266,7 +290,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

@@ -1,6 +1,6 @@
 import type { StoreAdapter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
-import { PROMPT_BLOCKED_EVENT, type PromptBlockedEvent } from "../../src/protocol.js";
+import { PROMPT_BLOCKED_EVENT, SERVER_SOURCE, type PromptBlockedEvent } from "../../src/protocol.js";
 import { admit } from "./admit.js";
 import { Readings, isPerson } from "../../src/events.js";
 import type { RunContext } from "./run-context.js";
@@ -27,9 +27,17 @@ export function takeMessages(runId: string, run: RunContext, store: Joining["sto
   return taking;
 }
 
+type TakeServer = (server: string) => Promise<void>;
+const arriving = new Map<string, TakeServer>();
+
+/** From here on the run hears of an MCP server that works since the person added it, or signed in to it. */
+export const takeServers = (runId: string, take: TakeServer): void => void arriving.set(runId, take);
+
 const readings = new Readings();
 
 export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId, signal }) => {
+  // Its tools are there by the time the agent reads of it.
+  if (event.source === SERVER_SOURCE && typeof event.metadata?.server === "string") await arriving.get(runId)?.(event.metadata.server);
   const taking = joining.get(runId);
   if (!taking || !isPerson(event)) return readings.say(event, event.content);
   const message = await admit(event.content, taking.run, { signal });

@@ -167,6 +167,7 @@ function daemonRoutes(services: Services): Route[] {
           if (instanceId === undefined) await instances.refreshSummaries();
           else await instances.refreshSummary(await instances.get(instanceId));
         },
+        tell: async (instanceId, threadId, news) => threads.tell(await instances.get(instanceId), threadId, news),
         standing: {
           get: (id) => standing.get(id),
           configure: (id, change) => standing.configure(id, change),

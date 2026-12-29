@@ -252,14 +252,16 @@ describe("the services its sessions have", () => {
     ]);
     assert.match(all, /\n {2}lamp: Work, Home; wants a sign-in as Club\n {2}desk: wants a sign-in\n {2}shelf\n\n/);
     assert.match(all, /Say in the message which one is meant/);
-    assert.match(all, /only your user can do that/);
+    assert.match(all, /only your user can do that\. When what they ask needs it, put it before them with suggest_server/);
   });
 
   test("it hears of accounts and sign-ins only where there are any", async () => {
     const plain = await told([{ name: "lamp", state: "connected", accounts: [account("Work")] }]);
     assert.match(plain, /\n {2}lamp: Work\n/);
     assert.doesNotMatch(plain, /several accounts|wants a sign-in/);
-    assert.doesNotMatch(await told([]), /Services:/);
+    const none = await told([]);
+    assert.match(none, /look for it with find_servers and put it before them with suggest_server/);
+    assert.match(none, /None is added yet/);
   });
 });
 

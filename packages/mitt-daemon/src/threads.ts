@@ -8,6 +8,7 @@ import type { PluginHost } from "./plugin-host.js";
 import type { ProvisionRequest } from "./plugin.js";
 import { REMOVED_NAME, isRemoved, removedContext } from "./removed.js";
 import { mergeSettings, settingsOf, type Settings } from "./settings.js";
+import type { AgentNews } from "./standing-agents.js";
 
 /** A thread as clients see it: a conversation in a project, and where it works. */
 export interface Thread {
@@ -135,6 +136,12 @@ export class Threads {
       const settings = mergeSettings(settingsOf(conversation.context), changes);
       return this.toThread(instance, await this.runtime.updateConversation(instance.id, threadId, { context: { ...conversation.context, settings } }));
     });
+  }
+
+  /** Tells a thread's agent something. News with an id it has had before is no news. */
+  async tell(instance: ProjectInstance, threadId: string, news: AgentNews): Promise<void> {
+    await this.get(instance, threadId);
+    await this.runtime.emitEvent({ agentId: instance.id, conversationId: threadId }, news, { whenIdle: "wake" });
   }
 
   /** Forgets a thread. Foundry deletes no conversation, so one without a name or anything in it stays in its data. */

@@ -1,4 +1,4 @@
-import { doingOf, type Letter, type Partner } from "@/lib/partner";
+import { doingOf, isFromIt, wordsOf, type Letter, type Partner } from "@/lib/partner";
 import { urlOf } from "@/lib/routes";
 import { MittMark } from "../mitt/Mitt";
 
@@ -6,8 +6,7 @@ import { MittMark } from "../mitt/Mitt";
 function lastWords(letters: ReadonlyArray<Letter>): string {
   const last = letters.findLast((letter) => letter.kind !== "note");
   if (!last) return "Your own agent";
-  if (last.kind === "sent") return last.text.replace(/[*_`#>]+/g, "");
-  if (last.kind === "terminal") return last.title ?? "Something for you to look at";
+  if (isFromIt(last)) return wordsOf(last).replace(/[*_`#>]+/g, "");
   return `You: ${last.item.text || last.item.attachments?.map(({ name }) => name).join(", ") || "a picture"}`;
 }
 

@@ -34,7 +34,7 @@ import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
 import type { StorageReport } from "./storage";
-import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, WrittenKind } from "./setup";
+import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, SuggestedServer, SuggestionView, WrittenKind } from "./setup";
 
 /** Everything goes through the web front's own server, which adds the daemon's token. */
 const BASE = "/api/mitt";
@@ -99,6 +99,8 @@ async function app<T>(method: string, params: Record<string, unknown> = {}): Pro
   const { result } = await call<{ result: T }>(`/daemon/app/${enc(method)}`, post({ params }));
   return result;
 }
+
+type Which = Pick<SuggestedServer, "threadId" | "id">;
 
 /** A method about one project, or, without one, about the person's own setup everywhere. */
 const within = (projectId: string | null) => (projectId ? { projectId } : {});
@@ -178,6 +180,12 @@ export const api = {
   cancelSignIn: (id: string) => app<unknown>("mcp.cancelSignIn", { id }),
   renameAccount: (projectId: string | null, name: string, account: string, as: string) => app<ServerView>("mcp.renameAccount", { ...within(projectId), name, account, as }),
   signOut: (projectId: string | null, name: string, account: string) => app<ServerView>("mcp.signOut", { ...within(projectId), name, account }),
+  /** One an agent suggested, as it stands. */
+  suggestedServer: (which: Which) => app<SuggestionView>("suggestions.get", { ...which }),
+  /** Adds it, or gives one that doesn't work another key, and connects it: the agent hears once it works. */
+  addSuggested: (which: Which & { readonly everywhere: boolean; readonly values: Readonly<Record<string, string>> }) => app<SuggestionView>("suggestions.add", { ...which }),
+  checkSuggested: (which: Which) => app<SuggestionView>("suggestions.check", { ...which }),
+  declineSuggested: (which: Which) => app<SuggestionView>("suggestions.decline", { ...which }),
   signOutUnused: (projectId: string | null, account: string) => app<Setup>("mcp.signOutUnused", { ...within(projectId), account }),
   /** What a server's tool may do; without a tool, the whole server; `null` goes back to the default. */
   permitTool: (projectId: string | null, server: string, tool: string | undefined, decision: Decision | null) =>

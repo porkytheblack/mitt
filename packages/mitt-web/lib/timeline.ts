@@ -105,7 +105,12 @@ const unescapeXml = (text: string): string =>
 /** One event, as the person should read it rather than as the agent was told it. */
 function eventLine(content: string): string {
   const decided = /^The person (approved|denied) your earlier request to run (\S+)/.exec(content);
-  return decided ? `You ${decided[1]} the earlier request to run ${decided[2]}.` : content;
+  if (decided) return `You ${decided[1]} the earlier request to run ${decided[2]}.`;
+  // Of a server they were asked about (mitt/src/setup/suggestions.ts).
+  const [, server, tools] = /^The MCP server (\S+) works now, [^:]+: (\d+ tools?)\./.exec(content) ?? [];
+  if (server) return `${server} works now: ${tools}.`;
+  const [, left] = /^The user doesn't want the MCP server (\S+) now\./.exec(content) ?? [];
+  return left ? `You left ${left} out.` : content;
 }
 
 /**

@@ -45,7 +45,7 @@ export default defineAgent({
     const { config, skills, services } = await partnerContext(ctx);
     return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, skills, services });
   },
-  tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx.runId),
+  tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx),
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),

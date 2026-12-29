@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { driverOf } from "./drivers";
 import { pictureOf } from "./mitt/canvas";
 import { usePreference } from "./preferences";
-import { isFromIt, type Partner } from "./partner";
+import { isFromIt, wordsOf, type Partner } from "./partner";
 import type { ListedSession } from "./types";
 
 /*
@@ -131,8 +131,7 @@ export function usePartnerAlerts({ view, letters, loading }: Partner, { on, comp
     if (!on || isLooking()) return;
     for (const [index, letter] of sent.entries()) {
       if (index < before) continue;
-      const [body, mood] = letter.kind === "sent" ? [letter.text, "done" as const] : [letter.title ?? "There is something for you to look at.", "ask" as const];
-      tell({ title: who(view.name, computer), body, mood, tag: `partner ${index}` }, () => open.current());
+      tell({ title: who(view.name, computer), body: wordsOf(letter), mood: letter.kind === "sent" ? "done" : "ask", tag: `partner ${index}` }, () => open.current());
     }
   });
 }

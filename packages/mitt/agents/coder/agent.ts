@@ -8,10 +8,9 @@ import { mcpAllowed } from "../../src/project/plugins.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
 import { observing } from "./changes.js";
 import { explorer } from "./explorer.js";
-import { gatedTools } from "./gate.js";
+import { guardedTools } from "./gate.js";
 import { gitStatus } from "./git-status.js";
-import { withHooks } from "./hooks.js";
-import { eventFormatter, prepareEvent } from "./joining.js";
+import { eventFormatter, prepareEvent, takeServers } from "./joining.js";
 import { hasExplorer, pluginSubagents, readableSkills } from "./plugins.js";
 import { mittPrompt } from "./prompt.js";
 import { runContext, type RunContext } from "./run-context.js";
@@ -19,6 +18,7 @@ import { mittRun } from "./run.js";
 import { deliverTool } from "./tools/deliver.js";
 import { WRITE_TOOLS, mittTools, redacting } from "./tools/index.js";
 import type { ImageViewer } from "./tools/vision.js";
+import { serverTools } from "../../src/tools/servers.js";
 
 /** Mitt's own tools for a run, each saying what it changes. `current`: the config as the person's settings make it now. */
 const ownTools = async (run: RunContext, viewer?: ImageViewer) => {
@@ -65,6 +65,7 @@ export default defineAgent({
       scratch,
       branch,
       browser: Boolean(await run.browser()),
+      suggests: Boolean(run.host.servers),
       explorer: hasExplorer(catalogue),
       delivers: Boolean(await run.results()),
     });
@@ -74,11 +75,9 @@ export default defineAgent({
     const own = await ownTools(run, run.viewer);
     const results = await run.results();
     const handing = results ? [redacting(deliverTool(run.places, results), run.redact)] : [];
-    const tools = [...own, ...handing, ...(await run.mcp()).tools, ...((await run.browser())?.tools ?? [])];
-    // A call that would ask goes to the reviewer in Auto and to the person
-    // otherwise, by the session's mode at the call. Hooks go outside, so a
-    // hook that asks reaches the person, not the reviewer.
-    return withHooks(gatedTools(tools, run, ctx), run, ctx.controls.signal);
+    const servers = run.host.servers ? serverTools({ desk: run.host.servers, threadId: ctx.conversationId, projectId: ctx.agentId }).map((tool) => redacting(tool, run.redact)) : [];
+    const tools = [...own, ...handing, ...servers, ...(await run.mcp()).tools, ...((await run.browser())?.tools ?? [])];
+    return guardedTools(tools, run, ctx, ctx.controls.signal);
   },
   run: mittRun,
   // None of Foundry's built-in tools (schedules, spawn, transmissions, shared
@@ -99,7 +98,7 @@ export default defineAgent({
     // A plugin's agents get the tools this run has, minus view_image (its images go to the agent that called it).
     const writes = run.mode === "plan" ? new Set<string>(WRITE_TOOLS) : new Set<string>();
     const own = (await ownTools(run)).filter((tool) => !writes.has(tool.name));
-    const tools = withHooks(gatedTools(own, run, ctx), run, ctx.controls.signal);
+    const tools = guardedTools(own, run, ctx, ctx.controls.signal);
     const subagents = [...(hasExplorer(run.catalogue) ? [explorer(run.places, run.redact)] : []), ...pluginSubagents(run.catalogue, run.ws, tools)];
     return subagents.map((subagent) => run.stoppable.subagent(subagent));
   },
@@ -142,6 +141,12 @@ export default defineAgent({
     // view_image's images reach the next model call through the viewer.
     viewer.mount(agent);
     run.stoppable.watch(agent);
+    // A server the person adds meanwhile brings its tools into the turn.
+    const { signal, request } = ctx;
+    const assembly = { store: agent.store, controls: { signal, emit: run.emit }, request };
+    takeServers(ctx.runId, async (server) => {
+      for (const tool of guardedTools(await run.arrived(server), run, assembly, signal)) agent.fold(tool);
+    });
     // The kit's skills and those of the person's and the project's plugins, read on demand.
     if (catalogue.skills.length > 0) useReadSkill(agent, readableSkills(catalogue));
   },

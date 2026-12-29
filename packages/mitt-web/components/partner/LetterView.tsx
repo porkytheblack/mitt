@@ -10,6 +10,7 @@ import { Said } from "../chat/Said";
 import type { Decision } from "../dock/AskCard";
 import { Arrive, Smooth } from "../motion";
 import { ResultCard } from "../results/ResultCard";
+import { SuggestedServerCard } from "../servers/SuggestedServer";
 import { LetterQuestion } from "./LetterQuestion";
 import { LetterTrust } from "./LetterTrust";
 import { SessionCard } from "./SessionCard";
@@ -77,6 +78,8 @@ export function LetterView({
           <Terminal url={letter.url} />
         </Smooth>
       );
+    case "server":
+      return <SuggestedServerCard suggested={letter.suggested} />;
     case "sent": {
       const { text, session, files, live } = letter;
       return (

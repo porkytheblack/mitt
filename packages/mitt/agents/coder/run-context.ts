@@ -24,6 +24,7 @@ import type { Mode } from "./prompt.js";
 import { RunResults } from "./results.js";
 import { Sandbox } from "./sandbox.js";
 import { StoppableCalls } from "./stoppable.js";
+import type { AnyTool } from "../../src/tools/result.js";
 import { mcpTools, type McpTools } from "./tools/mcp.js";
 import { ImageViewer } from "./tools/vision.js";
 import { browserTools, type BrowserTools } from "./tools/browser.js";
@@ -71,6 +72,8 @@ export interface RunContext {
   readonly emit: Emit;
   /** The tools of the MCP servers this run may use, connected the first time they're asked for. */
   mcp(): Promise<McpTools>;
+  /** Those of one server that weren't among them: the person added it, or signed in to it, while the run works. */
+  arrived(server: string): Promise<AnyTool[]>;
   /** What the session has running beside its turns; undefined without a daemon that runs it. */
   background(): Promise<Background | undefined>;
   /** The calls of this turn that the person can stop one by one. */
@@ -121,13 +124,16 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       const trusted = trustedKeys(ctx.agentInstance.context);
       const settings = settingsOf(ctx.agentInstance.context);
       const session = settingsOf(ctx.conversation.context);
-      const { layers, config, kit, ...loaded } = await loadProject(home, { trusted, settings, session, project: projectRoot(ctx) });
+      const load = () => loadProject(home, { trusted, settings, session, project: projectRoot(ctx) });
+      const { layers, config, kit, ...loaded } = await load();
       const catalogue = sandbox ? await sandbox.take(loaded.catalogue) : loaded.catalogue;
       // The daemon's language servers and browser are on this computer too, and would see this one's files and servers.
       const without = new Set([...kit.kit.off, ...(sandbox ? (["lsp", "browser"] as const) : [])]);
       // A run that an answer to an approval starts names none: it goes on in the session's.
       const mode: Mode = modeOf(ctx.request.context?.mode) ?? personMode(ctx.events) ?? modeOf(session[MODE_SETTING]) ?? "build";
-      const redact = makeRedactor([...(await secretValues(config, home)), ...catalogue.mcp.flatMap(serverSecrets)]);
+      const secrets = [...(await secretValues(config, home)), ...catalogue.mcp.flatMap(serverSecrets)];
+      let masked = makeRedactor(secrets);
+      const redact: Redactor = (text) => masked(text);
       // A session stays on the kit it began with, whatever the project's becomes.
       if (typeof session[KIT_SETTING] !== "string" && !kit.problem) await daemon.keep(ctx.agentId, ctx.conversationId, { [KIT_SETTING]: kit.kit.id });
       // Language servers are what has something to say of a changed file.
@@ -148,6 +154,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       const uploads = uploadsDir(ctx.conversationId);
       const waiting = new WaitingCalls(live, host);
       let mcp: Promise<McpTools> | undefined;
+      const tools = () => (mcp ??= mcpTools({ servers: catalogue.mcp, trusted, live, mode, redact, host, emit }));
       let browser: Promise<BrowserTools | undefined> | undefined;
       let results: Promise<RunResults | undefined> | undefined;
       const viewer = new ImageViewer((bytes, mediaType) => keepImage(ctx.conversationId, bytes, mediaType));
@@ -162,7 +169,16 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
         stoppable: new StoppableCalls((callUid, signal) => host.callStopped(ctx.conversationId, callUid, signal)),
         changes: new TurnChanges(),
         baseline: Baseline.forWorkspace(ws),
-        mcp: () => (mcp ??= mcpTools({ servers: catalogue.mcp, trusted, live, mode, redact, host, emit })),
+        mcp: tools,
+        async arrived(name) {
+          const had = new Set((await tools()).tools.map((tool) => tool.name));
+          const { catalogue: now } = await load();
+          const servers = (sandbox ? sandbox.reaches(now.mcp) : now.mcp).filter((server) => server.name === name);
+          // The key it was given is one more to keep out of what its tools say.
+          secrets.push(...servers.flatMap(serverSecrets));
+          masked = makeRedactor(secrets);
+          return (await mcpTools({ servers, trusted, live, mode, redact, host, emit })).tools.filter((tool) => !had.has(tool.name));
+        },
         browser: async () => {
           if (!browserOn(config) || without.has("browser")) return undefined;
           return (browser ??= host.browsers(ctx.agentId, ctx.conversationId).then((browsers) =>

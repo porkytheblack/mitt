@@ -179,6 +179,12 @@ export const MittConfig = z.object({
    */
   mcpClients: z.record(z.string(), z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1).optional() }).strict()).optional(),
   /**
+   * Where agents look for MCP servers to suggest: a registry that answers as
+   * the official one does, which it is unless you name another. `false`: they
+   * look nowhere. Only in `~/.config/mitt/config.json`.
+   */
+  mcpRegistry: z.union([z.literal(false), z.url({ protocol: /^https?$/, error: "mcpRegistry is an http or https address, or false" })]).optional(),
+  /**
    * What you set up for one project, by its absolute path: MCP servers that
    * start only there. They are yours and may hold keys, so they are kept here
    * and never in the project. Only in `~/.config/mitt/config.json`.
@@ -373,6 +379,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     off: `What is switched off is yours to choose, in ${mine}.`,
     mcpServers: `A project's MCP servers go in its .mcp.json, which starts them once you allow it; yours go in ${mine}.`,
     mcpClients: `The apps you sign in to MCP servers with are yours, in ${mine}.`,
+    mcpRegistry: `Where agents look for MCP servers is yours to set, in ${mine}.`,
     projects: `What you set up for one project is kept in ${mine}.`,
     lsp: `Language servers run programs on your computer: they are yours to set, in ${mine}.`,
     browser: `Which browser runs on your computer is yours to set, in ${mine}.`,
@@ -459,6 +466,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     web: user.web,
     mcpServers: user.mcpServers,
     mcpClients: user.mcpClients,
+    mcpRegistry: user.mcpRegistry,
     projects: user.projects,
     lsp: user.lsp,
     browser: user.browser,

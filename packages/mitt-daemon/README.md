@@ -106,6 +106,7 @@ interface AppCall {
   thread(instanceId, threadId): Promise<{ id, settings }>;
   configure(instanceId, (settings) => changes): Promise<ProjectInstance>;
   refreshSummary(instanceId?): Promise<void>;      // describe one project again, or every one
+  tell(instanceId, threadId, news): Promise<void>; // joins the turn under way, or starts one
   standing: { get, configure, tell };              // the app's standing agents
   plugin(method, params): Promise<unknown>;        // a plugin's method, such as "mcp.check"
 }

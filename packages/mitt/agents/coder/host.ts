@@ -7,6 +7,7 @@ import type { Delivered, Delivery, ExpectationView, Refused, ResultList } from "
 import { commandsOf, type ThreadCommands } from "./background.js";
 import type { PersonSettings } from "./live.js";
 import { daemonHome } from "../../src/state/paths.js";
+import { serverDesk, type ServerDesk } from "../../src/tools/servers.js";
 
 /**
  * What a run asks of the daemon that hosts it. The agent knows the daemon only
@@ -31,6 +32,8 @@ export interface Host {
   mcpAccounts(): Promise<ReadonlyArray<McpAccount>>;
   mcpTools(servers: ReadonlyArray<McpServerSpec>): Promise<McpServerTools[]>;
   mcpCall(key: string, tool: string, input: unknown, signal?: AbortSignal): Promise<McpCallToolResult>;
+  /** Where the agent looks for MCP servers, and puts one before the person; undefined without a daemon to add it in. */
+  readonly servers?: ServerDesk;
   /** The daemon's browsers for this run's thread, when it runs any; undefined without a daemon or with its browser plugin off. */
   browsers(agentId: string, conversationId: string): Promise<ThreadBrowsers | undefined>;
   /** The commands the thread has running beside its turns; undefined without a daemon to run them. */
@@ -105,6 +108,7 @@ function daemonHost(client: DaemonClient, runId: string): Host {
       return (await client.call<{ servers: McpServerTools[] }>("mcp.tools", { servers })).servers;
     },
     mcpCall: (key, tool, input, signal) => client.call<McpCallToolResult>("mcp.call", { key, tool, input }, signal),
+    servers: serverDesk(client),
     async browsers(agentId, conversationId) {
       // A daemon without the browser plugin (the person turned it off) answers 404 for its methods.
       const open = await client.call<BrowserInfo[]>("browser.list", { threadId: conversationId }).catch(() => undefined);

@@ -65,6 +65,19 @@ export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
 /** The source of the event that tells it that what it goes by has changed. */
 export const PREFERENCES_SOURCE = "mitt:preferences";
 
+/** The tools by which an agent finds MCP servers, and puts one before the person. Only the person adds it. */
+export const FIND_SERVERS_TOOL = "find_servers";
+export const SUGGEST_SERVER_TOOL = "suggest_server";
+/** The source of the event that tells the agent what became of one it suggested. Its metadata's `server` names one that works now. */
+export const SERVER_SOURCE = "mitt:server";
+
+/** Which suggestion a call of `suggest_server` made, for `suggestions.get`: its result's `suggestion`. */
+export interface SuggestedServer {
+  readonly threadId: string;
+  readonly id: string;
+  readonly name: string;
+}
+
 /** What `send_message` answers with, once the person has the message. */
 export interface SentMessage {
   /** The session it is about, for a link to it. */
