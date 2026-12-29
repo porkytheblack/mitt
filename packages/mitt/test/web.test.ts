@@ -4,8 +4,8 @@ import type { AddressInfo } from "node:net";
 import { after, describe, test } from "node:test";
 import { gzipSync } from "node:zlib";
 import type { Resolver } from "mitt-daemon/hosts";
-import type { AnyTool } from "../agents/coder/tools/result.js";
-import { webFetchTool } from "../agents/coder/tools/web.js";
+import type { AnyTool } from "../src/tools/result.js";
+import { webFetchTool } from "../src/tools/web/fetch.js";
 import { decodeEntities, htmlToText, safeFetch } from "../src/project/net.js";
 
 const MB = 1024 * 1024;

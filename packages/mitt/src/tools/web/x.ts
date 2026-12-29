@@ -1,10 +1,9 @@
 import type { GloveFoldArgs } from "glove-core";
 import { z } from "zod";
-import { FEWEST_POSTS, SERVICE_NAMES, type Services } from "../../../../src/project/web-config.js";
-import { FROM_THE_WEB } from "../pages.js";
+import { FEWEST_POSTS, SERVICE_NAMES, type Services } from "../../project/web-config.js";
+import { FROM_THE_WEB } from "./pages.js";
 import { ok, type AnyTool } from "../result.js";
-import { ServiceError, ask, asking, httpTransport, notUnderstood, type Service, type Transport } from "./ask.js";
-import { under } from "./web-search.js";
+import { ServiceError, ask, asking, httpTransport, notUnderstood, under, type Service, type Transport } from "./ask.js";
 
 /**
  * Posts on X: searching them, and reading one, the replies to it or a

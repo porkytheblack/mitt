@@ -4,7 +4,7 @@ import type { RunConfig } from "../../../src/project/config.js";
 import { checksReport, runChecks } from "../../../src/project/checks.js";
 import { runShell, startBackground, type BackgroundCommand, type ShellPlace } from "../../../src/project/shell.js";
 import type { Workspace } from "../../../src/project/workspace.js";
-import { fail, guarded, ok, refused } from "./result.js";
+import { fail, guarded, ok, refused } from "../../../src/tools/result.js";
 
 const BASH_INPUT = z.object({
   command: z.string().min(1),

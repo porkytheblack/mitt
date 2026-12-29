@@ -41,7 +41,7 @@ export default defineAgent({
     meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
     return mittModel(config, undefined, { model: id, thinking, info });
   },
-  systemPrompt: (_agent, { agentInstance }) => partnerPrompt(preferencesIn(agentInstance)),
+  systemPrompt: async (_agent, { agentInstance }) => partnerPrompt(preferencesIn(agentInstance), (await readUserConfig()).web),
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx)),
   // A run may only do what it has the tools for. The model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS],
@@ -59,7 +59,7 @@ export default defineAgent({
   compactionLimit: COMPACT_AT,
   compactionInstructions: [
     "Summarise the conversation so it can go on from the summary alone.",
-    "Keep: what the user asked for and hasn't got yet, what they decided and how they want things done, the sessions at work or waiting with their ids, and what you promised to do.",
+    "Keep: what the user asked for and hasn't got yet, what they decided and how they want things done, the sessions at work or waiting with their ids, the ids of research started and not yet read, and what you promised to do.",
     "Drop: work that is finished and was told, and small talk.",
   ].join("\n"),
 });

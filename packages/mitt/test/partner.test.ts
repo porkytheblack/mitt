@@ -3,10 +3,13 @@ import { describe, test } from "node:test";
 import { z } from "zod";
 import { DaemonError, type ThreadNews, type ThreadState } from "mitt-daemon/client";
 import { sessionNews } from "../agents/partner/news.js";
+import { partnerPrompt } from "../agents/partner/prompt.js";
+import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
 import { preferencesOf } from "../src/partner/preferences.js";
 import { toolsFor, type Setting } from "../src/mcp/tools.js";
 import { PREFERENCES_SOURCE } from "../src/protocol.js";
+import type { WebConfig } from "../src/project/web-config.js";
 import { refusal, scene } from "./fixtures/mitt-api.js";
 
 describe("times as the person says them", () => {
@@ -101,5 +104,48 @@ describe("the tools it drives sessions with", () => {
     assert.match(told, /Default: sandbox/);
     assert.doesNotMatch(told, /new folder of its own/);
     assert.match(JSON.stringify(toolsFor({ ...setting, makesFolders: true }).map(({ takes }) => z.toJSONSchema(z.strictObject(takes)))), /new folder of its own/);
+  });
+});
+
+describe("the web, for the person's agent", () => {
+  const tools = (web: WebConfig, now: WebConfig = web) => new Map(partnerWebTools({ config: { web }, redact: (text) => text.replaceAll("sam-secret", "[redacted]") }, async () => ({ web: now })).map((tool) => [tool.name, tool]));
+  const use = (tool: { do: (...call: never[]) => Promise<{ status: string; message?: string }> } | undefined, input: object) => tool!.do(...([input, undefined, undefined, undefined] as never[]));
+  const parallel = { apiKey: "made-up", baseURL: "http://127.0.0.1:9" };
+
+  test("it has what a session has for the services that are set up", () => {
+    assert.deepEqual([...tools(undefined).keys()], ["web_fetch"]);
+    assert.deepEqual([...tools({ services: { parallel, x: { apiKey: "k" } } }).keys()], ["web_fetch", "web_search", "research_start", "research_result", "x_search", "x_read"]);
+  });
+
+  test("what would ask the person isn't done, and it is told where it can be", async () => {
+    for (const tool of tools({ services: { parallel } }).values()) assert.equal(tool.requiresPermission, undefined, "nothing here waits for a yes that can't come");
+    const page = await use(tools(undefined).get("web_fetch"), { url: "https://a.example/" });
+    assert.deepEqual([page.status, page.message?.startsWith("This site isn't on the list")], ["error", true]);
+    assert.match(page.message!, /mitt_start/);
+    const research = await use(tools({ services: { parallel } }).get("research_start"), { question: "x" });
+    assert.match(research.message!, /asked before each longer research.*mitt_start/);
+  });
+
+  test("what needn't ask goes to the service, by the settings as they are now", async () => {
+    // Nothing listens at that address: that it was asked is all that shows.
+    const free = { services: { parallel: { ...parallel, ask: false } } };
+    assert.match((await use(tools(free).get("research_start"), { question: "x" })).message!, /^Parallel didn't answer/);
+    assert.match((await use(tools(free, { services: { parallel } }).get("research_start"), { question: "x" })).message!, /mitt_start/, "taken back since");
+    assert.match((await use(tools(free).get("web_search"), { query: "x" })).message!, /^Parallel didn't answer/);
+  });
+
+  test("keys are taken out of what it reads", async () => {
+    const { message } = await use(tools({ services: { x: { apiKey: "k" } } }).get("x_read"), { person: "sam-secret!" });
+    assert.match(message!, /"\[redacted\]!" doesn't name a person/);
+  });
+
+  test("its instructions speak only of what is there", () => {
+    const told = (web?: WebConfig) => partnerPrompt(preferencesOf({ name: "Mitt", settings: {} }), web);
+    for (const web of [undefined, { allow: ["a.example"] }]) assert.doesNotMatch(told(web), /Finding things out|web_search|x_search|undefined/);
+    assert.match(told({ services: { x: { apiKey: "k" } } }), /x_search[^]*reading a site that isn't on their list\. You can't/);
+    assert.match(told({ services: { parallel } }), /research_start[^]*, and each longer research\./);
+    const free = told({ services: { parallel: { ...parallel, ask: false } } });
+    assert.match(free, /put it on the clock with remind/);
+    assert.doesNotMatch(free, /and each longer research|made-up/);
   });
 });

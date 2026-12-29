@@ -4,13 +4,13 @@ import type { Places } from "../../../src/project/places.js";
 import type { Redactor } from "../../../src/project/redact.js";
 import { BROWSER_WRITE_TOOLS } from "./browser.js";
 import { editFileTool, readFileTool, writeFileTool } from "./files.js";
-import { redacting, type AnyTool } from "./result.js";
+import { redacting, type AnyTool } from "../../../src/tools/result.js";
 import { grepTool, listTool } from "./search.js";
 import { bashOutputTool, bashTool, runChecksTool, type BackgroundCommands } from "./shell.js";
 import { viewImageTool, type ImageViewer } from "./vision.js";
-import { webTools } from "./web.js";
+import { webTools } from "../../../src/tools/web/index.js";
 
-export { redacting, type AnyTool } from "./result.js";
+export { redacting, type AnyTool } from "../../../src/tools/result.js";
 
 /** Tools that cannot change anything: plan mode and the explorer get only these. */
 export function readOnlyTools(places: Places, redact: Redactor): AnyTool[] {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describe as lineOf } from "../lib/describe";
+import { approvalVerb, describe as lineOf } from "../lib/describe";
 import type { ToolItem } from "../lib/timeline";
 import { tileOf } from "../lib/work";
 
@@ -8,6 +8,10 @@ const said = (name: string, input: Record<string, unknown>, settled = true) => {
   const { verb, target, detail } = lineOf({ name, input } as ToolItem, settled);
   return [verb, target, detail].filter(Boolean).join(" ");
 };
+
+test("a longer research says that it costs money before it is allowed", () => {
+  assert.match(approvalVerb({ name: "research_start", input: { question: "x" } } as unknown as ToolItem).ask, /costs you money/);
+});
 
 test("a call to the web reads as what it asked for, and has the web's tile", () => {
   assert.equal(said("web_search", { query: "node streams" }), "Searched the web for “node streams”");

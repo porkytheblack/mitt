@@ -184,6 +184,8 @@ export function approvalVerb(tool: ToolItem): { ask: string; allow: string; alwa
       const site = siteOf(text(tool.input.url));
       return { ask: `Open ${site} in Mitt's browser?`, allow: "Open", always: `Allow ${site} this session` };
     }
+    case "research_start":
+      return { ask: "Start this research? It costs you money.", allow: "Start", always: "Allow longer research this session" };
     case "browser_interact":
       return { ask: "Act on this page? It isn't on this computer.", allow: "Do it" };
     case "browser_evaluate":

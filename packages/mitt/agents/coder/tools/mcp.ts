@@ -6,7 +6,7 @@ import { MCP_FAILED_EVENT, mcpToolName, type Mode } from "../../../src/protocol.
 import type { Redactor } from "../../../src/project/redact.js";
 import type { Host } from "../host.js";
 import type { LiveSettings } from "../live.js";
-import { redacting, refused, type AnyTool } from "./result.js";
+import { redacting, refused, type AnyTool } from "../../../src/tools/result.js";
 
 export interface McpTools {
   readonly tools: AnyTool[];

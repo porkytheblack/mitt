@@ -544,6 +544,7 @@ Beside the sessions there is one agent that is yours rather than a project's. It
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **What waits for you stays yours.** It can't allow a command in your place, and it can't start work in a folder that isn't a project yet: open that one yourself. It asks you before anything leaves this computer in your name.
 - **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.
+- **It looks things up** with the [services for the web](#searching-and-research) you set up, and says where it found what. Nobody can allow anything in this conversation, so what would ask you first, such as reading a site that isn't on your list, it leaves to a session, which asks you.
 - **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
 - **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
 
@@ -792,6 +793,8 @@ src/partner/             what your own agent goes by, and times as you say them
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
                          load.ts reads all a project is worked on with
+src/tools/               what both agents' tools are made with, and the tools for the web (web/): reading a page,
+                         searching, longer research, X
 src/models/              choosing a model; the scripted models and reviewer for the tests
 src/state/               where state lives; the transcript store
 src/protocol.ts          event names and notes shared by the agent and its clients

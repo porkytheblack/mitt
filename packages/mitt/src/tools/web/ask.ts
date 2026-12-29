@@ -1,5 +1,5 @@
 import type { ToolResultData } from "glove-core";
-import { USER_AGENT, plainText } from "../../../../src/project/net.js";
+import { USER_AGENT, plainText } from "../../project/net.js";
 import { guarded } from "../result.js";
 
 /*
@@ -120,6 +120,9 @@ function parseJson(text: string): unknown {
     return undefined;
   }
 }
+
+/** `path` under an address that may have a path of its own (https://host/searx/). */
+export const under = (base: string, path: string): string => new URL(path, base.endsWith("/") ? base : `${base}/`).href;
 
 /** An answer in a form that isn't the one its service describes. */
 export const notUnderstood = ({ name }: Service): ServiceError => new ServiceError(`${name} answered in a form Mitt does not understand.`);

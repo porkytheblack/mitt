@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { MittConfig } from "../../../src/project/config.js";
 import type { Places } from "../../../src/project/places.js";
 import type { Workspace } from "../../../src/project/workspace.js";
-import { fail, guarded, ok, refused } from "./result.js";
+import { fail, guarded, ok, refused } from "../../../src/tools/result.js";
 
 const MAX_LINES = 2_000;
 const MAX_LINE_CHARS = 2_000;

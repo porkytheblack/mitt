@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { Executor, MemoryStore, type GloveFoldArgs, type Tool, type ToolResultData } from "glove-core";
 import { z } from "zod";
 import { claudeToolInput, claudeToolName, hookedTool, promptHooks, sessionStartHooks, stopHooks, type ToolHookOptions } from "../agents/coder/hooks.js";
-import { fail, ok } from "../agents/coder/tools/result.js";
+import { fail, ok } from "../src/tools/result.js";
 import { HookRunner, hooksTrustItem, loadHooks, parseHooks, type HookFailure, type HookSet } from "../src/project/hooks.js";
 import type { Origin } from "../src/project/plugins.js";
 import { shellQuote } from "../src/project/shell-parse.js";

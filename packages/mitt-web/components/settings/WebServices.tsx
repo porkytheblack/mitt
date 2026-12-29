@@ -8,11 +8,18 @@ import { Switch } from "../ui/Switch";
 import { Tray, useTray } from "../ui/Tray";
 import { Choice, Group, KeyNote, Line, Pick, Problem, useConfigChange } from "./parts";
 
+/** What a service is set up with, in the words of its line and its tray. */
+const TAKES = {
+  key: { first: "API key", next: "New API key", add: "Add key", set: "Key set", save: "Save key" },
+  token: { first: "Bearer token", next: "New bearer token", add: "Add token", set: "Token set", save: "Save token" },
+  address: { first: "Its address", next: "New address", add: "Add address", set: "Address set", save: "Save address" },
+} as const;
+
 interface ServiceInfo {
   readonly name: string;
   readonly about: string;
-  /** What it takes: a key, by the name the service has for it, or the address of one the person runs. */
-  readonly takes: "API key" | "Bearer token" | "Its address";
+  /** A key, by the name the service has for it, or the address of one the person runs. */
+  readonly takes: keyof typeof TAKES;
   /** Where to get a key. */
   readonly keys?: string;
   /** It finds pages: Mitt can search with it. */
@@ -20,12 +27,12 @@ interface ServiceInfo {
 }
 
 const SERVICES: Readonly<Record<WebServiceId, ServiceInfo>> = {
-  exa: { name: "Exa", about: "Finds pages by what they are about", takes: "API key", keys: "https://dashboard.exa.ai/api-keys", searches: true },
-  parallel: { name: "Parallel", about: "Searches, and researches longer questions", takes: "API key", keys: "https://platform.parallel.ai", searches: true },
-  brave: { name: "Brave Search", about: "Finds pages by keywords", takes: "API key", searches: true },
-  tavily: { name: "Tavily", about: "Searches, with an extract from each page", takes: "API key", searches: true },
-  searxng: { name: "SearXNG", about: "Searches with one you run yourself", takes: "Its address", searches: true },
-  x: { name: "X", about: "Reads posts. It can't post or see messages", takes: "Bearer token", keys: "https://console.x.com", searches: false },
+  exa: { name: "Exa", about: "Finds pages by what they are about", takes: "key", keys: "https://dashboard.exa.ai/api-keys", searches: true },
+  parallel: { name: "Parallel", about: "Searches, and researches longer questions", takes: "key", keys: "https://platform.parallel.ai", searches: true },
+  brave: { name: "Brave Search", about: "Finds pages by keywords", takes: "key", searches: true },
+  tavily: { name: "Tavily", about: "Searches, with an extract from each page", takes: "key", searches: true },
+  searxng: { name: "SearXNG", about: "Searches with one you run yourself", takes: "address", searches: true },
+  x: { name: "X", about: "Reads posts. It can't post or see messages", takes: "token", keys: "https://console.x.com", searches: false },
 };
 const IDS = Object.keys(SERVICES) as WebServiceId[];
 
@@ -43,7 +50,7 @@ type Web = NonNullable<ConfigView["web"]>;
 /** What one service's tray holds: a field for its key or address, and the way to take it away again. */
 function ServiceForm({ id, set, busy, problem, onSave }: { id: WebServiceId; set: boolean; busy: boolean; problem: string | undefined; onSave: (change: ServiceChange | null) => void }) {
   const { name, takes, keys } = SERVICES[id];
-  const own = takes === "Its address";
+  const own = takes === "address";
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = String(new FormData(event.currentTarget).get("value") ?? "").trim();
@@ -52,7 +59,7 @@ function ServiceForm({ id, set, busy, problem, onSave }: { id: WebServiceId; set
   return (
     <form className="form" autoComplete="off" onSubmit={submit}>
       <label className="field">
-        <span>{set ? `Another ${own ? "address" : takes}` : takes}</span>
+        <span>{set ? TAKES[takes].next : TAKES[takes].first}</span>
         <input name="value" type={own ? "url" : "password"} placeholder={own ? "http://localhost:8888" : ""} data-autofocus spellCheck={false} />
       </label>
       {own ? <p className="form-note">With its JSON format switched on.</p> : <KeyNote>It goes to your config file, readable only by you. This page can&apos;t read it back.</KeyNote>}
@@ -72,7 +79,7 @@ function ServiceForm({ id, set, busy, problem, onSave }: { id: WebServiceId; set
           </button>
         ) : null}
         <button type="submit" className="button primary" disabled={busy}>
-          {busy ? "Saving…" : own ? "Save address" : takes === "API key" ? "Save key" : "Save token"}
+          {busy ? "Saving…" : TAKES[takes].save}
         </button>
       </div>
     </form>
@@ -95,6 +102,7 @@ export function WebServices({ value, services, onConfig }: { value: Web; service
         <ul>
           {IDS.map((id) => {
             const service = setUp(id);
+            const words = TAKES[SERVICES[id].takes];
             const show = (button: HTMLElement) => {
               setChosen(id);
               setProblem(undefined);
@@ -106,11 +114,11 @@ export function WebServices({ value, services, onConfig }: { value: Web; service
                   {service ? (
                     <button type="button" className="pill pill-press" data-tone="ok" title={`Change or remove ${SERVICES[id].name}`} onClick={(event) => show(event.currentTarget)}>
                       <Icon name="check" />
-                      {id === "searxng" ? "Address set" : "Key set"}
+                      {words.set}
                     </button>
                   ) : (
                     <button type="button" className="button small" aria-label={`Set up ${SERVICES[id].name}`} onClick={(event) => show(event.currentTarget)}>
-                      {id === "searxng" ? "Add address" : "Add key"}
+                      {words.add}
                     </button>
                   )}
                 </Line>

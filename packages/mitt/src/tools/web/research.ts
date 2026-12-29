@@ -1,10 +1,9 @@
 import type { GloveFoldArgs, ToolResultData } from "glove-core";
 import { z } from "zod";
-import { SERVICE_NAMES, USUAL_RESEARCH, type ResearchLevel, type Services, type WebConfig } from "../../../../src/project/web-config.js";
-import { FROM_THE_WEB, PART_CHARS, partOf } from "../pages.js";
+import { SERVICE_NAMES, USUAL_RESEARCH, type ResearchLevel, type Services, type WebConfig } from "../../project/web-config.js";
+import { FROM_THE_WEB, PART_CHARS, partOf } from "./pages.js";
 import { fail, ok, type AnyTool } from "../result.js";
-import { ServiceError, ask, asking, httpTransport, notUnderstood, type Service, type Transport } from "./ask.js";
-import { under } from "./web-search.js";
+import { ServiceError, ask, asking, httpTransport, notUnderstood, under, type Service, type Transport } from "./ask.js";
 
 /**
  * Longer research, done at Parallel: one tool starts it and comes back at

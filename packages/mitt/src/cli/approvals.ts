@@ -29,6 +29,7 @@ function allowanceOf(approval: WaitingApproval): Allowance {
     return forSession(`site\u0000${site}`, site);
   }
   if (approval.tool.startsWith("browser_")) return forSession(`${approval.tool}\u0000${JSON.stringify(input)}`, "this exact action");
+  if (approval.tool === "research_start") return forSession(approval.tool, "longer research");
   if (typeof input.path === "string") return forSession(`${approval.tool}\u0000${input.path}`, "this file");
   if (typeof input.url === "string") return forSession(`${approval.tool}\u0000${input.url}`, "this address");
   return forSession(approval.tool, approval.tool);

@@ -4,7 +4,7 @@ import { sniffImage } from "mitt-daemon";
 import { bareHost, classifyAddress, hostAllowed } from "mitt-daemon/hosts";
 import type { Redactor } from "../../../src/project/redact.js";
 import type { ThreadBrowsers } from "../host.js";
-import { redacting, type AnyTool } from "./result.js";
+import { redacting, type AnyTool } from "../../../src/tools/result.js";
 import type { ImageViewer } from "./vision.js";
 
 /*

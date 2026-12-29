@@ -1,10 +1,10 @@
 import type { GloveFoldArgs } from "glove-core";
 import { z } from "zod";
-import { plainText } from "../../../../src/project/net.js";
-import { SERVICE_NAMES, searchersOf, type SearcherId, type WebConfig } from "../../../../src/project/web-config.js";
-import { FROM_THE_WEB, oneLine } from "../pages.js";
+import { plainText } from "../../project/net.js";
+import { SERVICE_NAMES, searchersOf, type SearcherId, type WebConfig } from "../../project/web-config.js";
+import { FROM_THE_WEB, oneLine } from "./pages.js";
 import { ok } from "../result.js";
-import { ServiceError, ask, asking, httpTransport, notUnderstood, type Service, type ServiceRequest, type Transport } from "./ask.js";
+import { ServiceError, ask, asking, httpTransport, notUnderstood, under, type Service, type ServiceRequest, type Transport } from "./ask.js";
 
 /** `web_search`: asks one of the services that find pages, and lists what it found. */
 
@@ -124,9 +124,6 @@ const SEARCHERS: { readonly [Id in SearcherId]: (settings: NonNullable<Settings[
     results: titledResults,
   }),
 };
-
-/** `path` under an address that may have a path of its own (https://host/searx/). */
-export const under = (base: string, path: string): string => new URL(path, base.endsWith("/") ? base : `${base}/`).href;
 
 /** The services set up to search, the one asked by itself first. */
 const searchers = (web: WebConfig): Map<SearcherId, Searcher> =>

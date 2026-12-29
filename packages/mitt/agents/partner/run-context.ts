@@ -12,6 +12,7 @@ import type { Setting } from "../../src/mcp/tools.js";
 import { demoContext } from "../../src/models/demo.js";
 import { preferencesOf, type PartnerPreferences } from "../../src/partner/preferences.js";
 import { readUserConfig, type MittConfig } from "../../src/project/config.js";
+import { makeRedactor, secretValues, type Redactor } from "../../src/project/redact.js";
 import { PARTNER, type Workplace } from "../../src/protocol.js";
 import { scratchDir } from "../../src/state/paths.js";
 import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
@@ -19,6 +20,8 @@ import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
 /** One run of the person's agent: what it reaches, and whether the person waits for a word from it. */
 export interface PartnerContext {
   readonly config: MittConfig;
+  /** Takes the person's keys out of what comes from outside. */
+  readonly redact: Redactor;
   readonly daemon: DaemonClient;
   /** The projects' side, for this agent to give work to. */
   readonly mitt: Mitt;
@@ -71,6 +74,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
   const driver = driverOf({ name: ctx.agentInstance.name, thread: ctx.conversationId, context: demoContext(ctx.request.context) });
   return {
     config,
+    redact: makeRedactor(await secretValues(config, scratch)),
     daemon: client,
     mitt: new Mitt(link, driver, roots.choose),
     roots,

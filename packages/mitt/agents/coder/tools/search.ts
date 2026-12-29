@@ -7,7 +7,7 @@ import type { Places } from "../../../src/project/places.js";
 import { runShell } from "../../../src/project/shell.js";
 import { shellQuote } from "../../../src/project/shell-parse.js";
 import type { Workspace } from "../../../src/project/workspace.js";
-import { fail, guarded, ok } from "./result.js";
+import { fail, guarded, ok } from "../../../src/tools/result.js";
 
 const MAX_MATCHES = 200;
 const MAX_LISTED = 500;

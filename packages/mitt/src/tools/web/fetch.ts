@@ -1,26 +1,19 @@
 import type { GloveFoldArgs, ToolResultData } from "glove-core";
 import { bareHost, hostAllowed } from "mitt-daemon/hosts";
 import { z } from "zod";
-import type { RunConfig } from "../../../src/project/config.js";
-import { parseFetchUrl, safeFetch, toReadable, type FetchedPage, type ReadablePage } from "../../../src/project/net.js";
-import type { WebConfig } from "../../../src/project/web-config.js";
+import { parseFetchUrl, safeFetch, toReadable, type FetchedPage, type ReadablePage } from "../../project/net.js";
+import type { WebConfig } from "../../project/web-config.js";
+import { fail, ok } from "../result.js";
+import { asking } from "./ask.js";
 import { FROM_THE_WEB, PART_CHARS, partOf } from "./pages.js";
-import { fail, ok, type AnyTool } from "./result.js";
-import { asking } from "./services/ask.js";
-import { researchTools } from "./services/research.js";
-import { webSearchTool } from "./services/web-search.js";
-import { xTools } from "./services/x.js";
 
 /**
- * Mitt on the web: `web_fetch` reads a page as text, and the services the
- * person set up are asked for the rest (see services/). Every fetch goes
- * through src/project/net.ts, which keeps it to public addresses.
+ * `web_fetch` reads a page as text. Every fetch goes through
+ * src/project/net.ts, which keeps it to public addresses.
  */
 
 /** How much of an error page comes back with the failure. */
 const ERROR_EXCERPT_CHARS = 2_000;
-
-// ── Fetching ───────────────────────────────────────────────────────────────
 
 const EMPTY: Record<ReadablePage["kind"], string> = {
   html: "(No readable text. The page may need JavaScript to show its content.)",
@@ -101,13 +94,4 @@ function present(requested: URL, url: URL, page: ReadablePage, offset: number): 
     FROM_THE_WEB,
   ].filter((line): line is string => Boolean(line));
   return ok(`${header.join("\n")}\n\n${partOf(text, offset, "web_fetch") || EMPTY[page.kind]}`);
-}
-
-// ── Together ───────────────────────────────────────────────────────────────
-
-/** The web tools for the person's settings: web_fetch always, and what the services they set up are good for. `current`: the config as it is at a call. */
-export function webTools(config: WebConfig, current?: () => Promise<RunConfig>): AnyTool[] {
-  const search = webSearchTool(config);
-  const now = async () => (current ? (await current()).web : config);
-  return [webFetchTool(config), ...(search ? [search] : []), ...researchTools(config?.services?.parallel, now), ...xTools(config?.services?.x)];
 }

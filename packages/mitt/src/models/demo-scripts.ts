@@ -148,7 +148,7 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
 
 /**
  * The person's own agent. It does what they say in so many words: gives work
- * to a session, reminds them, changes what it goes by. It passes on what it
+ * to a session, looks things up, reminds them, changes what it goes by. It passes on what it
  * hears of its sessions, and has nothing for a brief unless something waits.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
@@ -168,6 +168,10 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     }
     const anew = /^make (.+)/is.exec(text);
     if (anew) return [send("On it. I'll tell you when it's done."), call("mitt_start", { message: text })];
+    const sought = /^look up (.+)/is.exec(text)?.[1];
+    if (sought) return [call("web_search", { query: sought }), send(`I found ${/https:[^\s\\"]+/.exec(lastResult)?.[0] ?? "nothing"}.`)];
+    const page = /^read (https:\S+)/i.exec(text)?.[1];
+    if (page) return [call("web_fetch", { url: page }), send(/"status":"error"[^]*mitt_start/.test(lastResult) ? "A session has to ask you for that one." : "I read it.")];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
     if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
     const name = /^call yourself (\w+)/i.exec(text)?.[1];
