@@ -29,23 +29,23 @@ importers:
         specifier: ^3.22.1
         version: 3.22.1
       glove-classifier:
-        specifier: ^1.1.0
-        version: 1.1.0(glove-working-environment@0.8.0)(ws@8.19.0)
+        specifier: ^1.1.1
+        version: 1.1.1(glove-working-environment@0.8.1)(ws@8.19.0)
       glove-core:
-        specifier: ^4.12.0
-        version: 4.12.0(ws@8.19.0)
+        specifier: ^4.13.0
+        version: 4.13.0(ws@8.19.0)
       glove-execution:
-        specifier: ^0.5.0
-        version: 0.5.0(@electric-sql/pglite@0.5.3)(@kuiper-sh/sdk@0.2.0)(glove-mcp@1.3.3(ws@8.19.0))(playwright-core@1.62.1)(station-browser-use@3.0.0)(station-client@3.0.0)(station-sandbox@3.0.0)(ws@8.19.0)
+        specifier: ^0.6.0
+        version: 0.6.0(@electric-sql/pglite@0.5.3)(@kuiper-sh/sdk@0.2.0)(glove-mcp@2.0.0(ws@8.19.0))(playwright-core@1.62.1)(station-browser-use@3.0.0)(station-client@3.0.0)(station-sandbox@3.0.0)(ws@8.19.0)
       glove-foundry:
-        specifier: ^0.16.0
-        version: 0.16.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
+        specifier: ^0.17.0
+        version: 0.17.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
       glove-mcp:
-        specifier: ^1.3.3
-        version: 1.3.3(ws@8.19.0)
+        specifier: ^2.0.0
+        version: 2.0.0(ws@8.19.0)
       glove-memory:
-        specifier: ^2.4.3
-        version: 2.4.3(ws@8.19.0)
+        specifier: ^2.5.0
+        version: 2.5.0(ws@8.19.0)
       mitt-daemon:
         specifier: workspace:*
         version: link:../mitt-daemon
@@ -81,11 +81,11 @@ importers:
         specifier: ^3.22.1
         version: 3.22.1
       glove-foundry:
-        specifier: ^0.16.0
-        version: 0.16.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
+        specifier: ^0.17.0
+        version: 0.17.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
       glove-mcp:
-        specifier: ^1.3.3
-        version: 1.3.3(ws@8.19.0)
+        specifier: ^2.0.0
+        version: 2.0.0(ws@8.19.0)
     devDependencies:
       '@types/node':
         specifier: ^25.2.3
@@ -105,6 +105,12 @@ importers:
 
   packages/mitt-web:
     dependencies:
+      glove-react:
+        specifier: ^4.5.0
+        version: 4.5.0(glove-terminals@0.1.0)(react@19.2.4)
+      glove-terminals:
+        specifier: ^0.1.0
+        version: 0.1.0(ws@8.19.0)
       next:
         specifier: ^15.3.3
         version: 15.5.12(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -1757,19 +1763,23 @@ packages:
     resolution: {integrity: sha512-oahGvuMGQlPw/ivIYBjVSrWAfWLBeku5tpPE2fOPLi+WHffIWbuh2tCjhyQhTBPMf5E9jDEH4FOmTYgYwbKwtQ==}
     engines: {node: '>=18'}
 
-  glove-classifier@1.1.0:
-    resolution: {integrity: sha512-CH3NstQtkobhwKyF3zUFnDJWNDbIpof71wLt+bQ0HyyZnnBI3ZIzVraSETT/ZOAdTjRs3DJhqjYIOEDi3vRcKw==}
+  glove-caches@0.1.0:
+    resolution: {integrity: sha512-M2KP7eROpPJXu7hIYXRtpCjw1nNBv/tMJgATkhuiikWPm+cMMn1QlWpXMFrh7aRga5Z7rkQa8VUY1nwrk+Si3Q==}
+    engines: {node: '>=22'}
+
+  glove-classifier@1.1.1:
+    resolution: {integrity: sha512-Gdgl4VW9GIc4TPuAORhf0sl0K4dKTFnjW05zdIpKtU26bxWWdv57n/ffFpIcd3g3/Ktoizq2bP0EK32VDzjb5A==}
     peerDependencies:
       glove-working-environment: '>=0.8.0'
     peerDependenciesMeta:
       glove-working-environment:
         optional: true
 
-  glove-core@4.12.0:
-    resolution: {integrity: sha512-VRLbfl6X6j9rQ/pe+614ymAwmUbJZFlEbn+yDefpd2jhghbXM4X3PXTV/VyPF46Z6KsjJDFxkRj/XRgFZFWwzQ==}
+  glove-core@4.13.0:
+    resolution: {integrity: sha512-pCtNGO2HD2IHH0rnQT8pfnnMc0hwFa6H4moOn9SkgZJOwWuJx1i0nOVs1o4i07oXRpMgIqu5KPB/mEKmC9p0Bw==}
 
-  glove-execution@0.5.0:
-    resolution: {integrity: sha512-vzxrmOqY/AVIROKtxbs3M8LmS2etaRJO+SDzmSIgOgniB1Qv2/uuOxYaNSkAUx9pEj6oE7qxfap6o89L4YwBmg==}
+  glove-execution@0.6.0:
+    resolution: {integrity: sha512-XWkLbikqkkf5gnmIE1191tL0vhY3D0UDXQa7VZDfDidgh1sksP/nKONitoy5xZ0ngWpfr/Izbu+6hE6I5vVtHw==}
     peerDependencies:
       '@kuiper-sh/sdk': ^0.2.0
       playwright-core: ^1.50.0
@@ -1788,11 +1798,11 @@ packages:
       station-sandbox:
         optional: true
 
-  glove-facts@0.2.3:
-    resolution: {integrity: sha512-hdx5v5xop370a5oLR8map1cn33TSiruNpaodyb0iOGIArcbVJfa2T8Tt+jnVcgoytKCOsbK0I/sTc6/oLwV4Bg==}
+  glove-facts@0.2.4:
+    resolution: {integrity: sha512-jkGEjjKgK0grdOCXJssB+CQGHx3OODyFfkR04/LIyoA9Igf4AxGcWrV9sArqbj4T/3YtsKrFmIRdxUij+B0HrQ==}
 
-  glove-foundry@0.16.0:
-    resolution: {integrity: sha512-qRc/0lGGy2np8Z15T7xYFunYMfT5iJ0BuRDfPIxVJ7CtBMzQUlx0QJ1S75SXXWlsLvWF/QHAFyTgpPogdqIT1w==}
+  glove-foundry@0.17.0:
+    resolution: {integrity: sha512-KqSMkbna1vrcGYroPksLZWnN6vmGPzy7SG3c07XaJFplVXoxlTXgEx42i/tKie9aCkE0WSm4PiRIL3nVIs7amA==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -1801,46 +1811,66 @@ packages:
       eslint:
         optional: true
 
-  glove-js@0.6.3:
-    resolution: {integrity: sha512-kmMz/+YfSQOp9G2/9iuv8GsC1bjLVIEeuOOG/LqRQ7NTvCf8PtvYLgibECOthwKnm/ckHWgu+apf4g7NhY3dzQ==}
+  glove-js@0.6.4:
+    resolution: {integrity: sha512-FR4mnD9mW8cN12fpXkjxA5N+8kYbQpT9AGnc3XLuntwgRBToWMcfg8RkzttQI84+suN955Lbr9MNX155sRGOQw==}
 
-  glove-lisp@0.6.3:
-    resolution: {integrity: sha512-gMvJ8Mrb6few0kUhAhIcVXWK7fVfsWpL3LAoSdVm2eJT/lzD05ke/JJqFcZBgm6Jou0T2y2YWH62CJhNRPg9NA==}
+  glove-lisp@0.6.4:
+    resolution: {integrity: sha512-yNCfMmRa4FELmZjRB4inHt2AYZJSjQdHSisxd+wCizKgOZBHFtcotpp1EpHdbvcO17N8QFyN7YXTPmfZxvlTiQ==}
 
-  glove-mcp@1.3.3:
-    resolution: {integrity: sha512-twe07cs9djIv2M5wbUEt8lzjYq7BlFgDnFnVzxGLY3SdbHEdSN7Cb88v0SU2nO/71FCq0L9gPcTrI3wp/DP4AQ==}
+  glove-mcp@2.0.0:
+    resolution: {integrity: sha512-bBwjQeVhvOquMYc9YSB1PqMKhI32s0yrDcsXzLblJQJ9WgWvpE7GEvssTBRfgI2qfwUoOdNSrjDztAJUoW44oA==}
 
-  glove-memory@2.4.3:
-    resolution: {integrity: sha512-vKH/bemRYVRqJ3/rqHGLIjRpn2wrPVz2R85FQnrwgKy9IriRYB5G6Fk8A/A1Vi58sKXw5fRC1sqcWw/cV7wdGg==}
+  glove-memory@2.5.0:
+    resolution: {integrity: sha512-9UsxCFDGVHlVsNZJ1XNIMJOfrUE2X/gMj7ekCb4GQ7EekbjelSVoqnGtyHM8h0zgb9nuMFUwaQN/jnvhAYyPow==}
 
-  glove-mesh@0.3.3:
-    resolution: {integrity: sha512-65dLTGS/C0EVAA226cx5cuDRXlasdsa8rLQ3JH+prXwiUkh3Rp0tDfyZfHUMwfw8cInGKF8HOt4UoYSo6GEb+Q==}
+  glove-mesh@0.3.4:
+    resolution: {integrity: sha512-/s9+J49a4JhFTpa43MgNFao2R79oEOTg2jT/lP+D+uT2HeHxkUYAwvyDXyoxgYaKjCkW/5DjR70MgjI5A9tOAg==}
 
-  glove-python@0.5.3:
-    resolution: {integrity: sha512-HAyLeI+y/mupm64KIj+fDS5bK9t78qri0tzE2T5euSr2Mocxcmoi7ZkWHXu8SLZDMmMRXMu63jaoyT++1P7KOA==}
+  glove-python@0.5.4:
+    resolution: {integrity: sha512-8wSjH3W5tiRpZ07S49OB9+l+1eRD9HJXHgD6aBcqq2MUa9P/q3Qh6tHh4LdJeWDYsUyyuwA06R3MmhykbC+Wzg==}
 
-  glove-scratchpad@4.0.3:
-    resolution: {integrity: sha512-gA6pBkDt/V3uvoLsLl0iNd/mWVxzluDRLmcUq44rQx/0F2pPuSGxqHZhEQbRvW6Sq+B0hM21k4cYYajwigNtww==}
+  glove-react@4.5.0:
+    resolution: {integrity: sha512-yy9Xjb0Chsp0STHURE6XJpF6/gE7R1NhnI6eY4y95imEUtUhvKHV8SyiQYONCZoGEOOnEtapVpH8w9gcC5yRbQ==}
+    peerDependencies:
+      glove-terminals: '>=0.0.0 <1.0.0'
+      glove-voice: ^3.7.3
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      glove-terminals:
+        optional: true
+      glove-voice:
+        optional: true
+
+  glove-scratchpad@5.0.0:
+    resolution: {integrity: sha512-200nv5q9k4SnIIGRA25J1uxtE0J8F44TRuJewg3GopE/wg7tgS6RSaW3InUdFgiaVdbtJRlT13v/K5rsyjiWoA==}
     peerDependencies:
       '@electric-sql/pglite': ^0.5.0
-      glove-mcp: 1.3.3
+      glove-mcp: 2.0.0
     peerDependenciesMeta:
       '@electric-sql/pglite':
         optional: true
       glove-mcp:
         optional: true
 
-  glove-sql@0.3.0:
-    resolution: {integrity: sha512-6ijfX1w7dy9hc8ME+SmxxNXPMBmkTgV0Ektk8yVSGx3q3tyOsngtyuqOJBF4oFdalEelnv468cizxViHkj/Erw==}
+  glove-sql@0.4.0:
+    resolution: {integrity: sha512-4OMhRV66doAXh5qXZmeZVMrxv6rT0mYTWUgFBYpaebioklh2db8fsvJCGHHKFd1u5//BzuS2Ri3p17agijsfxg==}
 
-  glove-vfs@0.1.0:
-    resolution: {integrity: sha512-rZ++LsyL+qlp+kvmiP1QmMo/vqb3hkKvCmdxFZ8c24acvoat6BEVZbQ+uFT11FmV56WOZlkpdDnxBa+OW/fREQ==}
+  glove-terminals@0.1.0:
+    resolution: {integrity: sha512-eyK8S73mR96avIBEom5rv8P/vD2L8h1H5u48yR7T9j3CJroazV63TkpJ77xDpdUpffgokZJ0EtcOfQDHFTO/aw==}
+    engines: {node: '>=22'}
 
-  glove-voice-s2s@0.7.1:
-    resolution: {integrity: sha512-Zq9YnTrk7+xd0yy987/VenX6HNLTWc5VSnXmzNXiEhCkmNDxJFzlsRVVkMzbtwIU+f6wUV+3lwuQMfPr79YABQ==}
+  glove-vault@0.1.0:
+    resolution: {integrity: sha512-G6Dim1RL6N8ZoKQRu1eJpuWZctJCDPZEbNcAT3KjFG2u/Kox6ckzxwf4UuPF+7rYOZSfZVsC+X9R5ZKOb4B6cw==}
+    engines: {node: '>=22'}
 
-  glove-working-environment@0.8.0:
-    resolution: {integrity: sha512-EOIkLjIJvFkf/M5KJSlSQ7ZddOCW3jpD2JtPQuQzQm8wq8DJZg8/ViloTpzlyEEtHGVsZfK+CvGdbH3rD+MIEQ==}
+  glove-vfs@0.2.0:
+    resolution: {integrity: sha512-4rVvwI6Z5ahyzHN1dP2Ml5EI8tcIv465V4K8UIqdqtmyOknKl9vobDh0du6p2YZrj0JoYHAdZKVYioVhxoufvA==}
+
+  glove-voice-s2s@0.8.0:
+    resolution: {integrity: sha512-kieQtpZxsuRjPLp8JsOowDhUlEkUI4vUIj2+RhC0gKWyzRyZ5bPP3b+InsKg0UozFClV2mjTpmQm/DMfcozhqg==}
+
+  glove-working-environment@0.8.1:
+    resolution: {integrity: sha512-RMcgl/zL6S4NbiyNIYrXNA+rQqCw8hwDZKXUQReb1PQt5Le0Yx35QmslJchjy5VW4N5cAHdNOm1586e4BqK2Rg==}
 
   gopd@1.2.0:
     resolution: {integrity: sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg==}
@@ -2635,6 +2665,11 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  yaml@2.9.0:
+    resolution: {integrity: sha512-2AvhNX3mb8zd6Zy7INTtSpl1F15HW6Wnqj0srWlkKLcpYl/gMIMJiyuGq2KeI2YFxUPjdlB+3Lc10seMLtL4cA==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
 
   yocto-queue@0.1.0:
     resolution: {integrity: sha512-rVksvsnNCdJ/ohGc6xgPwyN8eheCxsiLM8mxuE/t/mOVqJewPuO1miLpTHQiRgTKCLexL4MeAFVagts7HmNZ2Q==}
@@ -4567,18 +4602,27 @@ snapshots:
 
   globals@14.0.0: {}
 
-  glove-classifier@1.1.0(glove-working-environment@0.8.0)(ws@8.19.0):
+  glove-caches@0.1.0(ws@8.19.0):
     dependencies:
-      effect: 3.22.1
-      glove-core: 4.12.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-sql: 0.4.0
       zod: 4.3.6
-    optionalDependencies:
-      glove-working-environment: 0.8.0
     transitivePeerDependencies:
       - aws-crt
       - ws
 
-  glove-core@4.12.0(ws@8.19.0):
+  glove-classifier@1.1.1(glove-working-environment@0.8.1)(ws@8.19.0):
+    dependencies:
+      effect: 3.22.1
+      glove-core: 4.13.0(ws@8.19.0)
+      zod: 4.3.6
+    optionalDependencies:
+      glove-working-environment: 0.8.1
+    transitivePeerDependencies:
+      - aws-crt
+      - ws
+
+  glove-core@4.13.0(ws@8.19.0):
     dependencies:
       '@anthropic-ai/sdk': 0.74.0(zod@4.3.6)
       '@aws-sdk/client-bedrock-runtime': 3.995.0
@@ -4589,10 +4633,10 @@ snapshots:
       - aws-crt
       - ws
 
-  glove-execution@0.5.0(@electric-sql/pglite@0.5.3)(@kuiper-sh/sdk@0.2.0)(glove-mcp@1.3.3(ws@8.19.0))(playwright-core@1.62.1)(station-browser-use@3.0.0)(station-client@3.0.0)(station-sandbox@3.0.0)(ws@8.19.0):
+  glove-execution@0.6.0(@electric-sql/pglite@0.5.3)(@kuiper-sh/sdk@0.2.0)(glove-mcp@2.0.0(ws@8.19.0))(playwright-core@1.62.1)(station-browser-use@3.0.0)(station-client@3.0.0)(station-sandbox@3.0.0)(ws@8.19.0):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-js: 0.6.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-js: 0.6.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
       zod: 4.3.6
     optionalDependencies:
       '@kuiper-sh/sdk': 0.2.0
@@ -4606,28 +4650,31 @@ snapshots:
       - glove-mcp
       - ws
 
-  glove-facts@0.2.3(ws@8.19.0):
+  glove-facts@0.2.4(ws@8.19.0):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - aws-crt
       - ws
 
-  glove-foundry@0.16.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5):
+  glove-foundry@0.17.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5):
     dependencies:
       '@clack/prompts': 1.8.0
       effect: 3.22.1
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-facts: 0.2.3(ws@8.19.0)
-      glove-js: 0.6.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
-      glove-lisp: 0.6.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
-      glove-mcp: 1.3.3(ws@8.19.0)
-      glove-memory: 2.4.3(ws@8.19.0)
-      glove-mesh: 0.3.3(ws@8.19.0)
-      glove-python: 0.5.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
-      glove-voice-s2s: 0.7.1
-      glove-working-environment: 0.8.0
+      glove-caches: 0.1.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-facts: 0.2.4(ws@8.19.0)
+      glove-js: 0.6.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
+      glove-lisp: 0.6.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
+      glove-mcp: 2.0.0(ws@8.19.0)
+      glove-memory: 2.5.0(ws@8.19.0)
+      glove-mesh: 0.3.4(ws@8.19.0)
+      glove-python: 0.5.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
+      glove-terminals: 0.1.0(ws@8.19.0)
+      glove-vault: 0.1.0(ws@8.19.0)
+      glove-voice-s2s: 0.8.0
+      glove-working-environment: 0.8.1
       station-beacon: 3.0.0(station-signal@3.0.0)
       station-broadcast: 3.0.0(station-signal@3.0.0)
       station-client: 3.0.0
@@ -4637,6 +4684,7 @@ snapshots:
       station-signal: 3.0.0
       tsx: 4.21.0
       ws: 8.19.0
+      yaml: 2.9.0
       zod: 4.3.6
     optionalDependencies:
       eslint: 9.39.5
@@ -4650,11 +4698,11 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  glove-js@0.6.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0):
+  glove-js@0.6.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0):
     dependencies:
       acorn: 8.15.0
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-scratchpad: 4.0.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-scratchpad: 5.0.0(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -4662,10 +4710,10 @@ snapshots:
       - glove-mcp
       - ws
 
-  glove-lisp@0.6.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0):
+  glove-lisp@0.6.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-scratchpad: 4.0.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-scratchpad: 5.0.0(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -4673,10 +4721,10 @@ snapshots:
       - glove-mcp
       - ws
 
-  glove-mcp@1.3.3(ws@8.19.0):
+  glove-mcp@2.0.0(ws@8.19.0):
     dependencies:
       '@modelcontextprotocol/sdk': 1.29.0(zod@4.3.6)
-      glove-core: 4.12.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@cfworker/json-schema'
@@ -4684,29 +4732,29 @@ snapshots:
       - supports-color
       - ws
 
-  glove-memory@2.4.3(ws@8.19.0):
+  glove-memory@2.5.0(ws@8.19.0):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-facts: 0.2.3(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-facts: 0.2.4(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - aws-crt
       - ws
 
-  glove-mesh@0.3.3(ws@8.19.0):
+  glove-mesh@0.3.4(ws@8.19.0):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - aws-crt
       - ws
 
-  glove-python@0.5.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0):
+  glove-python@0.5.4(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0):
     dependencies:
       '@lezer/common': 1.5.2
       '@lezer/python': 1.1.19
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-scratchpad: 4.0.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-scratchpad: 5.0.0(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0)
       zod: 4.3.6
     transitivePeerDependencies:
       - '@electric-sql/pglite'
@@ -4714,35 +4762,63 @@ snapshots:
       - glove-mcp
       - ws
 
-  glove-scratchpad@4.0.3(@electric-sql/pglite@0.5.3)(glove-mcp@1.3.3(ws@8.19.0))(ws@8.19.0):
+  glove-react@4.5.0(glove-terminals@0.1.0)(react@19.2.4):
     dependencies:
-      glove-core: 4.12.0(ws@8.19.0)
-      glove-sql: 0.3.0
+      glove-core: 4.13.0(ws@8.19.0)
+      react: 19.2.4
       zod: 4.3.6
     optionalDependencies:
-      '@electric-sql/pglite': 0.5.3
-      glove-mcp: 1.3.3(ws@8.19.0)
+      glove-terminals: 0.1.0(ws@8.19.0)
     transitivePeerDependencies:
       - aws-crt
       - ws
 
-  glove-sql@0.3.0: {}
+  glove-scratchpad@5.0.0(@electric-sql/pglite@0.5.3)(glove-mcp@2.0.0(ws@8.19.0))(ws@8.19.0):
+    dependencies:
+      glove-core: 4.13.0(ws@8.19.0)
+      glove-sql: 0.4.0
+      zod: 4.3.6
+    optionalDependencies:
+      '@electric-sql/pglite': 0.5.3
+      glove-mcp: 2.0.0(ws@8.19.0)
+    transitivePeerDependencies:
+      - aws-crt
+      - ws
 
-  glove-vfs@0.1.0: {}
+  glove-sql@0.4.0: {}
 
-  glove-voice-s2s@0.7.1:
+  glove-terminals@0.1.0(ws@8.19.0):
+    dependencies:
+      glove-core: 4.13.0(ws@8.19.0)
+      yaml: 2.9.0
+      zod: 4.3.6
+    transitivePeerDependencies:
+      - aws-crt
+      - ws
+
+  glove-vault@0.1.0(ws@8.19.0):
+    dependencies:
+      glove-core: 4.13.0(ws@8.19.0)
+      zod: 4.3.6
+    transitivePeerDependencies:
+      - aws-crt
+      - ws
+
+  glove-vfs@0.2.0: {}
+
+  glove-voice-s2s@0.8.0:
     dependencies:
       eventemitter3: 5.0.4
-      glove-core: 4.12.0(ws@8.19.0)
+      glove-core: 4.13.0(ws@8.19.0)
       ws: 8.19.0
     transitivePeerDependencies:
       - aws-crt
       - bufferutil
       - utf-8-validate
 
-  glove-working-environment@0.8.0:
+  glove-working-environment@0.8.1:
     dependencies:
-      glove-vfs: 0.1.0
+      glove-vfs: 0.2.0
 
   gopd@1.2.0: {}
 
@@ -5790,6 +5866,8 @@ snapshots:
   wrappy@1.0.2: {}
 
   ws@8.19.0: {}
+
+  yaml@2.9.0: {}
 
   yocto-queue@0.1.0: {}
 

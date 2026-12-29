@@ -38,8 +38,8 @@
   },
   "dependencies": {
     "effect": "^3.22.1",
-    "glove-foundry": "^0.16.0",
-    "glove-mcp": "^1.3.3"
+    "glove-foundry": "^0.17.0",
+    "glove-mcp": "^2.0.0"
   },
   "devDependencies": {
     "@types/node": "^25.2.3",
