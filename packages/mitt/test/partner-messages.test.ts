@@ -34,7 +34,7 @@ function sending(untrusted?: ThreadState["untrusted"]) {
       return { output: { id: "r1", name: params.source ?? "session", version: 1 } as Output };
     },
   };
-  const run = { daemon, owes: true } as unknown as PartnerContext;
+  const run = { daemon, untold: true } as unknown as PartnerContext;
   const tool = sendMessageTool(run, "run-1");
   const send = async (text: string, files: string[] = []) => {
     const { status, message, data } = await tool.do({ text, session: "s1", files }, undefined as never, undefined as never);
@@ -60,7 +60,7 @@ test("a link to this computer goes only when something answers there", async () 
   const refused = await send(`It runs at http://localhost:${shut}.`);
   assert.equal(refused.status, "error");
   assert.ok(refused.message!.startsWith(`It wasn't sent: nothing answers at http://localhost:${shut}, `), refused.message);
-  assert.ok(run.owes, "they still wait to hear");
+  assert.ok(run.untold, "they still wait to hear");
   assert.equal((await send(`It runs at http://localhost:${open}/shop, see [here](http://127.0.0.1:${open}).`)).status, "success");
   assert.deepEqual(
     await deadAddresses(`http://127.0.0.1:${shut}/a http://127.0.0.1:${shut}/b http://localhost:99999 https://localhost.example.com http://localhost-shop.example http://example.com:${shut}`),

@@ -23,8 +23,9 @@ const NOT_FOR_THE_MODEL: ReadonlySet<string> = new Set([...SCHEDULE_TOOLS, "glov
 
 /**
  * The person's own agent. There is one instance, which the daemon keeps
- * without a project, and one conversation. It speaks to the person only with
- * `send_message` and the terminals it opens, gives work on files to sessions of the coder, and hears from
+ * without a project, and one conversation. It speaks to the person with
+ * `send_message`, the terminals it opens and, when a turn had neither, its
+ * last words. It gives work on files to sessions of the coder, and hears from
  * the daemon how those get on. This file only assembles it.
  */
 export default defineAgent({
@@ -48,7 +49,7 @@ export default defineAgent({
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),
-  // Its replies are seen by nobody, so it opens them with the tool.
+  // Its replies are seldom seen, so it opens them with the tool.
   terminals: { inReplies: false },
   schedules: (_agent, { agentInstance }) => partnerSchedules(preferencesIn(agentInstance)),
   run: partnerRun,

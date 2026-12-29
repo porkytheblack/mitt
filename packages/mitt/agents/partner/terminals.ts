@@ -19,7 +19,7 @@ export function countOpened(agent: IGloveRunnable, run: PartnerContext): void {
   agent.addSubscriber({
     async record(type, data) {
       const { tool_name: tool, result } = data as { readonly tool_name?: string; readonly result?: { readonly status?: string } };
-      if (type === "tool_use_result" && tool === OPEN_TERMINAL_TOOL && result?.status === "success") run.owes = false;
+      if (type === "tool_use_result" && tool === OPEN_TERMINAL_TOOL && result?.status === "success") run.untold = false;
     },
   });
 }

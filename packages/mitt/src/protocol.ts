@@ -49,8 +49,17 @@ export const asPerson = (mode: Mode) => ({ source: PERSON_SOURCE, metadata: { mo
  * work: its definition (`agents/partner`), and its id in the daemon.
  */
 export const PARTNER = "partner";
-/** The tool by which it speaks to the person. Of all else it says and does they see only the terminals it opens. */
+/**
+ * The tool by which it speaks to the person. They see the terminals it opens
+ * besides, and its last words in a turn that put neither before them: a
+ * client shows those as its message, so no answer is lost for want of the
+ * call. Of all else it says and does they see nothing.
+ */
 export const SEND_MESSAGE_TOOL = "send_message";
+/** Its last words in a turn that the person needn't know of. */
+export const NOTHING_TO_TELL = "(nothing)";
+/** The note that sends it back within a turn: its last words had a link that leads nowhere, and aren't its message. */
+export const DEAD_LINK_NOTE = "dead-link";
 /** Glove's tool that opens a terminal: something for the person to look at, choose from or fill in. Its result's `renderData.terminal` says where the daemon has it. */
 export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
 /** The source of the event that tells it that what it goes by has changed. */

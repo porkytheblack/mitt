@@ -8,17 +8,23 @@ import type { EventHub } from "./hub";
 import type { Output } from "./results";
 import type { Place } from "./routes";
 import { terminalFetch } from "./terminals";
-import type { Item, NoteItem, ToolItem, UserItem } from "./timeline";
+import { isWaiting, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
 import type { ListedSession, Thinking } from "./types";
 
 // The person's own agent. It has one conversation, of which the page shows
 // what the two of them say to each other: the person's messages, what the agent
-// sent them, and what it opened for them. The rest is that it is busy.
+// sent them, and what it opened for them. When a turn had neither of these, its
+// last words are its message. The rest is that it is busy.
 
 /** What it is called in the daemon (mitt/src/protocol.ts). */
 const AGENT = "partner";
 const SEND_MESSAGE = "send_message";
 const OPEN_TERMINAL = "glove_terminal_open";
+/** Its last words in a turn that the person needn't know of. */
+const NOTHING_TO_TELL = /^\(?nothing\)?\.?$/i;
+/** The notes that send it back within a turn, for want of an answer or for a link that leads nowhere. Any other begins one. */
+const UNANSWERED = "unanswered";
+const DEAD_LINK = "dead-link";
 
 export interface PartnerView {
   readonly threadId: string;
@@ -122,17 +128,51 @@ function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {
   return terminal ? [{ kind: "terminal", key, url: terminal.url, ...(typeof input.title === "string" ? { title: input.title } : {}), live: startedAt !== undefined }] : [];
 }
 
+const lettersBy = (tool: ToolItem): Letter[] => (tool.name === OPEN_TERMINAL ? openedBy(tool) : sentBy(tool));
+
+/** The last words of every turn that put nothing before the person: those are its message, so none is lost for not being sent. */
+function lastWordsOf(items: ReadonlyArray<Item>, running: boolean): ReadonlySet<Item> {
+  const found = new Set<Item>();
+  let told = false;
+  let words: TextItem | undefined;
+  /** What it had said before it was asked for an answer, which it had given. */
+  let answer: TextItem | undefined;
+  const end = () => {
+    const last = answer ?? words;
+    if (!told && last && !NOTHING_TO_TELL.test(last.text.trim())) found.add(last);
+    told = false;
+    words = answer = undefined;
+  };
+  for (const item of items) {
+    if (item.kind === "text") words = item;
+    else if (item.kind === "tool") {
+      words = undefined;
+      told ||= lettersBy(item).length > 0;
+    } else if (item.kind === "mitt-note" && item.note.kind === UNANSWERED) answer ??= words;
+    else if (item.kind === "mitt-note" && item.note.kind === DEAD_LINK) words = undefined;
+    else if (item.kind === "mitt-note" || (item.kind === "user" && !isWaiting(item))) end();
+  }
+  // Until the turn is over there may be more to come.
+  if (!running) end();
+  return found;
+}
+
+const saidBy = ({ key, text, streaming }: TextItem): Letter => ({ kind: "sent", key, text, files: [], asks: [], untrusted: [], live: streaming !== undefined });
+
 /** Whether it is from the agent, for the person to see. */
 export const isFromIt = (letter: Letter): letter is Extract<Letter, { kind: "sent" | "terminal" }> => letter.kind === "sent" || letter.kind === "terminal";
 
-/** The conversation as the two of them have it. */
-export const lettersOf = (items: ReadonlyArray<Item>): Letter[] =>
-  items.flatMap((item): Letter[] => {
-    if (item.kind === "tool") return item.name === OPEN_TERMINAL ? openedBy(item) : sentBy(item);
+/** The conversation as the two of them have it. `running`: a turn is under way. */
+export function lettersOf(items: ReadonlyArray<Item>, running = false): Letter[] {
+  const lastWords = lastWordsOf(items, running);
+  return items.flatMap((item): Letter[] => {
+    if (item.kind === "tool") return lettersBy(item);
+    if (item.kind === "text") return lastWords.has(item) ? [saidBy(item)] : [];
     if (item.kind === "note") return [{ kind: "note", key: item.key, item }];
     // What it was told of its sessions, or put on the clock itself, isn't the person's.
     return item.kind === "user" && !item.event && !item.indirect ? [{ kind: "said", key: item.key, item }] : [];
   });
+}
 
 const DOING: Readonly<Record<string, string>> = {
   [SEND_MESSAGE]: "Writing to you",
@@ -234,7 +274,7 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
   const place = useMemo<Place>(() => (threadId ? { kind: "session", projectId: AGENT, sessionId: threadId } : { kind: "home" }), [threadId]);
   // It may have changed what it goes by, when it was asked to.
   const { state, controller } = useConversation(place, hub, { onCreated: () => undefined, onSettled: read, onUnsent });
-  const letters = useMemo(() => lettersOf(state.items), [state.items]);
+  const letters = useMemo(() => lettersOf(state.items, state.running), [state.items, state.running]);
   const ready = state.id !== null && !state.loading;
   const unread = useUnread(useMemo(() => letters.filter(isFromIt).length, [letters]), { ready, isOpen });
 

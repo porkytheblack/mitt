@@ -41,6 +41,28 @@ test("the person sees what they wrote and what it sent, and nothing else of its 
   assert.deepEqual(letters.map((letter) => (letter.kind === "sent" ? letter.session : undefined)), [undefined, undefined, session]);
 });
 
+test("an answer it only wrote is its message, once the turn that sent nothing is over", () => {
+  const agent = (text: string) => ({ sender: "agent", text }) as StoredMessage;
+  const event = (text: string) => user(`<events count="1">\n<event id="e" source="daemon:thread">\n${text}\n</event>\n</events>`);
+  const note = (kind: string) => user(`<mitt-note kind="${kind}">\nA word from Mitt.\n</mitt-note>`);
+  const seen = (messages: ReadonlyArray<StoredMessage>, running = false) => words(lettersOf(fromTranscript(messages), running));
+
+  assert.deepEqual(seen([user("Which one?"), agent("The red one."), user("Thanks"), agent("Any time.")]), ["said: Which one?", "sent: The red one.", "said: Thanks", "sent: Any time."]);
+  assert.deepEqual(seen([user("Which one?"), agent("The red one.")], true), ["said: Which one?"], "there may be more to come");
+  assert.deepEqual(seen([user("Look"), agent("I'll look."), calls("1", "mitt_look", {}), answers("1", { status: "success", data: "" }), agent("All is well.")]), ["said: Look", "sent: All is well."]);
+  assert.deepEqual(seen([user("Look"), agent("I'll look."), calls("1", "mitt_look", {}), answers("1", { status: "success", data: "" })]), ["said: Look"]);
+
+  const news = [user("Do it"), calls("1", "send_message", { text: "On it." }), answers("1", { status: "success", data: {} }), agent("It has begun.")];
+  assert.deepEqual(seen([...news, event("It is done."), agent("It's done.")]), ["said: Do it", "sent: On it.", "sent: It's done."], "an afterword is nobody's, news is");
+  assert.deepEqual(seen([...news, event("It goes on."), agent("(nothing)")]), ["said: Do it", "sent: On it."]);
+  assert.deepEqual(seen([note("brief"), agent("Two things today."), note("brief"), agent("(nothing)")]), ["sent: Two things today."]);
+
+  assert.deepEqual(seen([user("Hey"), agent("Hey."), note("unanswered"), agent("Nothing new.")]), ["said: Hey", "sent: Hey."], "it had answered");
+  assert.deepEqual(seen([user("Hey"), agent("Hey."), note("unanswered"), calls("1", "send_message", { text: "Hello!" }), answers("1", { status: "success", data: {} })]), ["said: Hey", "sent: Hello!"]);
+  assert.deepEqual(seen([user("Hey"), note("unanswered"), agent("Hey.")]), ["said: Hey", "sent: Hey."]);
+  assert.deepEqual(seen([user("Where?"), agent("At http://localhost:1."), note("dead-link"), agent("It's being started.")]), ["said: Where?", "sent: It's being started."]);
+});
+
 test("a message that couldn't be sent, or is still on its way, isn't shown as sent", () => {
   const items = fromTranscript([calls("1", "send_message", { text: "Look here", session: "gone" }), answers("1", { status: "error", message: "There is no session." }), calls("2", "send_message", { text: "Half" })]);
   assert.deepEqual(lettersOf(items), []);

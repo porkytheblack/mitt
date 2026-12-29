@@ -116,9 +116,21 @@ try {
     assert.equal((await sent()).length, 1);
   });
 
-  await check("one that forgets to send its answer is sent back once", async () => {
-    assert.deepEqual(texts(await after(1, () => say("psst"))), ["Sorry, here I am."]);
-    await idle();
+  await check("an answer it only wrote is left as it is, but not with a link that leads nowhere", async () => {
+    const before = (await sent()).length;
+    /** What the turn had after the person's message. */
+    const turn = async (message: string) => {
+      const run = await say(message);
+      await run.wait({ timeoutMs: 40_000 });
+      await idle();
+      const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 });
+      return messages.slice(messages.findIndex(({ text }) => text === message) + 1);
+    };
+    assert.deepEqual((await turn("murmur It is Tuesday.")).map(({ sender, text }) => [sender, text]), [["agent", "It is Tuesday."]]);
+    assert.equal((await sent()).length, before);
+    const again = await turn("murmur It runs at http://localhost:1.");
+    assert.match(again[1]!.text, /kind="dead-link"[^]*nothing answers at http:\/\/localhost:1\. mitt_look/);
+    assert.deepEqual(texts((await sent()).slice(before)), ["It isn't running any more."]);
   });
 
   await check("what it opens for the person needs no words beside it, and it goes on with what they choose", async () => {
@@ -133,15 +145,6 @@ try {
     assert.deepEqual(texts(await after(1, async () => assert.equal(await tap(url), "answered"))), ["KQ-0630 it is."]);
     await idle();
     assert.equal((await sent()).length, before + 1);
-  });
-
-  await check("one that says nothing to what they chose is sent back once", async () => {
-    await offers("nothing");
-    await until("a terminal", async () => (await daemon.runtime.terminals.list({ status: "open" })).length === 1);
-    await idle();
-    const { url } = await opened();
-    assert.deepEqual(texts(await after(1, () => tap(url))), ["Sorry, here I am."]);
-    await idle();
   });
 
   await check("it gives no work in a folder that the person hasn't opened", async () => {
@@ -272,9 +275,9 @@ try {
   });
 
   await check("what the person says while it works is answered too", async () => {
-    const event = { id: "late-1", content: "psst", ...asPerson("build") };
+    const event = { id: "late-1", content: "Are you there?", ...asPerson("build") };
     const [answer] = await after(1, () => client.foundry.emitEvent({ agentId: PARTNER, conversationId: threadId }, event, { whenIdle: "wake" }));
-    assert.equal(answer!.text, "Sorry, here I am.");
+    assert.equal(answer!.text, "I'm here. What can I do for you?");
     await idle();
   });
 

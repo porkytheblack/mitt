@@ -30,7 +30,7 @@ export async function preferencesNow(client: DaemonClient): Promise<PartnerPrefe
   return preferencesOf(state);
 }
 
-/** One run of the person's agent: what it reaches, and whether the person waits for a word from it. */
+/** One run of the person's agent: what it reaches, and whether the person had word from it. */
 export interface PartnerContext {
   readonly config: MittConfig;
   /** Takes the person's keys out of what comes from outside. */
@@ -50,8 +50,8 @@ export interface PartnerContext {
   readonly due?: "brief" | "reminder";
   /** What the person set, as it is now. */
   preferences(): Promise<PartnerPreferences>;
-  /** The person wrote or answered, and nothing was put before them since. */
-  owes: boolean;
+  /** Nothing was put before them since the turn began, or since anything reached it: its last words will be. */
+  untold: boolean;
 }
 
 const runs = new Map<string, Promise<PartnerContext>>();
@@ -69,9 +69,9 @@ export function partnerContext(ctx: AgentAssemblyContext): Promise<PartnerContex
 /** The same for what knows only the run's id; undefined for a run that hasn't begun or is over. */
 export const contextOf = (runId: string): Promise<PartnerContext> | undefined => runs.get(runId);
 
-/** The person said something in the middle of what this process is at, which is one run. */
-export async function heardThem(): Promise<void> {
-  for (const run of runs.values()) (await run).owes = true;
+/** Something reached the agent in the middle of what this process is at, which is one run. */
+export async function heardMore(): Promise<void> {
+  for (const run of runs.values()) (await run).untold = true;
 }
 
 export const forgetRun = (runId: string): void => void runs.delete(runId);
@@ -109,7 +109,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     schedules: ownSchedules(ctx),
     due: dueNow(ctx),
     preferences: () => preferencesNow(client),
-    owes: false,
+    untold: true,
   };
 }
 

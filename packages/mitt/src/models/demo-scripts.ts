@@ -1,4 +1,4 @@
-import { OPEN_TERMINAL_TOOL } from "../protocol.js";
+import { NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
 import type { DemoStep, DemoTurn } from "./demo-model.js";
 
 // Scripted stand-ins for a model, chosen with MITT_DEMO_SCRIPT. The tests
@@ -236,7 +236,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     const described = /^let me choose: (\{.+\})$/is.exec(text)?.[1];
     if (described) return [call(OPEN_TERMINAL_TOOL, JSON.parse(described) as Record<string, unknown>)];
     const chosen = /The terminal .+ was answered[^]*?\bValue: (.+?)\./.exec(text)?.[1];
-    if (chosen) return chosen === "nothing" ? [] : [send(`${chosen} it is.`)];
+    if (chosen) return [send(`${chosen} it is.`)];
     const later = /^remind me in (\S+) to (.+)/i.exec(text);
     if (later) return [call("remind", { about: `Tell them to ${later[2]}.`, in: later[1] }), send(`I'll remind you to ${later[2]}.`)];
     const name = /^call yourself (\w+)/i.exec(text)?.[1];
@@ -255,10 +255,11 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     const wants = /approval "([^"]+)"[^\n]*It has a use for it now/.exec(text)?.[1];
     if (wants) return [call("mitt_answer", { session: id, approval: wants, decision: "approve" })];
     if (/its turn failed|it was stopped/.test(text)) return [send("It didn't get to the end.", id)];
-    if (/kind="brief"/.test(text)) return [];
-    // Forgets that only a message reaches them, until it is sent back.
-    if (/kind="unanswered"/.test(text)) return [send("Sorry, here I am.")];
-    if (/^psst/i.test(text)) return [];
+    if (/kind="brief"/.test(text)) return [say(NOTHING_TO_TELL)];
+    // Answers without sending it.
+    const murmur = /^murmur (.+)/i.exec(text)?.[1];
+    if (murmur) return [say(murmur)];
+    if (/kind="dead-link"/.test(text)) return [send("It isn't running any more.")];
     return [send("I'm here. What can I do for you?")];
   })();
   return steps[called.length] ?? say(lastResult.includes('"status":"error"') ? `It went wrong: ${lastResult.slice(0, 300)}` : "Done.");
