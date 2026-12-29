@@ -3,6 +3,7 @@ import { configMethods } from "./config.js";
 import { kitsMethods } from "./kits.js";
 import { mcpMethods } from "./mcp.js";
 import { modelsMethods } from "./models.js";
+import { partnerMethods } from "./partner.js";
 import { permissionsMethods } from "./permissions.js";
 import { remotesMethods } from "./remotes.js";
 import { sessionMethods } from "./session.js";
@@ -18,4 +19,5 @@ export const mittMethods: Readonly<Record<string, AppMethod>> = {
   ...mcpMethods,
   ...permissionsMethods,
   ...remotesMethods,
+  ...partnerMethods,
 };

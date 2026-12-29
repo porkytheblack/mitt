@@ -1,0 +1,103 @@
+import { mkdir } from "node:fs/promises";
+import type { AgentAssemblyContext } from "glove-foundry";
+import type { DaemonClient } from "mitt-daemon/client";
+import { driverOf } from "../../src/client/driver.js";
+import type { Link } from "../../src/client/link.js";
+import { runningDaemon } from "../../src/client/local.js";
+import { Mitt } from "../../src/client/mitt.js";
+import { rootHere } from "../../src/client/roots.js";
+import { Folders } from "../../src/mcp/folders.js";
+import type { Roots } from "../../src/mcp/roots.js";
+import type { Setting } from "../../src/mcp/tools.js";
+import { demoContext } from "../../src/models/demo.js";
+import { preferencesOf, type PartnerPreferences } from "../../src/partner/preferences.js";
+import { readUserConfig, type MittConfig } from "../../src/project/config.js";
+import { PARTNER, type Workplace } from "../../src/protocol.js";
+import { scratchDir } from "../../src/state/paths.js";
+import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
+
+/** One run of the person's agent: what it reaches, and whether the person waits for a word from it. */
+export interface PartnerContext {
+  readonly config: MittConfig;
+  readonly daemon: DaemonClient;
+  /** The projects' side, for this agent to give work to. */
+  readonly mitt: Mitt;
+  readonly roots: Roots;
+  /** What the tools that drive sessions are made for. */
+  readonly setting: Setting;
+  readonly schedules: OwnSchedules;
+  /** What the clock began it for, if the clock did. */
+  readonly due?: "brief" | "reminder";
+  /** What the person set, as it is now. */
+  preferences(): Promise<PartnerPreferences>;
+  /** The person wrote, and nothing was sent to them since. */
+  owes: boolean;
+}
+
+const runs = new Map<string, Promise<PartnerContext>>();
+
+/** The run's context, made once. */
+export function partnerContext(ctx: AgentAssemblyContext): Promise<PartnerContext> {
+  let found = runs.get(ctx.runId);
+  if (!found) {
+    found = open(ctx);
+    runs.set(ctx.runId, found);
+  }
+  return found;
+}
+
+/** The same for what knows only the run's id; undefined for a run that hasn't begun or is over. */
+export const contextOf = (runId: string): Promise<PartnerContext> | undefined => runs.get(runId);
+
+export const forgetRun = (runId: string): void => void runs.delete(runId);
+
+/** One connection for the process. */
+let daemon: Promise<DaemonClient | undefined> | undefined;
+
+/** The daemon that hosts this agent, which has no work without one. */
+export async function hostDaemon(): Promise<DaemonClient> {
+  const found = await (daemon ??= runningDaemon());
+  if (found) return found;
+  daemon = undefined;
+  throw new Error("Your own agent works through Mitt's daemon, and none runs.");
+}
+
+async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
+  const [client, config] = await Promise.all([hostDaemon(), readUserConfig()]);
+  const link: Link = { here: true, connect: async () => client, running: async () => client };
+  const scratch = scratchDir(ctx.conversationId);
+  await mkdir(scratch, { recursive: true });
+  const roots = knownProjects();
+  const driver = driverOf({ name: ctx.agentInstance.name, thread: ctx.conversationId, context: demoContext(ctx.request.context) });
+  return {
+    config,
+    daemon: client,
+    mitt: new Mitt(link, driver, roots.choose),
+    roots,
+    setting: { approve: false, where: "this computer", folders: await Folders.from(scratch, [scratch]), workplace: await workplace(client), isTold: true },
+    schedules: ownSchedules(ctx),
+    due: dueNow(ctx),
+    async preferences() {
+      const state = (await client.standing()).find(({ id }) => id === PARTNER);
+      if (!state) throw new Error("The daemon doesn't know this agent.");
+      return preferencesOf(state);
+    },
+    owes: false,
+  };
+}
+
+/**
+ * Where it may have work done: in projects the person has, and in new
+ * folders. Another folder is theirs to open, since who has work done in one
+ * can have it read and changed.
+ */
+const knownProjects = (): Roots => ({
+  told: 'mitt_start takes the projects Mitt knows and, with "create", a new folder. repositories finds those your user has on GitHub, and open_repository makes one a project. Any other folder your user opens in Mitt themselves.',
+  choose: async (daemon, path, create) => ({ root: await rootHere(daemon, path), create, knownOnly: true }),
+});
+
+/** Apart from the person's own work: in a sandbox where this computer has them, else in a worktree. */
+async function workplace(daemon: DaemonClient): Promise<Workplace> {
+  const sources = await daemon.call<ReadonlyArray<{ readonly whyNot?: string }>>("machines.sources").catch(() => []);
+  return sources.some(({ whyNot }) => whyNot === undefined) ? "sandbox" : "worktree";
+}
