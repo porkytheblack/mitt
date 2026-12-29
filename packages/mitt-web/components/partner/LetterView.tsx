@@ -3,6 +3,7 @@
 import { useMemo, type ComponentType } from "react";
 import type { Letter } from "@/lib/partner";
 import { SessionResults, type Output } from "@/lib/results";
+import type { LetterTrust as Trust } from "@/lib/trust";
 import type { Approval, ListedSession } from "@/lib/types";
 import { Markdown } from "../chat/Markdown";
 import { Said } from "../chat/Said";
@@ -10,6 +11,7 @@ import type { Decision } from "../dock/AskCard";
 import { Arrive, Smooth } from "../motion";
 import { ResultCard } from "../results/ResultCard";
 import { LetterQuestion } from "./LetterQuestion";
+import { LetterTrust } from "./LetterTrust";
 import { SessionCard } from "./SessionCard";
 
 /** The sessions its messages are about, as they stand now, and what can be done with them from here. */
@@ -53,8 +55,9 @@ export function LetterView({
   Terminal,
   asks,
   onAnswer,
+  trust,
   ...sessions
-}: { letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
+}: { /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
   switch (letter.kind) {
     case "said":
       return (
@@ -85,6 +88,14 @@ export function LetterView({
           {letter.asks.map(({ id, reason }) => (
             <LetterQuestion key={id} approval={asks.get(id)} reason={reason} onAnswer={onAnswer} />
           ))}
+          {session ? (
+            <LetterTrust
+              waiting={trust.of(letter)}
+              project={sessions.sessions?.find(({ id }) => id === session.id)?.instance.name}
+              onAllow={(keys) => trust.allow(session.projectId, keys)}
+              onDismiss={(keys) => trust.dismiss(session.projectId, keys)}
+            />
+          ) : null}
           {session ? <SessionCard about={session} {...sessions} /> : null}
         </div>
       );

@@ -413,7 +413,7 @@ After an edit, Mitt asks the language servers for the file's errors and tells th
 { "lsp": { "servers": [{ "name": "clangd", "command": "clangd", "extensions": [".c", ".h", ".cpp"], "rootMarkers": ["compile_commands.json"] }] } }
 ```
 
-They wait for you in each project, since they run its code.
+They wait for you in each project, since they run its code. For a session that your [own agent](#an-agent-of-your-own) started, it may allow them in your place.
 
 ## Kits
 
@@ -573,7 +573,7 @@ Beside the sessions there is one agent that is yours rather than a project's. It
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **It hands work over with a skill** when one of yours fits: it knows what [your skills and commands](#plugins-skills-commands-and-mcp-servers) are for, and the session gets the instructions of the one it names. Name one yourself, as in "write the release notes with /changelog", and it takes that one.
 - **It knows your services.** What you want from one of your [MCP servers](#signing-in-to-mcp-servers) it has a session do, and says which of your accounts is meant. When one wants you to sign in first, it tells you.
-- **It asks you little.** Its sessions work in [auto mode](#auto-mode). When one still asks to do something, your agent allows it if it belongs to what you asked for, and otherwise puts the question to you in the conversation, with buttons to answer it there. Reading credentials, changing files outside the project, and what your own rules say to ask about always come to you. So does anything that would leave this computer in your name.
+- **It asks you little.** Its sessions work in [auto mode](#auto-mode). When one still asks to do something, your agent allows it if it belongs to what you asked for, and otherwise puts the question to you in the conversation, with buttons to answer it there. It also allows the language servers its sessions have a use for. The hooks, MCP servers and permissions that a project brings wait for you, with a button under its message. Reading credentials, changing files outside the project, and what your own rules say to ask about always come to you. So does anything that would leave this computer in your name.
 - **It goes a step further.** When the next step is more of what you asked for and can be undone, it may take one by itself and tell you. Otherwise it offers one or two.
 - **Your folders stay yours to open.** It can't start work in a folder that isn't a project yet: open that one yourself.
 - **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.

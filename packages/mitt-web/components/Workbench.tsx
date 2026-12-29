@@ -34,6 +34,7 @@ import { useSetup, useSlashCommands } from "@/lib/setup";
 import { useShortcuts } from "@/lib/shortcuts";
 import { NEW_FOLDER, useStart, type ProjectChoice } from "@/lib/start";
 import { latestTasks, type Item, type ToolItem } from "@/lib/timeline";
+import { useLetterTrust, useNotNow } from "@/lib/trust";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
 import type { Spot } from "@/lib/writing";
@@ -89,13 +90,6 @@ function lastNote(items: ReadonlyArray<Item>): string | undefined {
   return last?.kind === "note" ? last.text : undefined;
 }
 
-/** "Not now" on what a project wants to run, by key: anything new that waits shows again. */
-function useDismissed<T extends { readonly key: string }>(waiting: ReadonlyArray<T>) {
-  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
-  const left = useMemo(() => waiting.filter((item) => !dismissed.has(item.key)), [waiting, dismissed]);
-  return { left, dismiss: () => setDismissed(new Set(waiting.map((item) => item.key))) };
-}
-
 export interface WorkbenchProps {
   readonly place: Place;
   readonly navigate: (place: Place, how?: "push" | "replace") => void;
@@ -143,6 +137,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const letterBox = useRef<LetterBoxHandle>(null);
   const atPartner = place.kind === "partner";
   const partner = usePartner(hub, { isOpen: atPartner, onUnsent: (message) => letterBox.current?.restore(message) });
+  const notNow = useNotNow();
+  const letterTrust = useLetterTrust(partner.letters, hub, notNow);
 
   // ── The session on screen, or where the next one starts ────────────────
   const inSession = stage.kind === "session";
@@ -214,7 +210,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const commands = useSlashCommands(setup.setup, commandsOf(project), model.info?.commands);
   const known = useKnown(commands, agents);
   const workplace = session?.workspace.kind ?? start.workspace;
-  const { left: askTrust, dismiss: dismissTrust } = useDismissed(useMemo(() => waitingIn(workplace, trust), [workplace, trust]));
+  const askTrust = useMemo(() => (projectId ? waitingIn(workplace, trust).filter(({ key }) => !notNow.has(projectId, key)) : []), [projectId, workplace, trust, notNow]);
 
   // ── The glove ──────────────────────────────────────────────────────────
   const [writing, setWriting] = useState(false);
@@ -523,7 +519,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                 <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
                   {glove === "on" ? <MittStage ref={mitt} mood={mood} scale={mittScale(atHome ? MITT_ON_HOME : MITT_IN_SESSION)} thread={threadOf(kit)} /> : null}
                   <Approvals asks={asks} onDecide={decide} />
-                  <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allow} onDismiss={dismissTrust} />
+                  <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allow} onDismiss={() => projectId && notNow.add(projectId, askTrust.map(({ key }) => key))} />
                   {inSession ? null : <ArrivalStrip arrival={start.arrival} onAgain={start.tryAgain} onGiveUp={start.giveUp} />}
                   <WorkStrip
                     key={sessionId}
@@ -581,6 +577,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             <PartnerPage
               partner={partner}
               box={letterBox}
+              trust={letterTrust}
               hub={hubStatus}
               onMenu={toggleSidebar}
               onSettings={() => openSettings("agent")}

@@ -41,8 +41,16 @@ export interface ThreadState extends Partial<ResultList> {
   readonly machine?: ThreadMachine;
   /** What it has running in the background, also between its turns. */
   readonly commands?: ReadonlyArray<CommandInfo>;
-  /** What the project wants to run, or allow itself, that the person hasn't allowed yet: it works without those. */
-  readonly untrusted?: ReadonlyArray<Omit<TrustItem, "key" | "onlyHere">>;
+  /** What the project wants to run, or allow itself, that isn't allowed yet: it works without those. */
+  readonly untrusted?: ReadonlyArray<WaitingTrust>;
+}
+
+/** Something that isn't allowed in the project yet. Its `key` is what an answer names. */
+export interface WaitingTrust extends Pick<TrustItem, "key" | "kind" | "title" | "detail" | "source"> {
+  /** Only the person may allow it. */
+  readonly reserved?: true;
+  /** The thread had a use for it, and went on without. */
+  readonly wanted?: true;
 }
 
 export interface WaitingApproval extends ApprovalNote {

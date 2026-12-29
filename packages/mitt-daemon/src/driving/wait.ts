@@ -1,7 +1,7 @@
 import type { FoundryRuntime } from "glove-foundry";
 
-/** What may change how a thread stands: a turn that starts or ends, an answer that is asked for or given. */
-const TELLING = /^run\.|approval|^delegation\.delivered$/;
+/** What may change how a thread stands: a turn that starts or ends, an answer that is asked for or given, something it would use and may not. */
+const TELLING = /^run\.|approval|^delegation\.delivered$|^trust\.changed$/;
 /** Looked again this often whatever is heard: some changes show a moment after their event, and some have none. */
 const LOOK_EVERY_MS = 1_000;
 

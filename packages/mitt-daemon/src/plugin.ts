@@ -47,6 +47,12 @@ export interface TrustItem {
   readonly source: string;
   /** Only threads that work on this computer have it. For one that works elsewhere there is nothing to allow. */
   readonly onlyHere?: true;
+  /**
+   * It starts a program the person installed or set up themselves, so whoever
+   * may answer for them may allow it too. What the project defines, or an
+   * agent could have written there, is only the person's to allow.
+   */
+  readonly delegable?: true;
 }
 
 /** One turn: a run of the app's agent in a thread. */
@@ -120,8 +126,12 @@ export interface PluginContext {
   /** A directory only this plugin writes to. */
   readonly home: string;
   log(message: string): void;
-  /** Whether the person has allowed this trust key in the project. */
-  isTrusted(instanceId: string, key: string): Promise<boolean>;
+  /**
+   * Whether this trust key is allowed in the project. With `wantedBy` it is
+   * for something that thread has a use for now: when it isn't allowed,
+   * whoever drives the thread is told, and clients see `trust.changed`.
+   */
+  isTrusted(instanceId: string, key: string, wantedBy?: string): Promise<boolean>;
   /** The computer a workspace's root is on: this one, but for what a plugin with `hands` provisioned. */
   computerOf(root: string): Promise<Computer>;
   /** The folders of the projects there are. */

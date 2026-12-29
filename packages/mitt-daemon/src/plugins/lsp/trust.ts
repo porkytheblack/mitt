@@ -25,5 +25,6 @@ export function trustItem(server: ResolvedServer, projectRoot: string): TrustIte
     detail: [server.path, ...server.args].map(shellQuote).join(" "),
     source: server.builtin ? "installed on this computer" : "your config",
     onlyHere: true,
+    delegable: true,
   };
 }

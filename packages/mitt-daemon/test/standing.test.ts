@@ -6,7 +6,7 @@ import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { DaemonClient, DaemonError } from "../src/client/index.js";
-import { THREAD_NEWS, daemonPaths, startDaemon, type Daemon, type DaemonApp, type ThreadNews } from "../src/index.js";
+import { THREAD_NEWS, daemonPaths, startDaemon, type Daemon, type DaemonApp, type DaemonPlugin, type PluginContext, type ThreadNews } from "../src/index.js";
 
 let base: string;
 let home: string;
@@ -26,8 +26,23 @@ const app: DaemonApp = {
   },
 };
 
+/** Would run a program of the person's when a thread needs it. */
+let context: PluginContext;
+const tidier: DaemonPlugin = {
+  name: "tidier",
+  start: (given) => void (context = given),
+  trustItems: async () => [{ key: "tidier:1", kind: "tool", title: "tidier", detail: "tidier --all", source: "this computer", delegable: true }],
+  methods: {
+    async tidy(params) {
+      const { threadId } = params as { threadId: string };
+      const { workspace } = await context.thread(threadId);
+      return { did: await context.isTrusted(workspace.instanceId, "tidier:1", threadId) };
+    },
+  },
+};
+
 const start = async () => {
-  daemon = await startDaemon({ home, app, log: () => undefined });
+  daemon = await startDaemon({ home, app, plugins: [tidier], log: () => undefined });
   client = new DaemonClient(daemon.url, daemon.token);
 };
 
@@ -124,6 +139,23 @@ describe("telling one thread of another", () => {
     assert.deepEqual((await news(thread.id))[0]!.approvals, approvals.map(({ id }) => id));
     await client.answer(thread.id, { approvalId: approvals[0]!.id, decision: "approve" });
     assert.deepEqual(await heard(thread.id, 2), ["waiting", "done"]);
+    await nobodyIsTold();
+  });
+
+  test("it hears in the middle of a turn of what the thread could use, once, and may allow it", async () => {
+    const gate = join(base, "tidy-gate");
+    const { thread } = await client.start({ root: project, message: `hold ${gate}`, tell: "helper-thread" });
+    const tidy = () => client.call<{ did: boolean }>("tidier.tidy", { threadId: thread.id });
+    assert.deepEqual([await tidy(), await tidy()], [{ did: false }, { did: false }]);
+    assert.deepEqual(await heard(thread.id, 1), ["working"]);
+    assert.deepEqual((await news(thread.id))[0]!.approvals, ["tidier:1"]);
+    assert.deepEqual((await client.state(thread.id)).untrusted, [{ key: "tidier:1", kind: "tool", title: "tidier", detail: "tidier --all", source: "this computer", wanted: true }]);
+    assert.equal((await client.state(thread.id, { wait: 1 })).state, "working", "who waits for the turn still waits");
+    assert.deepEqual(await client.answer(thread.id, { approvalId: "tidier:1", decision: "approve" }), { status: "approved" });
+    assert.equal((await client.state(thread.id)).untrusted, undefined);
+    assert.deepEqual(await tidy(), { did: true });
+    await writeFile(gate, "");
+    assert.deepEqual(await heard(thread.id, 2), ["working", "done"]);
     await nobodyIsTold();
   });
 

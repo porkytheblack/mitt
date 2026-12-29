@@ -165,6 +165,13 @@ function gallery({ text, called, lastResult }: DemoTurn): DemoStep {
   return steps[called.length] ?? say(`The gallery is done. The last command: ${lastResult.slice(0, 200)}`);
 }
 
+/** Writes a file with a mistake in it, does something else for a while, and writes it once more. */
+function mistake({ called, lastResult }: DemoTurn): DemoStep {
+  const write = (content: string) => call("write_file", { path: "tide.fake", content });
+  const steps: DemoStep[] = [write("ERROR one\n"), call("bash", { command: "sleep 8", description: "Wait for the tide" }), write("ERROR two\n")];
+  return steps[called.length] ?? say(`After the last edit: ${lastResult.slice(-300)}`);
+}
+
 /**
  * Asked for "stats", whose "files" is a whole number, and a file called
  * "report": gets the first wrong, puts it right, and forgets the second until
@@ -245,6 +252,8 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     const mayAnswer = /You may answer this[\s\S]*?approval \\*"([\w-]+)/.exec(text)?.[1];
     if (mayAnswer) return [call("mitt_answer", { session: id, approval: mayAnswer, decision: "approve" })];
     if (/it waits for/.test(text)) return [send("It wants to do something that needs your yes.", id)];
+    const wants = /approval "([^"]+)"[^\n]*It has a use for it now/.exec(text)?.[1];
+    if (wants) return [call("mitt_answer", { session: id, approval: wants, decision: "approve" })];
     if (/its turn failed|it was stopped/.test(text)) return [send("It didn't get to the end.", id)];
     if (/kind="brief"/.test(text)) return [];
     // Forgets that only a message reaches them, until it is sent back.
@@ -256,7 +265,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, gallery, expect: expected, attached, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

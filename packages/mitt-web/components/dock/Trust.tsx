@@ -29,7 +29,7 @@ const KINDS: Readonly<Record<TrustState["kind"], Kind>> = {
 const kindOf = (kind: string): Kind => (KINDS as Readonly<Record<string, Kind>>)[kind] ?? { name: kind, wants: () => `use ${kind}`, tile: "quiet", icon: "puzzle" };
 
 /** "run an MCP server, run hooks and do more without asking" */
-function wantsOf(items: ReadonlyArray<TrustState>): string {
+export function wantsOf(items: ReadonlyArray<TrustState>): string {
   const kinds = [...new Set(items.map((item) => item.kind))];
   const parts = kinds.map((kind) => kindOf(kind).wants(items.filter((item) => item.kind === kind).length));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts[0] ?? "";
@@ -79,12 +79,39 @@ function useAllowing(allow: Allow, shown: ReadonlyArray<TrustState>) {
   return { busy, error, run };
 }
 
+/** Each thing that waits, and the buttons to allow them all or leave them. */
+export function TrustQuestion({ items, onAllow, onDismiss }: { items: ReadonlyArray<TrustState>; onAllow: Allow; onDismiss: () => void }) {
+  const { busy, error, run } = useAllowing(onAllow, items);
+  return (
+    <>
+      <ul className="trust-list">
+        {items.map((item) => (
+          <TrustItem key={item.key} item={item} />
+        ))}
+      </ul>
+      {error ? (
+        <p className="problem" role="alert">
+          Couldn&apos;t allow {items.length === 1 ? "it" : "them"}: {error}
+        </p>
+      ) : null}
+      <div className="strip-actions">
+        <p className="strip-note">None of this runs until you allow it, and it asks again if it changes.</p>
+        <button type="button" className="button small quiet" disabled={busy} onClick={onDismiss}>
+          Not now
+        </button>
+        <button type="button" className="button small primary" disabled={busy} onClick={() => void run()}>
+          {busy ? "Allowing…" : "Allow in this project"}
+        </button>
+      </div>
+    </>
+  );
+}
+
 /** What waits to be allowed, where the person starts work: one line, open to all of it. */
 export function TrustStrip({ waiting, project, onAllow, onDismiss }: { waiting: ReadonlyArray<TrustState>; project: string; onAllow: Allow; onDismiss: () => void }) {
   // Kept while the strip folds away.
   const [shown, setShown] = useState(waiting);
   if (waiting.length && waiting !== shown) setShown(waiting);
-  const { busy, error, run } = useAllowing(onAllow, shown);
   return (
     <Strip
       shown={waiting.length > 0}
@@ -100,25 +127,7 @@ export function TrustStrip({ waiting, project, onAllow, onDismiss }: { waiting: 
         </>
       )}
     >
-      <ul className="trust-list">
-        {shown.map((item) => (
-          <TrustItem key={item.key} item={item} />
-        ))}
-      </ul>
-      {error ? (
-        <p className="problem" role="alert">
-          Couldn&apos;t allow {shown.length === 1 ? "it" : "them"}: {error}
-        </p>
-      ) : null}
-      <div className="strip-actions">
-        <p className="strip-note">None of this runs until you allow it, and it asks again if it changes.</p>
-        <button type="button" className="button small quiet" disabled={busy} onClick={onDismiss}>
-          Not now
-        </button>
-        <button type="button" className="button small primary" disabled={busy} onClick={() => void run()}>
-          {busy ? "Allowing…" : "Allow in this project"}
-        </button>
-      </div>
+      <TrustQuestion items={shown} onAllow={onAllow} onDismiss={onDismiss} />
     </Strip>
   );
 }

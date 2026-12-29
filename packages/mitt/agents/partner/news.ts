@@ -19,10 +19,12 @@ export async function sessionNews({ threadId, state: then, approvals }: ThreadNe
     if (error instanceof DaemonError && error.status === 404) return undefined;
     throw error;
   });
+  const asks = then === "waiting" || then === "working";
+  const open = now && [...now.approvals.map(({ id }) => id), ...(now.untrusted ?? []).map(({ key }) => key)];
   // The person has answered meanwhile, or deleted it.
-  if (!now || (then === "waiting" && !now.approvals.some(({ id }) => approvals.includes(id)))) return undefined;
+  if (!open || (asks && !open.some((id) => approvals.includes(id)))) return undefined;
   const told = tellState(now, listener);
-  return then !== "waiting" && now.state === "working" ? `${told}\n\nThe turn you gave it is over: this is another one, begun since.` : told;
+  return !asks && now.state === "working" ? `${told}\n\nThe turn you gave it is over: this is another one, begun since.` : told;
 }
 
 const readings = new Readings();

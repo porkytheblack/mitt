@@ -6,7 +6,7 @@ import type { PluginHost } from "../plugin-host.js";
 import type { Thread } from "../threads.js";
 import { doingOf } from "./doing.js";
 import type { Look } from "./look.js";
-import type { ApprovalNote, ThreadState } from "./state.js";
+import type { ApprovalNote, ThreadState, WaitingTrust } from "./state.js";
 import { lastWords } from "./words.js";
 
 export interface Describing {
@@ -17,20 +17,17 @@ export interface Describing {
 }
 
 /** All there is to say of a thread to whoever drives it, from a look at it. */
-export async function describe(services: Describing, instance: ProjectInstance, thread: Thread, { state, run, approvals }: Look): Promise<ThreadState> {
-  const { app, runtime, instances, plugins } = services;
-  const [reply, notes, kept, trust] = await Promise.all([
+export async function describe(services: Describing, instance: ProjectInstance, thread: Thread, { state, run, approvals }: Look, wants: ReadonlySet<string>): Promise<ThreadState> {
+  const { app, runtime, plugins } = services;
+  const [reply, notes, kept, untrusted] = await Promise.all([
     run && state !== "working" ? replyOf(runtime, thread, run) : undefined,
     Promise.all(approvals.map((approval) => noteOn(services, approval, instance, thread))),
     plugins.threadState(thread.id),
     // A project whose files can't be read says so where the person looks after it, not to whoever waits for a thread.
-    instances.trust(instance).catch(() => []),
+    untrustedIn(services, instance, thread, wants).catch(() => []),
   ]);
   const doing = run && state === "working" ? doingOf(reported(runtime, run, "tool")) : undefined;
   const notices = run && state !== "working" ? app.aboutTurn?.([...reported(runtime, run, "system"), ...reported(runtime, run, "model")]) : undefined;
-  const untrusted = trust
-    .filter(({ allowed, onlyHere }) => !allowed && !(onlyHere && thread.workspace.elsewhere))
-    .map(({ kind, title, detail, source }) => ({ kind, title, detail, source }));
   return {
     ...kept,
     instanceId: instance.id,
@@ -54,6 +51,14 @@ export async function describe(services: Describing, instance: ProjectInstance, 
     })),
     ...(untrusted.length ? { untrusted } : {}),
   };
+}
+
+/** What the thread works without, as it isn't allowed. */
+async function untrustedIn({ instances }: Describing, instance: ProjectInstance, thread: Thread, wants: ReadonlySet<string>): Promise<WaitingTrust[]> {
+  const items = await instances.trust(instance, instances.threadWorkspace(instance, thread));
+  return items
+    .filter(({ allowed, onlyHere }) => !allowed && !(onlyHere && thread.workspace.elsewhere))
+    .map(({ key, kind, title, detail, source, delegable }) => ({ key, kind, title, detail, source, ...(delegable ? {} : { reserved: true }), ...(wants.has(key) ? { wanted: true } : {}) }));
 }
 
 /** What a turn reported of one kind, oldest first. The model's stream is a kind of its own: with the rest it would push that past Foundry's limit on a listing. */

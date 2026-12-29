@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import type { EventHub } from "./hub";
+import { onTrustChanged } from "./trust";
 import type { Project, TrustState, Workplace } from "./types";
 
 export interface ProjectState {
@@ -18,8 +19,8 @@ export const waitingIn = (place: Workplace, trust: ReadonlyArray<TrustState> = [
 /**
  * The project of the session on screen, kept current: what its plugins add
  * (the `/` commands), its model, and what waits for the person to allow.
- * Read again after each of its turns and whenever the window comes back into
- * focus, so a plugin installed or a .mcp.json edited meanwhile shows without
+ * Read again after each of its turns, when one of its sessions could use
+ * something it may not run yet, and whenever the window comes back into focus, so a plugin installed or a .mcp.json edited meanwhile shows without
  * a reload.
  */
 export function useProject(projectId: string | null, hub: EventHub): ProjectState {
@@ -53,10 +54,12 @@ export function useProject(projectId: string | null, hub: EventHub): ProjectStat
     const offEvents = hub.subscribe((event) => {
       if (event.type === "daemon.turn.ended" && event.data.agentId === projectId) again();
     });
+    const offTrust = onTrustChanged(hub, (id) => id === projectId, () => void api.trust(projectId).then((items) => live && setTrust(items), () => undefined));
     window.addEventListener("focus", again);
     return () => {
       live = false;
       offEvents();
+      offTrust();
       window.removeEventListener("focus", again);
     };
   }, [projectId, hub, refresh]);

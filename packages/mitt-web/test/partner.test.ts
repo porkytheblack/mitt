@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
 import { doingOf, isFromIt, lettersOf, workingFor, type Letter } from "../lib/partner";
+import { wantedIn } from "../lib/trust";
 import { isCover, placeOf, urlOf } from "../lib/routes";
 import { fromTranscript } from "../lib/timeline";
 import type { ListedSession, Run, StoredMessage } from "../lib/types";
@@ -87,6 +88,16 @@ test("what came with a message, and what it asks for, are the message's own", ()
     ]),
   );
   assert.deepEqual(letters.map((letter) => letter.kind === "sent" && [letter.files, letter.asks]), [[[file], []], [[], [{ id: "a1", reason: "nobody asked for it" }]]]);
+});
+
+test("what a project may not run yet is asked once, under the last message that tells of it", () => {
+  const sent = (key: string, projectId: string, untrusted: string[]): Letter => ({ kind: "sent", key, text: "", session: { projectId, id: "s" }, files: [], asks: [], untrusted, live: false });
+  const wanted = wantedIn([sent("1", "shop", ["lsp:1", "hooks:1"]), sent("2", "lamp", ["lsp:1"]), sent("3", "shop", ["hooks:1"]), sent("4", "shop", [])]);
+  assert.deepEqual([...wanted].sort(), [
+    ["1", { projectId: "shop", keys: ["lsp:1"] }],
+    ["2", { projectId: "lamp", keys: ["lsp:1"] }],
+    ["3", { projectId: "shop", keys: ["hooks:1"] }],
+  ]);
 });
 
 test("while it is busy the page says with what", () => {

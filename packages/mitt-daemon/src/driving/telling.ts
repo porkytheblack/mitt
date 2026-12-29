@@ -17,7 +17,7 @@ export interface ThreadNews {
   readonly threadId: string;
   readonly title?: string;
   readonly state: ThreadState["state"];
-  /** The approvals that wait, when that is the news. */
+  /** What waits for an answer, when that is the news: approvals, and what it would use and may not, by its key. */
   readonly approvals: ReadonlyArray<string>;
 }
 
@@ -26,7 +26,7 @@ interface Watch {
   readonly threadId: string;
   /** The thread that is told, and the instance it is of. */
   readonly to: { readonly agentId: string; readonly conversationId: string };
-  /** The approvals it was told of already. */
+  /** What waits for an answer that it was told of already. */
   readonly told: ReadonlyArray<string>;
 }
 
@@ -34,8 +34,8 @@ export interface TellingServices {
   readonly runtime: FoundryRuntime;
   /** A folder of its own: who is to be told outlasts the daemon. */
   readonly dir: string;
-  /** How a thread stands, once it stops working or asks for something that isn't in `known`. */
-  look(threadId: string, waiting: Patience & { readonly known: ReadonlyArray<string> }): Promise<ThreadState>;
+  /** How a thread stands, once it stops working, or asks for or would use something that isn't in `known`. */
+  look(threadId: string, waiting: Patience & { readonly known: ReadonlyArray<string>; readonly wants: true }): Promise<ThreadState>;
   log(line: string): void;
 }
 
@@ -45,7 +45,8 @@ const LONGEST_RETRY_MS = 5 * 60_000;
 
 /**
  * Tells one thread's agent how another thread gets on, so whoever gave it work
- * needn't wait: each time it asks for an answer, and once when it has stopped.
+ * needn't wait: each time it asks for an answer or would use what isn't
+ * allowed, and once when it has stopped.
  * The next message sent to it with someone to tell begins that again.
  */
 export class Telling {
@@ -97,11 +98,11 @@ export class Telling {
     let retry = RETRY_MS;
     while (!signal.aborted) {
       try {
-        const state = await this.services.look(threadId, { ms: LONGEST_WAIT_S * 1_000, signal, known: told });
+        const state = await this.services.look(threadId, { ms: LONGEST_WAIT_S * 1_000, signal, known: told, wants: true });
         if (signal.aborted) return;
-        const asks = state.approvals.map(({ id }) => id);
+        const asks = [...state.approvals.map(({ id }) => id), ...(state.untrusted ?? []).flatMap(({ key, wanted }) => (wanted ? [key] : []))];
         const isOver = state.state !== "working" && state.state !== "waiting";
-        if (!isOver && (state.state === "working" || asks.every((id) => told.includes(id)))) continue;
+        if (!isOver && asks.every((id) => told.includes(id))) continue;
         await this.tell(to, state, asks);
         told = asks;
         retry = RETRY_MS;
@@ -125,7 +126,7 @@ export class Telling {
   private async tell(to: Watch["to"], { instanceId, threadId, title, state, run }: ThreadState, approvals: ReadonlyArray<string>): Promise<void> {
     const id = createHash("sha256").update(JSON.stringify([threadId, run?.id, state, approvals])).digest("hex").slice(0, 32);
     const news: ThreadNews = { instanceId, threadId, ...(title ? { title } : {}), state, approvals };
-    const content = `The thread ${title ? `"${title}"` : threadId} ${state === "waiting" ? "waits for an answer" : `is ${state}`}.`;
+    const content = `The thread ${title ? `"${title}"` : threadId} ${state === "waiting" ? "waits for an answer" : state === "working" ? "would use something that isn't allowed" : `is ${state}`}.`;
     await this.services.runtime.emitEvent(to, { id: `thread-news-${id}`, source: THREAD_NEWS, content, metadata: { ...news } }, { whenIdle: "wake" });
   }
 }

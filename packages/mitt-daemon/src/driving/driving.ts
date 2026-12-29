@@ -7,6 +7,7 @@ import { InTurn } from "../in-turn.js";
 import { mergeSettings } from "../settings.js";
 import type { StandingAgents } from "../standing-agents.js";
 import { PROJECT_WORKSPACE, type Thread, type Threads } from "../threads.js";
+import { trustChanged } from "../instances.js";
 import { describe, noteOn, type Describing } from "./describe.js";
 import { Looks, isLive, type Look } from "./look.js";
 import type { AnswerRequest, MessageRequest, StartRequest } from "./requests.js";
@@ -14,6 +15,7 @@ import type { ThreadState } from "./state.js";
 import { stopThread } from "./stopping.js";
 import { Telling } from "./telling.js";
 import { waitUntil, type Patience } from "./wait.js";
+import { Wants } from "./wants.js";
 import { titleOf } from "./words.js";
 
 export interface Started {
@@ -27,7 +29,7 @@ export interface Started {
 export type Said = { readonly run: RunRecord; readonly joined?: undefined } | { readonly joined: true; readonly run?: undefined };
 
 export interface Answered {
-  /** How the approval stands now. */
+  /** How it stands now. */
   readonly status: FoundryApproval["status"];
   /** Someone else had settled it, or it had run out: this answer changed nothing. */
   readonly already?: true;
@@ -36,6 +38,8 @@ export interface Answered {
 export interface Waiting extends Patience {
   /** Approvals whoever waits knows of and won't answer: they are no reason to stop waiting. */
   readonly known?: ReadonlyArray<string>;
+  /** Whether it is also a reason to stop that the thread would use something that isn't allowed, unless `known` has its key. */
+  readonly wants?: true;
 }
 
 export interface DrivingServices extends Describing {
@@ -56,6 +60,7 @@ export class Driving {
   /** What is asked of one thread, one after another: the second of two messages at once joins the turn the first one starts. */
   private readonly asked = new InTurn();
   private readonly telling: Telling;
+  private readonly wants = new Wants();
 
   constructor(private readonly services: DrivingServices) {
     this.looks = new Looks(services.runtime, services.runs);
@@ -75,6 +80,11 @@ export class Driving {
   /** Stops telling, until the next daemon goes on with it. */
   close(): Promise<void> {
     return this.telling.stop();
+  }
+
+  /** A thread would use something the person hasn't allowed in its project. */
+  wanted(instanceId: string, threadId: string, key: string): void {
+    if (this.wants.add(threadId, key)) this.services.runtime.observability.append(trustChanged(instanceId, threadId));
   }
 
   /** Makes a thread in a project and sends it its first message. What is asked for is checked before anything is made. */
@@ -115,6 +125,7 @@ export class Driving {
     const thread = settings ? await threads.configure(instance, threadId, settings) : await threads.thread(instance, threadId);
     await expecting?.(threadId);
     const { run } = await this.looks.at(threadId);
+    if (!run || !isLive(run)) this.wants.keep(threadId, new Set());
     if (!run || !isLive(run)) return { run: recordOf(await runtime.send(instance.id, threadId, message, { context })) };
 
     const content = typeof message === "string" ? message : [...message];
@@ -127,13 +138,17 @@ export class Driving {
     return next && next.createdAt >= sent ? { run: recordOf(next) } : { joined: true };
   }
 
-  /** Answers a call that waits. One that was settled in the meantime is told as that: whoever came first has decided. */
+  /**
+   * Answers a call that waits, or allows something the project may not have
+   * yet, by its key. One that was settled in the meantime is told as that:
+   * whoever came first has decided.
+   */
   async answer(threadId: string, { approvalId, decision }: AnswerRequest): Promise<Answered> {
     const { runtime, threads } = this.services;
     const { instance, thread } = await threads.find(threadId);
     return this.asked.run(threadId, async () => {
       const approval = await runtime.getApproval(approvalId);
-      if (approval?.conversationId !== threadId) throw new NotFoundError(`This thread has no approval ${approvalId}.`);
+      if (approval?.conversationId !== threadId) return this.answerTrust(instance, thread, approvalId, decision);
       if (approval.status !== "pending") return { status: approval.status, already: true };
       if (decision === "approve") {
         const { reserved, reason } = await noteOn(this.services, approval, instance, thread);
@@ -149,6 +164,19 @@ export class Driving {
     });
   }
 
+  /** Denied, it stays as it is: the thread works without it, and the person may still allow it. */
+  private async answerTrust(instance: ProjectInstance, thread: Thread, key: string, decision: AnswerRequest["decision"]): Promise<Answered> {
+    const { instances } = this.services;
+    const workspace = instances.threadWorkspace(instance, thread);
+    const item = (await instances.trust(instance, workspace)).find((one) => one.key === key);
+    if (!item) throw new NotFoundError(`This thread has no approval ${key}.`);
+    if (item.allowed) return { status: "approved", already: true };
+    if (decision === "deny") return { status: "denied" };
+    if (!item.delegable) throw new ReservedError(`Only the person can allow this: it is from ${item.source}. The work goes on without it.`);
+    await instances.allow(instance, [key], workspace);
+    return { status: "approved" };
+  }
+
   /** Stops what a thread is doing, and voids what it waits for and what it hasn't read. */
   async stop(threadId: string): Promise<{ readonly stopped: boolean }> {
     const { runtime, threads, standing } = this.services;
@@ -162,10 +190,14 @@ export class Driving {
     await threads.find(threadId);
     const look = () => this.looks.at(threadId);
     const known = new Set(waiting?.known);
-    const settled = ({ state, approvals }: Look) => state !== "working" && !(state === "waiting" && approvals.every(({ id }) => known.has(id)));
+    const wantsMore = () => waiting?.wants === true && [...this.wants.of(threadId)].some((key) => !known.has(key));
+    const settled = ({ state, approvals }: Look) => (state !== "working" && !(state === "waiting" && approvals.every(({ id }) => known.has(id)))) || wantsMore();
     const seen = await (waiting ? waitUntil(look, settled, runtime, waiting) : look());
     const { instance, thread } = await threads.find(threadId);
-    return describe(this.services, instance, thread, seen);
+    const described = await describe(this.services, instance, thread, seen, this.wants.of(threadId));
+    // What was allowed since, or isn't the project's any more, is wanted no longer.
+    this.wants.keep(threadId, new Set(described.untrusted?.map(({ key }) => key)));
+    return described;
   }
 
   /** The thread that is to be told of another one: a project's, or a standing agent's. */

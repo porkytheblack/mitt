@@ -89,6 +89,8 @@ export type Letter =
       readonly files: ReadonlyArray<Output>;
       /** What that session waited for then. */
       readonly asks: ReadonlyArray<LetterAsk>;
+      /** What that session's project may not run then, by its trust keys. */
+      readonly untrusted: ReadonlyArray<string>;
       readonly live: boolean;
     }
   | {
@@ -106,8 +108,13 @@ export type Letter =
 function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
   // One that is still on its way may yet be refused.
   if (name !== SEND_MESSAGE || result?.status !== "success" || typeof input.text !== "string") return [];
-  const { session, files = [], asks = [] } = (result.data ?? {}) as { readonly session?: LetterSession; readonly files?: ReadonlyArray<Output>; readonly asks?: ReadonlyArray<LetterAsk> };
-  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, asks, live: startedAt !== undefined }];
+  const { session, files = [], asks = [], untrusted = [] } = (result.data ?? {}) as {
+    readonly session?: LetterSession;
+    readonly files?: ReadonlyArray<Output>;
+    readonly asks?: ReadonlyArray<LetterAsk>;
+    readonly untrusted?: ReadonlyArray<{ readonly key: string }>;
+  };
+  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, asks, untrusted: untrusted.map((item) => item.key), live: startedAt !== undefined }];
 }
 
 function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {

@@ -5,7 +5,7 @@ export type { Folder, FolderListing } from "../folders.js";
 export type { NewThread, Thread, ThreadSummary } from "../threads.js";
 export type { RunRecord, RunStatus } from "../history/run-history.js";
 export { TURN_ENDED } from "../turns.js";
-export type { Answered, AnswerRequest, MessageRequest, Said, StartRequest, Started, ThreadState, WaitingApproval } from "../driving/index.js";
+export type { Answered, AnswerRequest, MessageRequest, Said, StartRequest, Started, ThreadState, WaitingApproval, WaitingTrust } from "../driving/index.js";
 export { THREAD_NEWS, type ThreadNews } from "../driving/telling.js";
 export { titleOf } from "../driving/words.js";
 export { counted, cut, plain, plainName, sizeOf } from "../text.js";

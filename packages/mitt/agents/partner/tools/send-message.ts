@@ -30,8 +30,14 @@ export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
         const files = about && names.length ? await filesOf(about, names, run, runId).catch(notSent) : [];
         run.owes = false;
         const asks = about?.approvals.map(({ id, reason }) => ({ id, ...(reason ? { reason } : {}) })) ?? [];
-        const sent: SentMessage = { ...(about ? { session: linkTo(about) } : {}), ...(files.length ? { files } : {}), ...(asks.length ? { asks } : {}) };
-        const along = [...files.map(({ name }) => name), ...(asks.length ? ["what the session waits for, with buttons to answer it"] : [])];
+        // What it may allow itself, and nothing has a use for, isn't theirs to be asked.
+        const untrusted = (about?.untrusted ?? []).filter(({ reserved, wanted }) => reserved || wanted).map(({ key, kind, title, detail, source }) => ({ key, kind, title, detail, source }));
+        const sent: SentMessage = { ...(about ? { session: linkTo(about) } : {}), ...(files.length ? { files } : {}), ...(asks.length ? { asks } : {}), ...(untrusted.length ? { untrusted } : {}) };
+        const along = [
+          ...files.map(({ name }) => name),
+          ...(asks.length ? ["what the session waits for, with buttons to answer it"] : []),
+          ...(untrusted.length ? ["what its project may not run yet, with a button to allow it"] : []),
+        ];
         return { status: "success", data: sent, message: along.length ? `They have it, with ${along.join(", ")}.` : "They have it." };
       } catch (error) {
         if (!(error instanceof NotSent)) throw error;

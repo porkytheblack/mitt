@@ -1,4 +1,4 @@
-import { counted, cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval } from "mitt-daemon/client";
+import { counted, cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval, type WaitingTrust } from "mitt-daemon/client";
 import type { ThreadMachine } from "mitt-daemon/plugins/machines";
 import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
 import { since, standingOf } from "../background.js";
@@ -75,13 +75,7 @@ export function tellState(state: ThreadState, listener: Listener): string {
     commands.length ? ["It has this running in the background, until it is stopped (mitt_stop with its command):", ...list(commands.map((command) => `${command.id}, ${standingOf(command)}: ${quoted(command.command)}`))] : [],
     outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}):`, ...list(outputs.map(outputLine))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
-    untrusted.length
-      ? [
-          "The project wants to run or allow itself this, which your user hasn't allowed, so the session works without it:",
-          ...list(untrusted.map(({ title: what, detail, source }) => `${quoted(what)}, from ${quoted(source)}: ${quoted(detail, 300)}`)),
-          listener.page === undefined ? "Only your user can allow it, in the session." : `Only your user can allow it, on Mitt's page. This opens it: ${listener.page}`,
-        ]
-      : [],
+    ...withoutTrust(untrusted, listener),
     reply?.trim() ? lastWords(reply.trim()) : [],
   );
 }
@@ -161,6 +155,31 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
       : []),
   ];
 }
+
+/** What the session works without, as nobody has allowed it: what the listener may allow, and what only the person may. */
+function withoutTrust(untrusted: ReadonlyArray<WaitingTrust>, { approve, page }: Listener): string[][] {
+  const yours = approve ? untrusted.filter(({ reserved }) => !reserved) : [];
+  const theirs = untrusted.filter((item) => !yours.includes(item));
+  return [
+    yours.length
+      ? [
+          "The session works without this, which nobody has allowed in the project yet. You may, with mitt_answer. A language server tells the session what is wrong in the code it writes, and can run what the project brings, as its build does. Allow it where the code is your user's own or was made for them; where it is somebody else's, ask them:",
+          ...list(yours.map(trustLine)),
+        ]
+      : [],
+    theirs.length
+      ? [
+          "The project wants to run or allow itself this, which your user hasn't allowed, so the session works without it:",
+          ...list(theirs.map(trustLine)),
+          page === undefined
+            ? "Only your user can allow it. A message about this session has buttons for it. Say what it is when the work needs it, and don't bring it up otherwise."
+            : `Only your user can allow it, on Mitt's page. This opens it: ${page}`,
+        ]
+      : [],
+  ];
+}
+
+const trustLine = ({ key, title, detail, source, wanted }: WaitingTrust): string => `approval ${quoted(key)}: ${quoted(title)}, from ${quoted(source)}: ${quoted(detail, 300)}${wanted ? ". It has a use for it now" : ""}`;
 
 const approvalLine = ({ id, tool, input, reason, since: at }: WaitingApproval, most: number): string =>
   `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${shown(input, most)}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}`;

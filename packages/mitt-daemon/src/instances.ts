@@ -38,6 +38,13 @@ export function trustedKeys(agent: AgentInstance): ReadonlySet<string> {
   return new Set(stringList(agent.context.trusted));
 }
 
+/** The event that what waits to be allowed in a project isn't what it was: more is wanted of it, or some was allowed. */
+export const trustChanged = (instanceId: string, threadId?: string) => ({
+  type: "trust.changed",
+  category: "extension" as const,
+  data: { agentId: instanceId, ...(threadId ? { conversationId: threadId } : {}) },
+});
+
 /**
  * Projects: one instance of the app's agent for each, made the first time a
  * client opens the project. Also where trust lives, because the person allows
@@ -114,9 +121,9 @@ export class Instances {
     return { ...this.projectWorkspace(instance), root: workspace.root, ...(workspace.elsewhere ? { elsewhere: true } : {}), threadId: id };
   }
 
-  /** Everything in the project that waits on the person, from the app and the plugins. */
-  async trust(instance: ProjectInstance): Promise<TrustState[]> {
-    const [own, plugins] = await Promise.all([this.app.trustItems?.(instance) ?? [], this.plugins.trustItems(this.projectWorkspace(instance))]);
+  /** Everything in the project that waits on the person, from the app and the plugins: as its own folder has it, or a thread's workspace. */
+  async trust(instance: ProjectInstance, workspace = this.projectWorkspace(instance)): Promise<TrustState[]> {
+    const [own, plugins] = await Promise.all([this.app.trustItems?.(instance) ?? [], this.plugins.trustItems(workspace)]);
     const allowed = trustedKeys(instance.agent);
     return [...own, ...plugins].map((item) => ({ ...item, allowed: allowed.has(item.key) }));
   }
@@ -125,12 +132,13 @@ export class Instances {
    * Allows these keys from now on. Only keys the project offers right now can
    * be allowed, so a client can't allow something nobody has looked at.
    */
-  async allow(instance: ProjectInstance, keys: ReadonlyArray<string>): Promise<TrustState[]> {
-    const offered = new Set((await this.trust(instance)).map((item) => item.key));
+  async allow(instance: ProjectInstance, keys: ReadonlyArray<string>, workspace?: Workspace): Promise<TrustState[]> {
+    const offered = new Set((await this.trust(instance, workspace)).map((item) => item.key));
     const unknown = keys.filter((key) => !offered.has(key));
     if (unknown.length) throw new InvalidRequestError(`Nothing in this project has the key ${unknown.join(", ")}; read the trust list again.`);
     const updated = await this.change(instance.id, (current) => ({ trusted: [...new Set([...trustedKeys(current.agent), ...keys])] }));
-    return this.trust(await this.resummarised(updated));
+    this.runtime.observability.append(trustChanged(instance.id));
+    return this.trust(await this.resummarised(updated), workspace);
   }
 
   /** Merges a client's settings into the project's (`agent.context.settings`). */

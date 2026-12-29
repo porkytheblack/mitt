@@ -5,10 +5,12 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import type { ThreadState } from "mitt-daemon/client";
 import type { Delivery, Output } from "mitt-daemon/plugins/outputs";
 import { deadAddresses } from "../agents/partner/addresses.js";
 import type { PartnerContext } from "../agents/partner/run-context.js";
 import { sendMessageTool } from "../agents/partner/tools/send-message.js";
+import type { SentMessage } from "../src/protocol.js";
 
 /* What the person's agent sends them: the thing itself, and no link that leads nowhere. */
 
@@ -22,10 +24,10 @@ await writeFile(join(root, "plain.html"), "<h1>Hi</h1>");
 await mkdir(join(root, "empty"));
 
 /** The tool, over a session in that folder; and what the daemon was handed. */
-function sending() {
+function sending(untrusted?: ThreadState["untrusted"]) {
   const handed: Array<Partial<Delivery>> = [];
   const daemon = {
-    state: async (threadId: string) => ({ instanceId: "p", threadId, root, state: "done", approvals: [] }),
+    state: async (threadId: string) => ({ instanceId: "p", threadId, root, state: "done", approvals: [], untrusted }),
     call: async (method: string, params: Partial<Delivery>) => {
       if (method === "outputs.list") return { outputs: [], expects: [] };
       handed.push(params);
@@ -35,8 +37,8 @@ function sending() {
   const run = { daemon, owes: true } as unknown as PartnerContext;
   const tool = sendMessageTool(run, "run-1");
   const send = async (text: string, files: string[] = []) => {
-    const { status, message } = await tool.do({ text, session: "s1", files }, undefined as never, undefined as never);
-    return { status, message };
+    const { status, message, data } = await tool.do({ text, session: "s1", files }, undefined as never, undefined as never);
+    return { status, message, data: data as SentMessage | null };
   };
   return { send, handed, run };
 }
@@ -74,4 +76,12 @@ test("a folder goes whole, without what may hold credentials, and a page never w
   assert.match((await send("Here it is.", ["empty"])).message!, /nothing in "empty" to send/);
   assert.equal((await send("Here it is.", ["plain.html"])).status, "success");
   assert.deepEqual([handed.length, handed[1]!.file], [2, join(root, "plain.html")]);
+});
+
+test("a message brings along what the session went without, unless its agent may see to that and nothing needs it", async () => {
+  const item = { kind: "lsp", title: "a server", detail: "serve", source: "installed on this computer" };
+  const { send } = sending([{ key: "spare", ...item }, { key: "wanted", ...item, wanted: true }, { key: "hooks", ...item, reserved: true }]);
+  const { data } = await send("It's done.");
+  assert.deepEqual(data?.untrusted, [{ key: "wanted", ...item }, { key: "hooks", ...item }]);
+  assert.equal((await sending().send("It's done.")).data?.untrusted, undefined);
 });

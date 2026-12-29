@@ -184,11 +184,11 @@ interface DaemonPlugin {
 }
 ```
 
-- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key)`, `computerOf(root)`, which is where a workspace's files and commands are, `projects()`, `thread(threadId)` and `branchOf(workspace)`, which say what projects there are, where a thread works and which commits are its own, and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
+- **`start(context)`** gets a folder only this plugin writes to (`<home>/plugins/<name>`), a log, `isTrusted(instanceId, key, wantedBy?)`, `computerOf(root)`, which is where a workspace's files and commands are, `projects()`, `thread(threadId)` and `branchOf(workspace)`, which say what projects there are, where a thread works and which commits are its own, and `emit(event)`, which puts an event on Foundry's event stream, where clients already listen.
 - **`methods`** are called as `<plugin>.<method>` with JSON params, over HTTP or from a run. Validate the params: they come from outside. Throw `InvalidRequestError` (400) for params the caller can fix and `NotFoundError` (404) for what doesn't exist; anything else is a 500.
 - **`files` and `uploads`** are for what is too big or too binary for JSON. `GET /daemon/files/<plugin>.<name>?<query>` streams the file a method names, as `{ path, name, mediaType, lasting? }`; `PUT` to one of the `uploads` streams the request's body in and answers `{ result }`. See [Files](#files).
 - **`threadState`** adds fields to the state a driver gets of a thread, and **`expecting`** reads the `expects` a message comes with. Both are how `outputs` takes part without the daemon knowing what a result is.
-- **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. One that a thread has only when it works on this computer is marked `onlyHere`, and a thread that works elsewhere doesn't say that it waits. Check `isTrusted` before running anything a project names.
+- **`trustItems`** lists what in a project waits for the person before the plugin runs it, such as a language server that loads the project's code. An item's `key` changes when what would run changes, so a changed definition waits again. One that a thread has only when it works on this computer is marked `onlyHere`, and a thread that works elsewhere doesn't say that it waits. One that starts a program the person set up themselves may be marked `delegable`: whoever drives a thread for them may then allow it too, and everything else only the person may. Check `isTrusted` before running anything a project names. Given the thread that has a use for it as `wantedBy`, whoever drives that thread hears of it when it isn't allowed.
 - **`provision`** makes a thread's workspace of a kind it knows (`worktree`), or returns `undefined` so the next plugin can. A plugin with **`hands`** makes them on other computers, see [below](#workspaces-on-other-computers). When threads have the code to themselves in it, **`branchOf`** says which commits are theirs, for whoever does something with those.
 - **`beforeThread`** is awaited before a thread is made, wherever it is to work, so a plugin can see to what it starts from. What it returns is told to the person as `detail.note` of the thread's workspace.
 - **Turn hooks.** `onTurnStart` is awaited before the agent starts work; a run that resumes after an approval starts the same turn again, so make it idempotent per run id. `onFilesChanged` returns notes for the model, such as type errors in the files. `onTurnEnd` returns what clients should know, and is also called when a run dies without saying so.
@@ -366,7 +366,7 @@ interface ThreadState {
   notices?: string[];        // what else there is to know of the turn, in the app's words
   doing?: { tool, input, since };                                             // while it works
   approvals: { id, runId, callUid?, tool, input, since, reason?, reserved? }[];   // what waits for an answer
-  untrusted?: { kind, title, detail, source }[];                              // what the person hasn't allowed the project
+  untrusted?: { key, kind, title, detail, source, reserved?, wanted? }[];     // what isn't allowed in the project: the thread works without it
   machine?;                  // from the machines plugin: what it works on, and its branch
   outputs?; expects?;        // from the outputs plugin
   commands?;                 // from the commands plugin: what it has running
@@ -378,6 +378,7 @@ interface ThreadState {
 - **Files first.** Without a `message` the thread is made and waits, so files can be handed in before it hears what to do with them.
 - **Waiting.** `known` lists approvals (their ids, with commas) that are no reason to answer, for whoever waits on a person to settle them. When the time is up, ask again; how a thread stands is worked out from what is on disk, so a daemon that restarted meanwhile gives the same answer.
 - **Answers.** Whoever comes first decides. When someone else has settled an approval by then, the answer says how, with `already: true`, and nothing changes. An approval marked `reserved` is only the person's to allow: approving it here is a 403, denying it isn't. That holds on this route. The token itself opens Foundry's API too, where the person's own clients answer.
+- **What isn't allowed yet** is answered in the same way, with its `key` as the `approvalId`. One marked `reserved` is only the person's to allow. One marked `wanted` the thread had a use for since its last message. Denying one changes nothing: the thread goes on without it, and the person may still allow it.
 - **Stopping** ends the thread's turns and takes back what it hadn't read by then: messages that joined, and answers given just before. Foundry would otherwise start a turn for them, at once or when the daemon next starts. It answers when that is done. A message sent afterwards starts a turn as ever.
 - What is asked of one thread is done one after another, so of two messages at once the second joins the turn the first one starts.
 
@@ -385,9 +386,9 @@ With `DaemonClient` these are `start`, `say`, `state`, `answer` and `stopThread`
 
 ### Telling another thread
 
-An agent that gives a thread work needn't wait for it. `start` and `messages` take `tell`, the id of another thread: a project's or a standing agent's. The daemon then tells that thread's agent each time the one it watches asks for an answer, and once when it is done, has failed or was stopped. After that it says no more, until the next message that comes with `tell`.
+An agent that gives a thread work needn't wait for it. `start` and `messages` take `tell`, the id of another thread: a project's or a standing agent's. The daemon then tells that thread's agent each time the one it watches asks for an answer or would use something that isn't allowed, and once when it is done, has failed or was stopped. After that it says no more, until the next message that comes with `tell`.
 
-The news is a Foundry event from the source `daemon:thread` (`THREAD_NEWS`), with `{ instanceId, threadId, title?, state, approvals }` as its metadata (`ThreadNews`). It starts a turn of the agent when it is idle, and joins the one under way when it isn't. Things may have moved on by the time it is read, so an app that puts it to its model asks for the thread's `state` first, in the definition's `prepareEvent`. Who is to be told is kept in `<home>/telling/`, so a daemon that starts again goes on with it.
+The news is a Foundry event from the source `daemon:thread` (`THREAD_NEWS`), with `{ instanceId, threadId, title?, state, approvals }` as its metadata (`ThreadNews`); `approvals` has the ids of what waits for an answer, the keys of what it would use among them. It starts a turn of the agent when it is idle, and joins the one under way when it isn't. Things may have moved on by the time it is read, so an app that puts it to its model asks for the thread's `state` first, in the definition's `prepareEvent`. Who is to be told is kept in `<home>/telling/`, so a daemon that starts again goes on with it.
 
 ## Files
 

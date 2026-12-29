@@ -6,6 +6,7 @@ import type { HubStatus } from "@/lib/hub";
 import { useMoments, useMood } from "@/lib/moments";
 import { doingOf, workingFor, type Partner, type PartnerView } from "@/lib/partner";
 import { titleOf, type Output } from "@/lib/results";
+import type { LetterTrust } from "@/lib/trust";
 import { useDrop } from "@/lib/use-drop";
 import type { Spot } from "@/lib/writing";
 import { Latest } from "../dock/Latest";
@@ -25,6 +26,8 @@ const STARTERS = ["What is still open in my projects?", "Remind me tomorrow at 9
 interface PartnerPageProps extends LetterSessions {
   readonly partner: Partner;
   readonly box: RefObject<LetterBoxHandle | null>;
+  /** What its messages ask the person to allow in a project. */
+  readonly trust: LetterTrust;
   readonly hub: HubStatus;
   /** Whether the glove is on the page. */
   readonly glove: boolean;
@@ -41,7 +44,7 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+function Conversation({ partner, view, box, trust, hub, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
   const { letters, state, loading, send, stop, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow("partner");
@@ -52,7 +55,7 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, onSetti
   const mitt = useRef<MittHandle>(null);
   const [writing, setWriting] = useState(false);
   const { asks } = sessions;
-  const asking = useMemo(() => letters.some((letter) => letter.kind === "sent" && letter.asks.some(({ id }) => asks.has(id))), [letters, asks]);
+  const asking = useMemo(() => letters.some((letter) => letter.kind === "sent" && (trust.of(letter).length > 0 || letter.asks.some(({ id }) => asks.has(id)))), [letters, asks, trust]);
   const mood = useMood(state, writing);
   useMoments(state, mitt);
   const onWriting = useCallback((spot: Spot | undefined) => {
@@ -114,7 +117,7 @@ function Conversation({ partner, view, box, hub, glove, anyFile, onMenu, onSetti
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
             {letters.map((letter) => (
-              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} {...sessions} />
+              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} {...sessions} />
             ))}
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (

@@ -129,6 +129,19 @@ describe("what it hears of a session", () => {
     for (const text of [own, theirs]) assert.doesNotMatch(text!, /mitt_wait|undefined/);
   });
 
+  test("says what the session could use: a program of the person's it may allow, what the project brings only they may", async () => {
+    const server = { key: "lsp:1", kind: "lsp", title: "typescript-language-server", detail: "typescript-language-server --stdio", source: "installed on this computer", wanted: true } as const;
+    const hooks = { key: "hooks:1", kind: "hooks", title: "Hooks", detail: "node tidy.js", source: "mitt.json", reserved: true } as const;
+    const working: ThreadState = { ...session, state: "working", reply: undefined };
+    const both = await hear(news("working", ["lsp:1"]), { ...working, untrusted: [server, hooks] });
+    assert.match(both!, /You may, with mitt_answer\..*\n- approval "lsp:1": "typescript-language-server", from "installed on this computer".*It has a use for it now\n/);
+    assert.match(both!, /hasn't allowed, so the session works without it:\n- approval "hooks:1".*\nOnly your user can allow it\. A message about this session has buttons for it/);
+    assert.doesNotMatch(both!, /another one, begun since|mitt_wait|undefined/);
+    const asks = await hear(news("working", ["lsp:1"]), { ...working, untrusted: [server] }, { approve: false });
+    assert.match(asks!, /- approval "lsp:1".*\nOnly your user can allow it\./);
+    assert.equal(await hear(news("working", ["lsp:1"]), { ...working, untrusted: [hooks] }), undefined, "it is allowed by now");
+  });
+
   test("goes by what the person lets it do by itself", async () => {
     const asks = await hear(news("waiting", ["a1"]), { ...session, state: "waiting", approvals: [approval], reply: undefined }, { approve: false });
     assert.match(asks!, /Only your user can allow this:\n- approval "a1"/);

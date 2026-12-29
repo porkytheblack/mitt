@@ -8,9 +8,10 @@ import assert from "node:assert/strict";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import type { ThreadState } from "mitt-daemon/client";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
 import { OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, asPerson, type SentMessage } from "../src/protocol.js";
@@ -26,6 +27,14 @@ const { daemonHome } = await import("../src/state/paths.js");
 
 // What the sessions do that it starts, in auto mode: a command that is let through, one left to whoever may answer, and an edit only the person may allow.
 process.env.MITT_DEMO_SCRIPT = "auto";
+// A language server of the person's, which nobody has allowed in any project.
+const configFile = join(process.env.XDG_CONFIG_HOME!, "mitt", "config.json");
+const lsp = { servers: [{ name: "fake", command: process.execPath, args: [fileURLToPath(new URL("../../mitt-daemon/test/fixtures/fake-lsp.mjs", import.meta.url))], extensions: [".fake"] }] };
+const configure = async (more: object = {}) => {
+  await mkdir(dirname(configFile), { recursive: true });
+  await writeFile(configFile, JSON.stringify({ lsp, ...more }), { mode: 0o600 });
+};
+await configure();
 const cleanups: Array<() => unknown> = [];
 const host = await FolderHost.open({ after: (cleanup: () => unknown) => void cleanups.push(cleanup) } as unknown as TestContext);
 await host.repository("acme/shop");
@@ -202,6 +211,16 @@ try {
     assert.match(alone.text, /styles\.css.+app\.js.+Name its folder instead/);
   });
 
+  await check("it allows a language server that a session has a use for, while that works", async () => {
+    const [, done] = await after(2, () => say("Make a note of the tide", "mistake"));
+    await idle();
+    const { id, projectId } = done!.session!;
+    assert.equal(done!.text, "It's done. Have a look.", "nothing was asked of the person");
+    assert.equal(done!.untrusted, undefined);
+    assert.deepEqual((await client.trust(projectId)).map(({ kind, allowed }) => [kind, allowed]), [["lsp", true]]);
+    assert.match((await client.state(id)).reply ?? "", /found ERROR/, "it hears of the mistake from the next edit on");
+  });
+
   await check("a file the person sends it can go on to a session", async () => {
     const { path } = await client.upload<{ path: string }>("uploads.put", { threadId, name: "map.txt" }, "Two steps north.");
     const [, done] = await after(2, () => say(`Pass this on\n\n<attachment name="map.txt" path="${path}" bytes="16" />`, "attached"));
@@ -267,9 +286,7 @@ try {
     });
     await new Promise<void>((listening) => service.listen(0, "127.0.0.1", listening));
     cleanups.push(() => service.close());
-    const mine = join(process.env.XDG_CONFIG_HOME!, "mitt");
-    await mkdir(mine, { recursive: true });
-    await writeFile(join(mine, "config.json"), JSON.stringify({ web: { services: { exa: { apiKey: "made-up-key", baseURL: `http://127.0.0.1:${(service.address() as AddressInfo).port}` } } } }), { mode: 0o600 });
+    await configure({ web: { services: { exa: { apiKey: "made-up-key", baseURL: `http://127.0.0.1:${(service.address() as AddressInfo).port}` } } } });
     assert.deepEqual(texts(await after(1, () => say("look up lamps"))), ["I found https://lamps.example/."]);
     await idle();
     assert.deepEqual(texts(await after(1, () => say("read https://lamps.example/"))), ["A session has to ask you for that one."]);

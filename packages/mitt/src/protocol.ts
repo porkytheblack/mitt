@@ -64,6 +64,18 @@ export interface SentMessage {
   readonly files?: ReadonlyArray<Output>;
   /** What that session waited for then, for the person to allow or deny with the message. */
   readonly asks?: ReadonlyArray<SentQuestion>;
+  /** What the session worked without then, as nobody had allowed it, for the person to allow with the message. */
+  readonly untrusted?: ReadonlyArray<SentTrust>;
+}
+
+/** Something a project would run or allow itself: a language server, an MCP server, hooks. */
+export interface SentTrust {
+  /** Its trust key. */
+  readonly key: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly detail: string;
+  readonly source: string;
 }
 
 /** An approval, and why it is asked for. */

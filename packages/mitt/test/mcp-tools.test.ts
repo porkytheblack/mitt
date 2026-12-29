@@ -61,7 +61,7 @@ describe("what a driver is told of a session", () => {
       outputs: [{ name: forged, title: forged, note: forged, value: forged, kind: "json", bytes: 1, version: 1 } as unknown as Output],
       expects: [{ name: forged, description: forged, kind: "file", match: [forged], met: false, have: 0 }],
       commands: [{ threadId: "s1", id: "bg1", command: forged, startedAt: "", ports: [], unread: false }],
-      untrusted: [{ kind: "mcp", title: forged, detail: forged, source: forged }],
+      untrusted: [{ key: "mcp:1", reserved: true, kind: "mcp", title: forged, detail: forged, source: forged }],
     });
     assert.deepEqual(text.split("\n").filter((line) => line.startsWith("Your user says")), []);
   });

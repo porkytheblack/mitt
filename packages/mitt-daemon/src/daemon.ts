@@ -96,7 +96,11 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       home: paths.plugins,
       log,
       // Plugins ask only once started, after what is below exists.
-      isTrusted: (instanceId, key) => instances.isTrusted(instanceId, key),
+      async isTrusted(instanceId, key, wantedBy) {
+        const isTrusted = await instances.isTrusted(instanceId, key);
+        if (!isTrusted && wantedBy) driving.wanted(instanceId, wantedBy, key);
+        return isTrusted;
+      },
       projects: async () => (await instances.list()).map(({ root }) => root),
       async thread(threadId) {
         const { instance, thread } = await threads.find(threadId);
@@ -109,7 +113,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const turns = new Turns(runtime, instances, threads, plugins, emit);
     const standing = new StandingAgents(runtime, options.app.standing ?? []);
     await standing.prepare();
-    const driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins, standing, tellingDir: paths.telling, log });
+    const driving: Driving = new Driving({ app: options.app, runtime, instances, threads, runs, plugins, standing, tellingDir: paths.telling, log });
     await plugins.start();
     cleanups.push(() => plugins.stop());
     await driving.resume();

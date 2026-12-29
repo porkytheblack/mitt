@@ -8,8 +8,8 @@ import { ServerPool, type RunningServer } from "./pool.js";
 import type { Diagnostic } from "./protocol.js";
 import { trustItem, trustKey } from "./trust.js";
 
-/** Where files are checked: the instance whose trust decides, its project, and the root servers run in. */
-export type CheckTarget = Pick<Workspace, "instanceId" | "projectRoot" | "root">;
+/** Where files are checked: the instance whose trust decides, its project, the root servers run in, and the thread that wants it, if one does. */
+export type CheckTarget = Pick<Workspace, "instanceId" | "projectRoot" | "root" | "threadId">;
 
 export interface FileErrors {
   /** Absolute. */
@@ -100,7 +100,7 @@ export class LspService {
   }
 
   private isTrusted(target: CheckTarget, server: ResolvedServer): Promise<boolean> {
-    return this.context.isTrusted(target.instanceId, trustKey(server, target.projectRoot));
+    return this.context.isTrusted(target.instanceId, trustKey(server, target.projectRoot), target.threadId);
   }
 
   /** Diagnostics from one server for the files it answered for. A server isn't started just to hear that files are gone. */

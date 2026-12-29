@@ -23,7 +23,7 @@ const app: DaemonApp = {
     instance.root.endsWith("wary")
       ? [
           { key: "tool:1", kind: "tool", title: "A tool", detail: "runs something", source: "app.json" },
-          { key: "tool:2", kind: "tool", title: "A program", detail: "runs here", source: "app.json", onlyHere: true },
+          { key: "tool:2", kind: "tool", title: "A program", detail: "runs here", source: "this computer", onlyHere: true, delegable: true },
         ]
       : [],
   joining: ({ settings }) => ({ source: "test", metadata: { mood: settings.mood } }),
@@ -387,11 +387,23 @@ describe("what the state says besides", () => {
     const root = join(base, "wary");
     const { instance, thread } = await client.start({ root, create: true });
     assert.deepEqual((await client.state(thread.id)).untrusted, [
-      { kind: "tool", title: "A tool", detail: "runs something", source: "app.json" },
-      { kind: "tool", title: "A program", detail: "runs here", source: "app.json" },
+      { key: "tool:1", kind: "tool", title: "A tool", detail: "runs something", source: "app.json", reserved: true },
+      { key: "tool:2", kind: "tool", title: "A program", detail: "runs here", source: "this computer" },
     ]);
     await client.allow(instance.id, ["tool:1", "tool:2"]);
     assert.equal((await client.state(thread.id)).untrusted, undefined);
+  });
+
+  test("whoever drives a thread may allow what the person set up, and not what the project brings", async () => {
+    const { thread } = await client.start({ root: join(base, "also", "wary"), create: true });
+    const answer = (approvalId: string, decision: "approve" | "deny") => client.answer(thread.id, { approvalId, decision });
+    await assert.rejects(answer("tool:1", "approve"), refused(403, /Only the person can allow this: it is from app\.json/));
+    await assert.rejects(answer("tool:3", "approve"), refused(404, /no approval tool:3/));
+    assert.deepEqual(await answer("tool:2", "deny"), { status: "denied" });
+    assert.equal((await client.state(thread.id)).untrusted?.length, 2, "the person may still allow it");
+    assert.deepEqual(await answer("tool:2", "approve"), { status: "approved" });
+    assert.deepEqual(await answer("tool:2", "deny"), { status: "approved", already: true });
+    assert.deepEqual((await client.state(thread.id)).untrusted?.map(({ key }) => key), ["tool:1"]);
   });
 
   test("a thread that isn't there, and a time that isn't one", async () => {

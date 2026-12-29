@@ -230,7 +230,7 @@ const read = tool({
 const answer = (setting: Setting): Tool => tool({
   name: "mitt_answer",
   title: "Answer a Mitt session for the user",
-  description: "Answers what a session waits for, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
+  description: "Answers what a session waits for or works without, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
   annotations: WORKS,
   takes: { session, approval: z.string().min(1).describe("Its id, as you were told it"), decision: z.enum(["approve", "deny"]) },
   async run({ session: id, approval, decision }, { mitt }) {
