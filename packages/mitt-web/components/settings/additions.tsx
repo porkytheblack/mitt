@@ -111,7 +111,7 @@ const WHEN: Readonly<Record<string, string>> = {
 };
 export const whenOf = (event: string): string => WHEN[event] ?? event;
 
-const SIGN_IN = { yes: "It wants you to sign in, which Mitt can't do yet.", maybe: "It may want you to sign in, which Mitt can't do yet." } as const;
+const SIGN_IN = { yes: "You sign in to it under MCP servers once it is here.", maybe: "It may want you to sign in, under MCP servers once it is here." } as const;
 
 /** Every command that would run and every server that would be started or reached, whole. */
 export function RunsList({ hooks, servers }: Runs) {

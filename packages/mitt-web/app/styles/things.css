@@ -162,6 +162,67 @@ button.thing-main:hover .set-label {
   color: var(--text-2);
 }
 
+/* ── Who the person is signed in as ───────────────────────────────────────── */
+
+.accounts {
+  margin-bottom: 10px;
+  padding: 2px 12px 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg-raised);
+}
+
+.accounts > .problem {
+  margin: 4px 0 8px;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.account + .account {
+  border-top: 1px solid var(--line);
+}
+
+.account-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.add-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+.add-account .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.own-app-steps {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+  list-style: decimal;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+
+.own-app-address {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+
 /* ── A server's tools ─────────────────────────────────────────────────────── */
 
 .thing-more .set-line {

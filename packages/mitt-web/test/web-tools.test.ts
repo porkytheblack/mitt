@@ -24,3 +24,10 @@ test("a call to the web reads as what it asked for, and has the web's tile", () 
   assert.equal(said("x_read", { post: "https://x.com/ada/status/1", replies: true }), "Read https://x.com/ada/status/1");
   for (const name of ["web_search", "research_start", "research_result", "x_search", "x_read"]) assert.equal(tileOf(name).kind, "web", name);
 });
+
+test("a call to a server the person has several accounts at says whose it is for", () => {
+  assert.equal(said("mcp__lamp__create_issue", { account: "Work", title: "Broken" }), "Used create issue lamp · Work");
+  assert.equal(said("mcp__lamp__pay", { signed_in_as: "Home", account: "savings" }, false), "Using pay lamp · Home");
+  assert.equal(said("mcp__lamp__list", {}), "Used list lamp");
+  assert.equal(approvalVerb({ name: "mcp__lamp__create_issue", input: { account: "Work" } } as unknown as ToolItem).ask, "Use create_issue from lamp · Work?");
+});

@@ -21,6 +21,8 @@ export interface PromptPlaces {
   readonly waiting?: ReadonlyArray<string>;
   /** MCP servers that turned Mitt away until the person signs in there. */
   readonly signIns?: ReadonlyArray<string>;
+  /** The MCP servers with several accounts of the person's, by what they call those. */
+  readonly accounts?: ReadonlyArray<{ readonly server: string; readonly names: ReadonlyArray<string> }>;
   /** The session's scratch folder, outside the project. */
   readonly scratch?: string;
   /** The browser tools are there: the daemon runs a browser for the session. */
@@ -125,7 +127,7 @@ function askingTheWeb(web: WebConfig, off: ReadonlyArray<ToolGroup>): string | u
  * day, not a time, and git state goes in runtime context instead.
  */
 export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, places: PromptPlaces = {}): Promise<string> {
-  const { kit, waiting = [], signIns = [], scratch } = places;
+  const { kit, waiting = [], signIns = [], accounts = [], scratch } = places;
   const { platform, release } = ws.computer;
   const guides = await projectGuides(ws, config);
   const environment = [
@@ -144,7 +146,10 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
       ? `MCP servers in this project the person hasn't allowed yet, so their tools are missing: ${waiting.join(", ")}. If the work needs one, say so: they allow them with /mcp in the terminal, or from the notice on the web page.`
       : undefined,
     signIns.length
-      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. Mitt can't sign in to them yet. If the work needs one, say so, and go on with what you have.`
+      ? `MCP servers that want the person to sign in, so their tools are missing: ${signIns.join(", ")}. If the work needs one, say so, and go on with what you have: they sign in on the web page, in the settings under MCP servers. You can't do it for them.`
+      : undefined,
+    accounts.length
+      ? `MCP servers with several of the person's accounts: ${accounts.map(({ server, names }) => `${server} (${names.join(", ")})`).join("; ")}. Each call says which. Go by what the person said and what the work is about; to find something, look in each. When it isn't clear which one something is to be written, sent or changed in, ask first.`
       : undefined,
   ].filter(Boolean).join("\n");
   return [

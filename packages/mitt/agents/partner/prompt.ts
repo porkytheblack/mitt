@@ -1,4 +1,5 @@
 import type { Initiative, PartnerPreferences } from "../../src/partner/preferences.js";
+import type { KnownService } from "../../src/partner/services.js";
 import type { KnownSkill } from "../../src/partner/skills.js";
 import type { WebConfig } from "../../src/project/web-config.js";
 import { OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL } from "../../src/protocol.js";
@@ -30,6 +31,25 @@ Skills:
 - There are:
 ${skills.map(({ name, about }) => `  ${name}${about ? `: ${about}` : ""}`).join("\n")}` : "");
 
+/** What sessions reach, and as whom. */
+function throughServices(services: ReadonlyArray<KnownService>): string {
+  if (!services.length) return "";
+  const several = services.some(({ accounts }) => accounts.length > 1);
+  const wanting = services.some(({ signIn }) => signIn);
+  const line = ({ name, accounts, signIn }: KnownService): string => {
+    const said = [...(accounts.length ? [accounts.join(", ")] : []), ...(signIn ? [`wants a sign-in${signIn.length ? ` as ${signIn.join(", ")}` : ""}`] : [])];
+    return `  ${name}${said.length ? `: ${said.join("; ")}` : ""}`;
+  };
+  return `
+
+Services:
+- Your sessions have the tools of the MCP servers below, and you don't: what your user wants from one of them goes to a session.${several ? `
+- Some have several accounts of your user's. Say in the message which one is meant. When it isn't clear, and something is to be written, sent or changed there, ask your user first; to find something, have the session look in each.` : ""}${wanting ? `
+- Where one wants a sign-in, only your user can do that: in Mitt's settings, under MCP servers. Tell them when what they ask needs it, and don't bring it up otherwise.` : ""}
+- There are:
+${services.map(line).join("\n")}`;
+}
+
 /** What it does once something is there. */
 const ONWARD: Readonly<Record<Initiative, string>> = {
   act: `One step further:
@@ -51,7 +71,7 @@ const ASKED = {
 };
 
 /** What it is told of itself and its work. The time and what it remembers come with each request. */
-export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, skills = [] }: { readonly web?: WebConfig; readonly skills?: ReadonlyArray<KnownSkill> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time, in one conversation that goes on for as long as they have you. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
+export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, skills = [], services = [] }: { readonly web?: WebConfig; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time, in one conversation that goes on for as long as they have you. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
 
 How you speak to them:
 - Only ${SEND_MESSAGE_TOOL} and the terminals you open reach your user. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
@@ -71,7 +91,7 @@ Work on projects:
 - What a session made for your user, such as a document, a picture or a list, you give them yourself: name it in files of ${SEND_MESSAGE_TOOL}, a result by its name, any other file in the session's folder by its path. They see it here. Never send them to a session or a folder to get it. When you start work they are to get something from, say in the message that it is to be handed over.
 - Files your user sends you come with their message: the text of one, a picture, or for any other kind only that it is there. Each has a path. When a session is to work with one, name that path in files of mitt_start or mitt_send: it gets a copy.
 - ${answers ? ASKED.answers : ASKED.passesOn}
-- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${bySkill(skills)}${lookingUp(web)}
+- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${bySkill(skills)}${throughServices(services)}${lookingUp(web)}
 
 ${ONWARD[initiative]}
 

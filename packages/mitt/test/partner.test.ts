@@ -12,6 +12,7 @@ import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
 import { memoryOf } from "../src/partner/memory.js";
 import { preferencesOf } from "../src/partner/preferences.js";
+import { knownServices } from "../src/partner/services.js";
 import { knownSkills } from "../src/partner/skills.js";
 import type { Listener } from "../src/mcp/say.js";
 import { toolsFor, type Setting } from "../src/mcp/tools.js";
@@ -218,6 +219,34 @@ describe("the skills its sessions have", () => {
     assert.deepEqual(known.map(({ name }) => name).sort(), ["letters", "maps"]);
     assert.equal(known.find(({ name }) => name === "letters")!.about, "Writes letters.");
     assert.match(known.find(({ name }) => name === "maps")!.about, /^Draws very [^]{80,110} very…$/);
+  });
+});
+
+describe("the services its sessions have", () => {
+  const known = (servers: ReadonlyArray<object>) =>
+    knownServices({ callApp: async <T,>() => ({ servers: servers.map((server) => ({ on: true, shadowed: false, allowed: true, state: "idle", ...server })) }) as T });
+  const told = async (servers: ReadonlyArray<object>) => partnerPrompt(preferencesOf({ name: "Mitt", settings: {} }), { services: await known(servers) });
+  const account = (name: string, state = "connected") => ({ name, state });
+
+  test("are before it with whose accounts they work as, and which want a sign-in", async () => {
+    const all = await told([
+      { name: "lamp", state: "connected", accounts: [account("Work"), account("Home"), account("Club", "sign-in")] },
+      { name: "desk", state: "sign-in", accounts: [] },
+      { name: "shelf" },
+      { name: "off", on: false },
+      { name: "strange", allowed: false },
+      { name: "broken", state: "failed" },
+    ]);
+    assert.match(all, /\n {2}lamp: Work, Home; wants a sign-in as Club\n {2}desk: wants a sign-in\n {2}shelf\n\n/);
+    assert.match(all, /Say in the message which one is meant/);
+    assert.match(all, /only your user can do that/);
+  });
+
+  test("it hears of accounts and sign-ins only where there are any", async () => {
+    const plain = await told([{ name: "lamp", state: "connected", accounts: [account("Work")] }]);
+    assert.match(plain, /\n {2}lamp: Work\n/);
+    assert.doesNotMatch(plain, /several accounts|wants a sign-in/);
+    assert.doesNotMatch(await told([]), /Services:/);
   });
 });
 

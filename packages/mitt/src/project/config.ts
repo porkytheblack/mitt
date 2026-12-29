@@ -173,6 +173,12 @@ export const MittConfig = z.object({
    */
   mcpServers: McpServers.optional(),
   /**
+   * Apps of yours at services that let nobody in by any other app, by the
+   * address of the MCP server you sign in to: its client ID, and the secret
+   * where it has one. Only in `~/.config/mitt/config.json`.
+   */
+  mcpClients: z.record(z.string(), z.object({ clientId: z.string().min(1), clientSecret: z.string().min(1).optional() }).strict()).optional(),
+  /**
    * What you set up for one project, by its absolute path: MCP servers that
    * start only there. They are yours and may hold keys, so they are kept here
    * and never in the project. Only in `~/.config/mitt/config.json`.
@@ -366,6 +372,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     kits: `Kits are yours to add, in ${mine}. A project names the one it is for with "kit".`,
     off: `What is switched off is yours to choose, in ${mine}.`,
     mcpServers: `A project's MCP servers go in its .mcp.json, which starts them once you allow it; yours go in ${mine}.`,
+    mcpClients: `The apps you sign in to MCP servers with are yours, in ${mine}.`,
     projects: `What you set up for one project is kept in ${mine}.`,
     lsp: `Language servers run programs on your computer: they are yours to set, in ${mine}.`,
     browser: `Which browser runs on your computer is yours to set, in ${mine}.`,
@@ -451,6 +458,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     off: user.off,
     web: user.web,
     mcpServers: user.mcpServers,
+    mcpClients: user.mcpClients,
     projects: user.projects,
     lsp: user.lsp,
     browser: user.browser,

@@ -7,6 +7,7 @@ import { pluginContext } from "../../../mitt-daemon/test/fixtures/context.js";
 import type { AppCall, ProjectInstance, DaemonPlugin, Settings, StandingState } from "mitt-daemon";
 import { InvalidRequestError, NotFoundError, mergeSettings } from "mitt-daemon";
 import { mcpPlugin } from "mitt-daemon/plugins/mcp";
+import { freePort } from "../../../mitt-daemon/test/fixtures/fake-service.js";
 import { mittMethods } from "../../src/daemon/methods/index.js";
 import { PARTNER } from "../../src/protocol.js";
 
@@ -33,7 +34,7 @@ interface Kept {
  */
 export async function mittApi({ home, projects = {}, secrets = [] }: ApiOptions) {
   const kept = new Map(Object.entries(projects).map(([id, root]): [string, Kept] => [id, { root, settings: {}, trusted: [] }]));
-  const mcp: DaemonPlugin = mcpPlugin();
+  const mcp: DaemonPlugin = mcpPlugin({ signInPort: await freePort() });
   await mcp.start!(pluginContext(home));
   const signal = new AbortController().signal;
   /** The projects whose summary a method asked for again; `*` for all of them. */

@@ -88,8 +88,18 @@ export interface ToolView {
   readonly set?: Origin;
 }
 
-/** `lacking`: its definition leaves something to fill in. `sign-in`: it wants whoever uses it to sign in, which Mitt can't do yet. */
+/** `lacking`: its definition leaves something to fill in. `sign-in`: it wants whoever uses it to sign in, or to do so again. */
 export type ServerState = "off" | "waiting" | "lacking" | "idle" | "connected" | "sign-in" | "failed";
+
+/** Somebody the person is signed in as at a server. */
+export interface AccountView {
+  readonly id: string;
+  /** What the person calls them, and what the agent chooses them by. */
+  readonly name: string;
+  readonly signedInAt: string;
+  readonly state: Extract<ServerState, "idle" | "connected" | "sign-in" | "failed">;
+  readonly problem?: string;
+}
 
 export interface ServerView extends Placed {
   readonly transport: "stdio" | "http";
@@ -109,6 +119,10 @@ export interface ServerView extends Placed {
   readonly trustKey?: string;
   readonly state: ServerState;
   readonly problem?: string;
+  /** The person can sign in to it, as often as they have accounts there. */
+  readonly takesAccounts?: true;
+  /** Who they are signed in as, the first one first. The agent has the tools of all of them. */
+  readonly accounts?: ReadonlyArray<AccountView>;
   /** What was decided for the server as a whole. */
   readonly decision?: Decision;
   /** Known once it has been connected. */
@@ -124,6 +138,8 @@ export interface Setup {
   readonly plugins: ReadonlyArray<PluginView>;
   readonly hooks: ReadonlyArray<HookView>;
   readonly servers: ReadonlyArray<ServerView>;
+  /** Accounts at servers that aren't here (any more). */
+  readonly unusedAccounts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly url: string }>;
   /** What Mitt could not use, and why. */
   readonly problems: ReadonlyArray<string>;
 }

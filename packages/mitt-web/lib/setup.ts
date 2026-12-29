@@ -82,6 +82,16 @@ export interface ToolView {
   readonly set?: Origin;
 }
 
+/** Somebody the person is signed in as at a server. */
+export interface AccountView {
+  readonly id: string;
+  /** What the person calls them, and what the agent chooses them by. */
+  readonly name: string;
+  readonly signedInAt: string;
+  readonly state: "idle" | "connected" | "sign-in" | "failed";
+  readonly problem?: string;
+}
+
 export interface ServerView extends Placed {
   readonly transport: "stdio" | "http";
   readonly command?: string;
@@ -99,6 +109,9 @@ export interface ServerView extends Placed {
   /** `lacking`: its definition leaves something to fill in. `sign-in`: it wants whoever uses it to sign in. */
   readonly state: "off" | "waiting" | "lacking" | "idle" | "connected" | "sign-in" | "failed";
   readonly problem?: string;
+  /** The person can sign in to it, as often as they have accounts there. */
+  readonly takesAccounts?: true;
+  readonly accounts?: ReadonlyArray<AccountView>;
   /** Set for the whole server. */
   readonly decision?: Decision;
   /** Known once it has been connected. */
@@ -114,6 +127,8 @@ export interface Setup {
   readonly plugins: ReadonlyArray<PluginView>;
   readonly hooks: ReadonlyArray<HookView>;
   readonly servers: ReadonlyArray<ServerView>;
+  /** Accounts at servers that aren't here (any more). */
+  readonly unusedAccounts: ReadonlyArray<{ readonly id: string; readonly name: string; readonly url: string }>;
   readonly problems: ReadonlyArray<string>;
 }
 

@@ -55,6 +55,7 @@ export async function secretValues(config: MittConfig, root: string, env: NodeJS
     }
   }
   for (const { token } of [config.server ?? {}, ...Object.values(config.remotes ?? {})]) if (token) values.add(token);
+  for (const { clientSecret } of Object.values(config.mcpClients ?? {})) if (clientSecret && clientSecret.length >= MIN_LENGTH) values.add(clientSecret);
   for (const key of webKeys(config.web)) if (key.length >= MIN_LENGTH) values.add(key);
   for (const [name, value] of Object.entries(env)) {
     const secret = credentialValue(name, value);

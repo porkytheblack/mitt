@@ -57,8 +57,14 @@ const signedIn = (token: TokenSource): McpFetch => async (url, init) => {
   const first = await token();
   const answer = await ask(first);
   if (answer.status !== 401) return answer;
+  const next = await token(first).catch((error: unknown) => {
+    if (error instanceof UnauthorizedError) return undefined;
+    throw error;
+  });
+  // Without another, the server's own word that it doesn't know them stands.
+  if (next === undefined) return answer;
   await answer.body?.cancel();
-  return ask(await token(first));
+  return ask(next);
 };
 
 /** Values shorter than this ("1", "true") are too common to look for in a message. */

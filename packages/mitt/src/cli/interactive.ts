@@ -68,7 +68,7 @@ const SERVER_STATE: Readonly<Record<ServerState, string>> = {
   lacking: dim("not set up"),
   idle: dim("starts when a session needs it"),
   connected: green("running"),
-  "sign-in": yellow("wants you to sign in, which Mitt can't do yet"),
+  "sign-in": yellow("wants you to sign in"),
   failed: red("failed"),
 };
 
@@ -79,11 +79,13 @@ function printServers(servers: ReadonlyArray<ServerView>): void {
     print(dim('no MCP servers: add "mcpServers" to your config, or a .mcp.json to the project\n'));
     return;
   }
-  for (const { name, state, problem, tools, url, command, args = [] } of used) {
+  for (const { name, state, problem, tools, url, command, args = [], accounts = [] } of used) {
     const count = tools ? dim(`  ${tools.length} tool${tools.length === 1 ? "" : "s"}`) : "";
-    print(`  ${bold(name)}  ${SERVER_STATE[state]}${count}\n    ${dim(url ?? [command, ...args].join(" "))}\n${problem ? `    ${red(problem)}\n` : ""}`);
+    print(`  ${bold(name)}  ${SERVER_STATE[state]}${count}\n    ${dim(url ?? [command, ...args].join(" "))}\n${problem && state !== "sign-in" ? `    ${red(problem)}\n` : ""}`);
+    if (accounts.length) print(`    signed in as ${accounts.map((account) => `${account.name}${account.state === "sign-in" ? yellow(" (has run out)") : ""}`).join(", ")}\n`);
   }
   if (used.some(({ state }) => state === "waiting")) print(dim("/trust allow to start the waiting ones\n"));
+  if (used.some(({ state, accounts = [] }) => state === "sign-in" || accounts.some((account) => account.state === "sign-in"))) print(dim("sign in on the web page (mitt web): settings, MCP servers\n"));
 }
 
 function printDiff({ diff, truncated }: Diff): void {

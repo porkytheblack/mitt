@@ -118,7 +118,7 @@ export function describe(tool: ToolItem, settled = false): Line {
       return { verb: pick("Handing over", "Handed over", "Hand over"), target: text(input.title) || text(input.path) || "a result" };
     default: {
       const mcp = mcpTool(tool.name);
-      if (mcp) return { verb: pick("Using", "Used", "Use"), target: plainName(mcp.tool), detail: mcp.server };
+      if (mcp) return { verb: pick("Using", "Used", "Use"), target: plainName(mcp.tool), detail: [mcp.server, accountIn(input)].filter(Boolean).join(" · ") };
       return { verb: plainName(tool.name.replace(/^glove_/, "")), target: "" };
     }
   }
@@ -135,6 +135,12 @@ export const plainName = (name: string): string =>
 export function mcpTool(name: string): { server: string; tool: string } | undefined {
   const match = /^(?:mcp__)?(.+?)__(.+)$/.exec(name);
   return match ? { server: match[1]!, tool: match[2]! } : undefined;
+}
+
+/** Whose account a call to an MCP server is for, where the person has several there. */
+function accountIn(input: Readonly<Record<string, unknown>>): string | undefined {
+  const named = input.mitt_account ?? input.signed_in_as ?? input.account;
+  return typeof named === "string" && named.length <= 40 ? named : undefined;
 }
 
 /** A URL's site: its host, give or take `www.`. */
@@ -192,7 +198,7 @@ export function approvalVerb(tool: ToolItem): { ask: string; allow: string; alwa
       return { ask: "Run this script in the page? It isn't on this computer.", allow: "Run" };
     default: {
       const mcp = mcpTool(tool.name);
-      if (mcp) return { ask: `Use ${mcp.tool} from ${mcp.server}?`, allow: "Use it", always: `Always allow ${mcp.tool}` };
+      if (mcp) return { ask: `Use ${mcp.tool} from ${[mcp.server, accountIn(tool.input)].filter(Boolean).join(" · ")}?`, allow: "Use it", always: `Always allow ${mcp.tool}` };
       return { ask: `Allow ${tool.name}?`, allow: "Allow", always: `Allow ${tool.name} this session` };
     }
   }

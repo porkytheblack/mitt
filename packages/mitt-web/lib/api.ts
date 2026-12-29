@@ -31,6 +31,7 @@ import type { PartnerChange, PartnerView, Remembered } from "./partner";
 import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
 import type { Expectation, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
+import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, WrittenKind } from "./setup";
 
 /** Everything goes through the web front's own server, which adds the daemon's token. */
@@ -167,6 +168,15 @@ export const api = {
   removeServer: (projectId: string | null, name: string) => app<Setup>("mcp.remove", { ...within(projectId), name }),
   /** Connects to a server now and answers with its tools, or why it failed. */
   checkServer: (projectId: string | null, name: string) => app<ServerView>("mcp.check", { ...within(projectId), name }),
+  /** Begins a sign-in to a server: for one more account, or for the one that signs in again. */
+  signIn: (projectId: string | null, name: string, asked: { readonly account?: string; readonly client?: OwnClient | null }) => app<SignInAnswer>("mcp.signIn", { ...within(projectId), name, ...asked }),
+  /** How a sign-in stands, once that changes or the wait is over. */
+  signInState: (id: string, waitMs: number) => app<SignInState>("mcp.signInState", { id, waitMs }),
+  finishSignIn: (id: string, url: string) => app<unknown>("mcp.finishSignIn", { id, url }),
+  cancelSignIn: (id: string) => app<unknown>("mcp.cancelSignIn", { id }),
+  renameAccount: (projectId: string | null, name: string, account: string, as: string) => app<ServerView>("mcp.renameAccount", { ...within(projectId), name, account, as }),
+  signOut: (projectId: string | null, name: string, account: string) => app<ServerView>("mcp.signOut", { ...within(projectId), name, account }),
+  signOutUnused: (projectId: string | null, account: string) => app<Setup>("mcp.signOutUnused", { ...within(projectId), account }),
   /** What a server's tool may do; without a tool, the whole server; `null` goes back to the default. */
   permitTool: (projectId: string | null, server: string, tool: string | undefined, decision: Decision | null) =>
     app<ServerView>("mcp.permit", { ...within(projectId), server, ...(tool ? { tool } : {}), decision }),

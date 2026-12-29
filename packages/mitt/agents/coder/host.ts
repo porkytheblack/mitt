@@ -2,7 +2,7 @@ import type { McpCallToolResult } from "glove-mcp";
 import { DaemonClient, DaemonError, type TurnStatus } from "mitt-daemon/client";
 import type { OnDemandComputer } from "mitt-daemon/computer";
 import type { BrowserInfo, BrowserSession } from "mitt-daemon/plugins/browser";
-import type { McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
+import type { McpAccount, McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
 import type { Delivered, Delivery, ExpectationView, Refused, ResultList } from "mitt-daemon/plugins/outputs";
 import type { PersonSettings } from "./live.js";
 import { daemonHome } from "../../src/state/paths.js";
@@ -26,6 +26,8 @@ export interface Host {
   turnEnded(status: TurnStatus): Promise<void>;
   /** Stops this run, as the person's Stop would. */
   stopRun(): Promise<void>;
+  /** Who the person is signed in as at MCP servers. */
+  mcpAccounts(): Promise<ReadonlyArray<McpAccount>>;
   mcpTools(servers: ReadonlyArray<McpServerSpec>): Promise<McpServerTools[]>;
   mcpCall(key: string, tool: string, input: unknown, signal?: AbortSignal): Promise<McpCallToolResult>;
   /** The daemon's browsers for this run's thread, when it runs any; undefined without a daemon or with its browser plugin off. */
@@ -92,6 +94,7 @@ function daemonHost(client: DaemonClient, runId: string): Host {
     async stopRun() {
       await client.foundry.cancelRun(runId).catch(() => undefined);
     },
+    mcpAccounts: async () => (await client.call<{ accounts: ReadonlyArray<McpAccount> }>("mcp.accounts")).accounts,
     async mcpTools(servers) {
       if (servers.length === 0) return [];
       return (await client.call<{ servers: McpServerTools[] }>("mcp.tools", { servers })).servers;
@@ -146,6 +149,7 @@ const NO_HOST: Host = {
   // Without a daemon nothing can cancel the run from inside; the hook's
   // denial and its reason, which the model reads, end the work instead.
   stopRun: async () => undefined,
+  mcpAccounts: async () => [],
   mcpTools: async () => [],
   mcpCall: async () => {
     throw new Error("No daemon runs MCP servers for this run.");

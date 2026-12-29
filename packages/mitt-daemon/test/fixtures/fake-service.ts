@@ -7,6 +7,8 @@ export interface FakeServiceOptions {
   readonly registers?: boolean;
   /** An app it knows already, with its secret. */
   readonly app?: { readonly id: string; readonly secret: string };
+  /** It says no with a 200 and in words of its own, as Slack does. */
+  readonly ownWords?: boolean;
   /** What it says its address is, in place of its own. */
   readonly resource?: string;
   /** What it adds to what it says of its sign-in. */
@@ -21,13 +23,14 @@ interface Code {
 }
 
 /** An MCP server on this computer that people sign in to: it lets anybody in as whoever they say they are. */
-export async function fakeService({ registers = true, app, resource, metadata = {} }: FakeServiceOptions = {}) {
+export async function fakeService({ registers = true, app, ownWords = false, resource, metadata = {} }: FakeServiceOptions = {}) {
   const clients = new Map<string, { secret?: string; redirects?: string[] }>(app ? [[app.id, { secret: app.secret }]] : []);
   const codes = new Map<string, Code>();
   const access = new Map<string, string>();
   const refresh = new Map<string, { who: string; client: string }>();
   const seen = { registrations: 0, renewals: 0, revoked: [] as string[], asked: [] as URLSearchParams[] };
   let down = false;
+  const refuse = (response: ServerResponse, status: number, error: string, own: string) => json(response, ownWords ? 200 : status, ownWords ? { ok: false, error: own } : { error });
 
   const tokens = (who: string, client: string) => {
     const [token, renewal] = [`access-${who}-${randomUUID()}`, `refresh-${who}-${randomUUID()}`];
@@ -78,10 +81,10 @@ export async function fakeService({ registers = true, app, resource, metadata = 
       const asked = new URLSearchParams(await bodyOf(request));
       const id = asked.get("client_id") ?? "";
       const client = clients.get(id);
-      if (!client || (client.secret && client.secret !== asked.get("client_secret"))) return json(response, 401, { error: "invalid_client" });
+      if (!client || (client.secret && client.secret !== asked.get("client_secret"))) return refuse(response, 401, "invalid_client", "bad_client_secret");
       if (asked.get("grant_type") === "refresh_token") {
         const renewal = refresh.get(asked.get("refresh_token")!);
-        if (!renewal || renewal.client !== id) return json(response, 400, { error: "invalid_grant" });
+        if (!renewal || renewal.client !== id) return refuse(response, 400, "invalid_grant", "invalid_refresh_token");
         seen.renewals++;
         refresh.delete(asked.get("refresh_token")!);
         return json(response, 200, tokens(renewal.who, id));

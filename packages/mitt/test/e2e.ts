@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WaitingApproval } from "mitt-daemon/client";
 import type { AskEvent, ChecksEvent, ReviewEvent } from "../src/protocol.js";
+import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { stage } from "./fixtures/stage.js";
 
 const on = await stage("e2e");
@@ -513,6 +514,31 @@ try {
   await check("a changed server definition waits for the person again", async () => {
     await writeFile(join(project, ".mcp.json"), serverFile(["--changed"]));
     assert.equal((await waiting("mcp")).length, 1);
+  });
+
+  await check("a server the person signed in to twice is used as either, as the call says", async () => {
+    const service = await fakeService();
+    const lamp = async () => (await mitt.daemon.callApp<{ servers: ReadonlyArray<{ name: string; state: string; accounts?: ReadonlyArray<{ name: string }> }> }>("setup.get")).servers.find(({ name }) => name === "lamp")!;
+    try {
+      await mitt.daemon.callApp("mcp.save", { name: "lamp", server: { url: service.url } });
+      const accounts: string[] = [];
+      for (const [who, as] of [["ada", "Work"], ["bea", "Home"]] as const) {
+        const { id, url } = await mitt.daemon.callApp<{ id: string; url: string }>("mcp.signIn", { name: "lamp", as });
+        await service.signIn(url, who);
+        const now = await mitt.daemon.callApp<{ state: string; account: { id: string } }>("mcp.signInState", { id, waitMs: 5_000 });
+        assert.equal(now.state, "done");
+        accounts.push(now.account.id);
+      }
+      const { text } = await turn(await mitt.newSession(), "Who am I at lamp?", "build", "accounts");
+      assert.match(text, /You are ada\..*\|.*You are bea\..*\|.*account must be one of: Work, Home/s);
+      assert.deepEqual((await lamp()).accounts!.map(({ name }) => name), ["Work", "Home"]);
+      for (const account of accounts) await mitt.daemon.callApp("mcp.signOut", { name: "lamp", account });
+      assert.deepEqual((await lamp()).accounts, []);
+      assert.equal(service.seen.revoked.length > 0, true, "the service is told");
+    } finally {
+      await mitt.daemon.callApp("mcp.remove", { name: "lamp" });
+      await service.close();
+    }
   });
 
   await check("/command runs a plugin's command with its arguments, by its short and its full name", async () => {

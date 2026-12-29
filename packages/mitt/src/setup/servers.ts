@@ -1,5 +1,5 @@
 import { InvalidRequestError, NotFoundError, type AppCall } from "mitt-daemon";
-import type { McpServerTools } from "mitt-daemon/plugins/mcp";
+import type { McpServerSpec } from "mitt-daemon/plugins/mcp";
 import { z } from "zod";
 import { editUserConfig } from "../project/config-file.js";
 import type { Decision, MittConfig, McpRules } from "../project/config.js";
@@ -10,12 +10,14 @@ import { serverName } from "../project/plugins/servers.js";
 import { expandHome } from "../project/paths.js";
 import { configuredPath } from "../project/plugins/sources.js";
 import { mcpAllowed, serverSpec, type McpServer, type Origin } from "../project/plugins.js";
+import { accountSpec } from "../project/plugins/accounts.js";
 import { MCP_PERMISSIONS_SETTING } from "../protocol.js";
+import { standingsOf } from "./accounts.js";
 import { itemsOf, type Item } from "./items.js";
 import { changeSetting, mcpPlaces, openScope, originOf, type Scope } from "./scope.js";
 import { editOff } from "./switches.js";
 import type { ServerView } from "./types.js";
-import { knownServers, serverView } from "./view.js";
+import { serverView } from "./view.js";
 
 /*
  * MCP servers a person adds, changes, checks and decides about. The ones they
@@ -51,7 +53,7 @@ type Table = Record<string, Record<string, unknown>>;
 const serversOf = (scope: Scope): Item<"server">[] => itemsOf(scope.inventory, "server");
 
 /** The server of this name that is used, else the first there is. */
-function serverNamed(scope: Scope, name: string): Item<"server"> {
+export function serverNamed(scope: Scope, name: string): Item<"server"> {
   const named = serversOf(scope).filter(({ part }) => part.name === name);
   const found = named.find((item) => !item.shadowed) ?? named[0];
   if (!found) throw new NotFoundError(`There is no MCP server called ${JSON.stringify(name)} here (any more).`);
@@ -98,7 +100,7 @@ export async function removeServer(call: AppCall, scope: Scope, name: string): P
 
 /** Closes a server as it was, so nothing the person took away keeps running, and has clients told. */
 async function settle(call: AppCall, scope: Scope, origin: Origin, old: McpServer | undefined): Promise<void> {
-  if (old) await call.plugin("mcp.close", { key: serverSpec(old).key });
+  if (old) await Promise.all((await specsOf(call, old)).map(({ key }) => call.plugin("mcp.close", { key })));
   await call.refreshSummary(origin === "project" ? scope.projectId : undefined);
 }
 
@@ -163,18 +165,28 @@ function setMcpRules(config: MittConfig, mcp: McpRules | undefined): void {
   config.permission = Object.values(permission).some((value) => value !== undefined) ? permission : undefined;
 }
 
+/** A server as it is used: as each of those signed in to it, or as nobody in particular. */
+async function specsOf(call: AppCall, server: McpServer): Promise<McpServerSpec[]> {
+  const { accounts } = (await standingsOf(call, [])).of(server);
+  return accounts.length ? accounts.map(({ account }) => accountSpec(server, account)) : [serverSpec(server)];
+}
+
 /**
  * Connects a server now, to see whether it works and what it offers. One that
  * is switched off, or waits for the person, isn't started: its state says so.
+ * One with accounts is asked as each of them.
  */
 export async function checkServer(call: AppCall, scope: Scope, name: string): Promise<ServerView> {
   const item = serverNamed(scope, name);
-  const spec = serverSpec(item.part);
-  const known = async () => (await knownServers(call, [item])).get(spec.key);
-  if (item.offIn || item.shadowed || !mcpAllowed(item.part, scope.trusted)) return serverView(scope, item, await known());
-  const answer = await call.plugin<McpServerTools>("mcp.check", { server: spec });
-  if ("tools" in answer) return serverView(scope, item, { connected: true, tools: answer.tools });
-  return serverView(scope, item, { ...(await known()), connected: false, problem: answer.error });
+  if (!item.offIn && !item.shadowed && mcpAllowed(item.part, scope.trusted)) {
+    await Promise.all((await specsOf(call, item.part)).map((server) => call.plugin("mcp.check", { server })));
+  }
+  return standingView(call, scope, item);
+}
+
+/** One server as it stands now. */
+export async function standingView(call: AppCall, scope: Scope, item: Item<"server">): Promise<ServerView> {
+  return serverView(scope, item, (await standingsOf(call, [item])).of(item.part));
 }
 
 export interface Permit {
@@ -201,8 +213,7 @@ export async function permit(call: AppCall, scope: Scope, asked: Permit): Promis
   if (projectId === undefined) await editUserConfig((config) => setMcpRules(config, change(config.permission?.mcp)));
   else await changeSetting(call, projectId, MCP_PERMISSIONS_SETTING, (value) => change(mcpRulesOf(value)));
   const after = await openScope(call, projectId);
-  const item = serverNamed(after, server);
-  return serverView(after, item, (await knownServers(call, [item])).get(serverSpec(item.part).key));
+  return standingView(call, after, serverNamed(after, server));
 }
 
 function requireEffect({ projectId }: Scope, { server, tool, decision }: Permit, before: McpRulePlaces, after: McpRulePlaces): void {

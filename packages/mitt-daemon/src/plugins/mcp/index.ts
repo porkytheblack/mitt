@@ -9,7 +9,7 @@ import { KnownServers, type KnownServer } from "./known.js";
 import { SignIns } from "./sign-in.js";
 
 export { connectMcpServer, wantsSignIn, type McpServerSpec } from "./connect.js";
-export type { McpAccount } from "./accounts.js";
+export { addressOf, type McpAccount } from "./accounts.js";
 export type { KnownServer, KnownTool } from "./known.js";
 export type { McpClient, SignInStart, SignInState } from "./sign-in.js";
 

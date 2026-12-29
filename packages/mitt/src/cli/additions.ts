@@ -181,7 +181,7 @@ function runLines({ hooks, servers }: Runs): string[] {
     ...servers.map(({ name, runs, transport, lacks, signsIn }) =>
       lacks
         ? `  ${dim(`MCP server ${name} isn't set up: its definition leaves out ${lacks}`)}`
-        : `  ${yellow(transport === "stdio" ? "runs" : "connects to")} MCP server ${name}: ${runs}${signsIn ? dim(signsIn === "yes" ? "  (it wants a sign-in, which Mitt can't do yet)" : "  (it may want a sign-in, which Mitt can't do yet)") : ""}`),
+        : `  ${yellow(transport === "stdio" ? "runs" : "connects to")} MCP server ${name}: ${runs}${signsIn ? dim(signsIn === "yes" ? "  (you sign in to it once it is here)" : "  (it may want you to sign in once it is here)") : ""}`),
   ];
 }
 

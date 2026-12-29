@@ -509,7 +509,7 @@ Mitt reads plugins in Claude Code's format, so a Claude Code plugin works as it 
 }
 ```
 
-A project's `mitt.json` can't set `plugins`, `mcpServers`, `projects` or `off`: its plugins go in `.mitt/plugins/` and its servers in `.mcp.json`, where they wait for you. Mitt never writes to a project's `.mcp.json`. A server you add for one project goes under `"projects"` in your own config, because it may hold keys.
+A project's `mitt.json` can't set `plugins`, `mcpServers`, `mcpClients`, `projects` or `off`: its plugins go in `.mitt/plugins/` and its servers in `.mcp.json`, where they wait for you. Mitt never writes to a project's `.mcp.json`. A server you add for one project goes under `"projects"` in your own config, because it may hold keys.
 
 Skills, commands and agents can be written from a client as well: yours go to `~/.config/mitt/`, a project's to its `.mitt/`. Nothing is deleted: what you remove moves to `~/.config/mitt/removed/`, and a plugin listed from another folder is only taken off the list. Mitt doesn't write through a link in those folders, and doesn't read a project's files through one that leads out of the project.
 
@@ -534,7 +534,24 @@ Paste whatever a page gives you: `owner/repo` (with `#branch`, `@tag` or a folde
 - **Updates** happen when you ask. Mitt says what is new, what would run that doesn't now, and whether the files were changed here. The version you had moves to `~/.config/mitt/removed/`.
 - **Marketplaces** work as in Claude Code: plugins in the same repository, in another one, in a folder of another one, and plugins that only the marketplace describes. Those that come from npm, from an archive or from a command are listed and can't be added.
 
-A server in a plugin can leave something out, such as an address that is yours to fill in. It shows as not set up, and a server of your own with the same name takes its place. Many servers on the web want you to sign in with your browser, which Mitt can't do yet. One that turns Mitt away is asked again after a day, when you check it or when its definition changes, so the rest of the plugin works without a notice at every message. If the service gives out keys, a server of your own with the key in a header does it.
+A server in a plugin can leave something out, such as an address that is yours to fill in. It shows as not set up, and a server of your own with the same name takes its place. One on the web that wants you to [sign in](#signing-in-to-mcp-servers) is left alone until you have, so the rest of the plugin works without a notice at every message.
+
+### Signing in to MCP servers
+
+Many servers on the web want to know who is asking. Settings › MCP servers on the web page shows which. **Sign in** opens the service's own page, where you say what Mitt may do; Mitt never sees your password.
+
+- **Several accounts.** Add as many as you have at a service, and give each a name you would say, such as Work and Home. The agent has the server's tools once and says with every call whose account it is for, which you see on the call and on the card when it asks. It goes by what you said. When it isn't clear and something would be written or sent, it asks you.
+- **Services that only let in apps they know**, such as Slack and Asana. Mitt then asks for an app of your own there. It shows the address to send you back to, `http://localhost:4157/callback`, and takes the client ID and secret. They go to your config, under `"mcpClients"`, and are used for every account you add there. Some let in only apps from a list they keep, as Figma does; there is no signing in to those.
+- **When a sign-in runs out**, Mitt renews it. If the service doesn't allow that, the account shows **Sign in again**. Your other accounts there go on working.
+- **Whose they are.** Accounts are yours, kept with the daemon in files only you can read, and never in a project. They go with the server's address: every plugin and project that brings the same one uses the same accounts, a project's own server only once you have allowed it.
+- **Signing out** deletes the account here and tells the service, where it takes that. An account stays when you remove its server, and the page lists it until you sign out.
+
+A service that gives out keys works without any of this: add it as a server of your own, with the key in a header.
+
+```jsonc
+// ~/.config/mitt/config.json
+{ "mcpClients": { "https://mcp.example.com/mcp": { "clientId": "…", "clientSecret": "…" } } }
+```
 
 ## An agent of your own
 
@@ -545,6 +562,7 @@ Beside the sessions there is one agent that is yours rather than a project's. It
 - **It shows you what there is to choose.** When you have to pick between a few things, fill something in or go through a list, it puts that into the conversation with buttons and fields, and carries on with what you tap. One waits for up to three days. You can always answer in your own words instead.
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **It hands work over with a skill** when one of yours fits: it knows what [your skills and commands](#plugins-skills-commands-and-mcp-servers) are for, and the session gets the instructions of the one it names. Name one yourself, as in "write the release notes with /changelog", and it takes that one.
+- **It knows your services.** What you want from one of your [MCP servers](#signing-in-to-mcp-servers) it has a session do, and says which of your accounts is meant. When one wants you to sign in first, it tells you.
 - **It asks you little.** Its sessions work in [auto mode](#auto-mode). When one still asks to do something, your agent allows it if it belongs to what you asked for, and otherwise puts the question to you in the conversation, with buttons to answer it there. Reading credentials, changing files outside the project, and what your own rules say to ask about always come to you. So does anything that would leave this computer in your name.
 - **It goes a step further.** When the next step is more of what you asked for and can be undone, it may take one by itself and tell you. Otherwise it offers one or two.
 - **Your folders stay yours to open.** It can't start work in a folder that isn't a project yet: open that one yourself.
@@ -769,6 +787,8 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `updates.look { projectId? }`, `updates.open { projectId?, id }`, `updates.take { projectId?, id, at }` | which skills and plugins have something newer where they came from, what it would change, and taking it |
 | `mcp.save { projectId?, name, server, replace? }`, `mcp.remove { projectId?, name }` | your MCP servers, with a project for that one only |
 | `mcp.check { projectId?, name }` | connects a server now and answers how it stands, with its tools; a server that fails is an answer, not an error |
+| `mcp.signIn { projectId?, name, as?, account?, client? }`, `mcp.signInState { id, waitMs? }`, `mcp.finishSignIn { id, url }`, `mcp.cancelSignIn { id }` | signs you in to a server: the page to open, how that stands, finishing it with the address a browser elsewhere ended at, giving it up. `needsClient` in the answer means that the service wants an app of yours, to give in `client`. `account` signs that one in again |
+| `mcp.renameAccount { projectId?, name, account, as }`, `mcp.signOut { projectId?, name, account }`, `mcp.signOutUnused { projectId?, account }` | your accounts at a server, and those whose server is gone |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
 | `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
 | `partner.memory`, `partner.forget { id }` | what it remembers of you |

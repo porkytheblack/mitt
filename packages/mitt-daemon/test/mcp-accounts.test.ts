@@ -129,7 +129,7 @@ test("a token that ran out is renewed once, however many ask", async (t) => {
 });
 
 test("a sign-in that ran out for good is said so, and signing in again keeps the account", async (t) => {
-  const { signIn, tools, whoami, fake, known, accounts } = await harness(t);
+  const { call, spec, signIn, tools, whoami, fake, known, accounts } = await harness(t);
   const ada = await signIn("ada", { as: "Work" });
   await signIn("bea");
   await tools(ada);
@@ -137,6 +137,7 @@ test("a sign-in that ran out for good is said so, and signing in again keeps the
   await assert.rejects(whoami(ada), /lamp wants the person to sign in again/);
   assert.ok((await known(ada)).signInAt);
   assert.ok("signIn" in (await tools(ada)));
+  assert.ok("signIn" in (await call<McpServerTools>("check", { server: spec(ada) })), "asked anew it says the same");
 
   const again = await signIn("ada", { account: ada.id });
   assert.equal(again.id, ada.id);
@@ -234,6 +235,21 @@ test("a service that only lets in apps it knows takes one of the person's own", 
   fake.expire();
   assert.equal(await whoami(ada), "You are ada.", "the app is named when the token is renewed too");
 });
+
+for (const ownWords of [false, true]) {
+  test(`a service that refuses is put in words${ownWords ? ", also when it says no with a 200 and codes of its own" : ""}`, async (t) => {
+    const app = { id: "app-1", secret: "app-secret-123456" };
+    const { fake, begin, signIn, state, tools, known } = await harness(t, { registers: false, app, ownWords });
+    const { id, url } = await begin({ client: { clientId: app.id, clientSecret: "not-it" } });
+    assert.match(await fake.signIn(url, "ada"), /lamp doesn(?:'|&#39;)t know this app, or its secret isn(?:'|&#39;)t right/);
+    assert.deepEqual(await state(id), { state: "failed", problem: "lamp doesn't know this app, or its secret isn't right." });
+
+    const ada = await signIn("ada", { client: { clientId: app.id, clientSecret: app.secret } });
+    fake.expire(true);
+    assert.ok("signIn" in (await tools(ada)));
+    assert.ok((await known(ada)).signInAt, "its sign-in has run out, which isn't a failure that passes");
+  });
+}
 
 test("another program on the port is stepped around, unless the service has to know the address", async (t) => {
   const { fake, call, begin, whoami, tools, state, port } = await harness(t);

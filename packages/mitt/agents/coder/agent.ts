@@ -52,10 +52,12 @@ export default defineAgent({
     const run = await runContext(ctx);
     const { ws, branch, config, mode, catalogue, trusted, scratch, kit: { kit } } = run;
     const waiting = catalogue.mcp.filter((server) => !mcpAllowed(server, trusted)).map((server) => server.name);
+    const { signIns, accounts } = await run.mcp();
     return mittPrompt(ws, config, mode, {
       kit: { role: kit.role, off: kit.off, needs: await lookForNeeds(kit.needs, ws.computer) },
       waiting,
-      signIns: (await run.mcp()).signIns,
+      signIns,
+      accounts,
       scratch,
       branch,
       browser: Boolean(await run.browser()),

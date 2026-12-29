@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { discoverOAuthServerInfo, exchangeAuthorization, extractWWWAuthenticateParams, registerClient, startAuthorization, type OAuthServerInfo } from "@modelcontextprotocol/sdk/client/auth.js";
+import { InvalidClientError, OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { checkResourceAllowed, resourceUrlFromServerUrl } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
@@ -181,7 +182,8 @@ export class SignIns {
       try {
         pending.now = { state: "done", account: await this.exchange(pending, answer) };
       } catch (error) {
-        pending.now = { state: "failed", problem: wordsOf(error) };
+        const { name } = pending.request;
+        pending.now = { state: "failed", problem: error instanceof InvalidClientError ? `${name} doesn't know this app, or its secret isn't right.` : error instanceof OAuthError ? `${name} refused: ${wordsOf(error)}` : wordsOf(error) };
       }
       pending.settle();
       // Not before the page that this is the answer to has been sent.

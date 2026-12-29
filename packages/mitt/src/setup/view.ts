@@ -3,22 +3,26 @@ import type { McpServerState } from "mitt-daemon/plugins/mcp";
 import { hash } from "../project/trust.js";
 import { hooksTrustItem, loadHooks, type HookSet } from "../project/hooks.js";
 import { mcpServerDecision, mcpToolDecision, type McpDecision } from "../project/mcp-permissions.js";
-import { catalogueOf, hookSources, invocableSkills, mcpAllowed, serverSecrets, serverSpec, type McpServer, type Origin } from "../project/plugins.js";
+import { catalogueOf, hookSources, invocableSkills, mcpAllowed, serverSecrets, type McpServer, type Origin } from "../project/plugins.js";
+import { takesAccounts } from "../project/plugins/accounts.js";
 import { maskedArgs, maskedLine, maskedUrl } from "../project/masked.js";
 import { makeRedactor } from "../project/redact.js";
 import type { Inventory } from "../project/plugins/inventory.js";
 import { readProvenance } from "../project/plugins/provenance.js";
+import { standingsOf, type Standing } from "./accounts.js";
 import { sourceOf } from "./additions/incoming.js";
 import { itemsOf, type AnyItem, type Item } from "./items.js";
 import { mcpPlaces, type Scope } from "./scope.js";
-import type { AgentView, CommandView, HookView, Placed, PluginView, ServerState, ServerView, Setup, SkillView, ToolView } from "./types.js";
+import type { AccountView, AgentView, CommandView, HookView, Placed, PluginView, ServerState, ServerView, Setup, SkillView, ToolView } from "./types.js";
 
 /** Everything a scope holds, as clients see it. No server is started for it: what is known of one is what it last said. */
 export async function setupOf(call: AppCall, scope: Scope): Promise<Setup> {
   const { inventory, projectId, root } = scope;
   const hooks = await loadHooks(root, hookSources(catalogueOf(inventory)));
   const servers = itemsOf(inventory, "server");
-  const [known, sources] = await Promise.all([knownServers(call, servers), sourcesOf(inventory)]);
+  const [standings, sources] = await Promise.all([standingsOf(call, servers), sourcesOf(inventory)]);
+  const views = servers.map((item) => serverView(scope, item, standings.of(item.part)));
+  const used = new Set(views.flatMap(({ accounts = [] }) => accounts.map(({ id }) => id)));
   return {
     ...(projectId === undefined ? {} : { projectId }),
     ...(root === undefined ? {} : { root }),
@@ -31,7 +35,8 @@ export async function setupOf(call: AppCall, scope: Scope): Promise<Setup> {
     })),
     plugins: pluginViews(scope, hooks).map(sources),
     hooks: hookViews(hooks, scope.trusted),
-    servers: servers.map((item) => serverView(scope, item, known.get(serverSpec(item.part).key))),
+    servers: views,
+    unusedAccounts: standings.accounts.filter(({ id }) => !used.has(id)).map(({ id, name, url }) => ({ id, name, url: maskedUrl(url) })),
     problems: [...new Set([...inventory.problems, ...hooks.problems])],
   };
 }
@@ -126,21 +131,19 @@ const decided = ({ decision, from }: McpDecision): Pick<ToolView, "decision" | "
   ...(from && from !== "kit" ? { set: from === "user" ? "user" : "project" } : {}),
 });
 
-/** What the daemon knows of these servers, by the key it knows each under. */
-export async function knownServers(call: AppCall, items: ReadonlyArray<Item<"server">>): Promise<ReadonlyMap<string, McpServerState>> {
-  const keys = items.map(({ part }) => serverSpec(part).key);
-  const { servers } = await call.plugin<{ readonly servers: ReadonlyArray<McpServerState> }>("mcp.known", { keys });
-  return new Map(servers.map((state) => [state.key, state]));
-}
-
 /** Why a server that turned Mitt away can't be used, in words that say what to do. */
 const signInProblem = ({ http }: McpServer): string =>
-  Object.keys(http?.headers ?? {}).length > 0
-    ? "It didn't take the key it was given. Look at the headers in its definition."
-    : "It wants you to sign in, which Mitt can't do yet. If the service gives out keys, a server of your own with that key in a header works.";
+  Object.keys(http?.headers ?? {}).length > 0 ? "It didn't take the key it was given. Look at the headers in its definition." : "It wants you to sign in.";
+
+/** How a server that may be used stands, by what is known of it. */
+const stateOf = (known: Partial<McpServerState>): AccountView["state"] => (known.signInAt !== undefined ? "sign-in" : known.problem ? "failed" : known.connected ? "connected" : "idle");
+
+/** One for all of a server's accounts: it works when one of them does. */
+const together = (states: ReadonlyArray<AccountView["state"]>): AccountView["state"] =>
+  (["connected", "idle", "failed", "sign-in"] as const).find((state) => states.includes(state))!;
 
 /** One server: how it starts with its secrets left out, how it stands, and what happens when its tools are called. */
-export function serverView(scope: Scope, item: Item<"server">, known: Partial<McpServerState> = {}): ServerView {
+export function serverView(scope: Scope, item: Item<"server">, standing: Standing): ServerView {
   const server = item.part;
   const { stdio, http } = server;
   const places = mcpPlaces(scope);
@@ -148,12 +151,24 @@ export function serverView(scope: Scope, item: Item<"server">, known: Partial<Mc
   const whole = mcpServerDecision(places, server.name);
   // A server can quote what it was given back, in a failure or in what it says of a tool.
   const redact = makeRedactor(serverSecrets(server));
+  const accounts = standing.accounts.map(({ account: { id, name, signedInAt }, state: known }): AccountView => {
+    const state = stateOf(known);
+    return { id, name, signedInAt, state, ...(state === "sign-in" ? { problem: "Its sign-in has run out." } : state === "failed" ? { problem: redact(known.problem!) } : {}) };
+  });
+  // With accounts it is used as them, and what it said to nobody in particular no longer counts.
+  const known = standing.accounts.length ? standing.accounts.map(({ state }) => state) : [standing.server];
+  const tools = toolsOf(known);
   // One says of itself that it wants a sign-in; most only say so when they are asked.
-  const signIn = known.signInAt !== undefined || (server.signsIn === true && !known.tools);
-  // One can run and still not say what it offers: that is a failure too, until it does.
+  const works = accounts.length ? together(accounts.map(({ state }) => state)) : server.signsIn && !tools ? "sign-in" : stateOf(standing.server);
   // A plugin that is off doesn't bring one that is on.
   const alsoFrom = [...new Set(item.copies.flatMap(({ part: { plugin }, offIn }) => (plugin && plugin !== server.plugin && (item.offIn || !offIn) ? [plugin] : [])))];
-  const state: ServerState = item.offIn ? "off" : server.lacks ? "lacking" : !allowed ? "waiting" : signIn ? "sign-in" : known.problem ? "failed" : known.connected ? "connected" : "idle";
+  const state: ServerState = item.offIn ? "off" : server.lacks ? "lacking" : !allowed ? "waiting" : works;
+  // One can run and still not say what it offers: that is a failure too, until it does.
+  const problem =
+    state === "lacking" ? `Its definition leaves out ${server.lacks}.`
+    : state === "sign-in" ? (accounts.length ? "You have to sign in again." : signInProblem(server))
+    : state === "failed" ? redact(known.find(({ problem }) => problem)!.problem!)
+    : undefined;
   return {
     ...placed(item),
     ...(stdio
@@ -163,11 +178,12 @@ export function serverView(scope: Scope, item: Item<"server">, known: Partial<Mc
     allowed,
     ...(allowed ? {} : { trustKey: server.key }),
     state,
-    ...(state === "failed" ? { problem: redact(known.problem!) } : state === "sign-in" ? { problem: signInProblem(item.part) } : state === "lacking" ? { problem: `Its definition leaves out ${server.lacks}.` } : {}),
+    ...(problem === undefined ? {} : { problem }),
+    ...(takesAccounts(server) ? { takesAccounts: true, accounts } : {}),
     ...(whole ? { decision: whole.decision } : {}),
-    ...(known.tools
+    ...(tools
       ? {
-          tools: known.tools.map(({ name, description, annotations }): ToolView => {
+          tools: tools.map(({ name, description, annotations }): ToolView => {
             const readOnly = annotations?.readOnlyHint === true;
             return {
               name,
@@ -180,4 +196,13 @@ export function serverView(scope: Scope, item: Item<"server">, known: Partial<Mc
         }
       : {}),
   };
+}
+
+/** The tools a server has for any of its accounts, each once; undefined while none has said. */
+function toolsOf(known: ReadonlyArray<Partial<McpServerState>>): McpServerState["tools"] {
+  const listed = known.flatMap(({ tools }) => (tools ? [tools] : []));
+  if (!listed.length) return undefined;
+  const byName = new Map<string, (typeof listed)[number][number]>();
+  for (const tool of listed.flat()) if (!byName.has(tool.name)) byName.set(tool.name, tool);
+  return [...byName.values()];
 }

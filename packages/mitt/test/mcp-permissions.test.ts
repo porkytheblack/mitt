@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import type { McpServerTools } from "mitt-daemon/plugins/mcp";
+import type { McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
 import type { Host } from "../agents/coder/host.js";
 import { LiveSettings } from "../agents/coder/live.js";
 import { mcpTools } from "../agents/coder/tools/mcp.js";
@@ -134,7 +134,8 @@ describe("the MCP tools a run is offered", () => {
     const called: string[] = [];
     const host = {
       keepsMcp: true,
-      mcpTools: async () => [listed],
+      mcpAccounts: async () => [],
+      mcpTools: async (specs: ReadonlyArray<McpServerSpec>) => specs.map(({ key }) => ({ ...listed, key })),
       mcpCall: async (_key: string, tool: string) => (called.push(tool), { content: [{ type: "text" as const, text: `with ${TOKEN}` }] }),
     } as unknown as Host;
     const live = new LiveSettings({ mode, config: {}, mcp: start }, async () => settings);

@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { homePath, plural } from "@/lib/describe";
 import { useKits } from "@/lib/kits";
 import { joinCommand } from "@/lib/servers";
-import type { Decision, ServerView, Setup, SetupState, ToolView } from "@/lib/setup";
+import { useSignIn } from "@/lib/sign-in";
+import type { AccountView, Decision, ServerView, Setup, SetupState, ToolView } from "@/lib/setup";
 import type { Project } from "@/lib/types";
 import { Mitt } from "../mitt/Mitt";
 import { Segmented, Unfold, type Segment } from "../motion";
@@ -13,10 +14,15 @@ import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Switch } from "../ui/Switch";
 import { useTray } from "../ui/Tray";
+import { Accounts, UnusedAccounts, type AccountActions } from "./Accounts";
 import { DecisionChoice, Group, Line, listed, Nothing, Problem, useSaving } from "./parts";
 import { ServerTray } from "./ServerTray";
+import { SignInTray } from "./SignInTray";
 
 const targetOf = (server: ServerView) => server.url ?? joinCommand([server.command ?? "", ...(server.args ?? [])].map(homePath));
+
+/** Not all of its accounts work: some want to be signed in again. */
+const someRunOut = ({ state, accounts = [] }: ServerView): boolean => state !== "sign-in" && accounts.some((account) => account.state === "sign-in");
 
 function StateOf({ server, busy }: { server: ServerView; busy: boolean }) {
   const tools = server.tools ? `${plural(server.tools.filter((tool) => tool.decision !== "deny").length, "tool")}` : undefined;
@@ -29,7 +35,7 @@ function StateOf({ server, busy }: { server: ServerView; busy: boolean }) {
     case "lacking":
       return <span className="pill">Not set up</span>;
     case "sign-in":
-      return <span className="pill" data-tone="sun">Wants a sign-in</span>;
+      return <span className="pill" data-tone="sun">{server.accounts?.length ? "Sign in again" : "Wants a sign-in"}</span>;
     case "failed":
       return <span className="pill" data-tone="bad">{server.transport === "http" ? "Can't connect" : "Didn't start"}</span>;
     case "connected":
@@ -98,6 +104,7 @@ function Tools({ server, onPermit }: { server: ServerView; onPermit: (tool: stri
 }
 
 interface ServerActions {
+  readonly accounts: AccountActions;
   readonly kitTitle: (id: string) => string;
   /** The one that is used of those with this name. */
   readonly usedFor: (name: string) => ServerView | undefined;
@@ -128,6 +135,8 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
     });
   const items: MenuItem[] = [
     ...(server.on && !server.shadowed && server.allowed && server.state !== "lacking" ? [{ label: server.tools ? "Connect again" : "Connect now", icon: "refresh", run: connect } as const] : []),
+    // Most say that they want one. The rest work without, and may have more to give with one.
+    ...(server.takesAccounts && server.on && !server.shadowed && server.allowed && !server.accounts?.length ? [{ label: "Sign in", icon: "plug", run: () => actions.accounts.signIn(server) } as const] : []),
     ...(server.editable
       ? ([
           { label: "Change it", icon: "pencil", run: () => actions.edit(server) },
@@ -136,6 +145,8 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       : []),
   ];
   const names = server.env ?? server.headers ?? [];
+  const usable = server.on && !server.shadowed && server.allowed;
+  const signedIn = usable && Boolean(server.accounts?.length);
   const plugins = [...(server.plugin ? [server.plugin] : []), ...(server.alsoFrom ?? [])];
   const instead = server.shadowed ? actions.usedFor(server.name) : undefined;
   return (
@@ -147,6 +158,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
             <span className="set-label">
               {server.name}
               <StateOf server={server} busy={connecting} />
+              {usable && someRunOut(server) ? <span className="pill" data-tone="sun">Sign in again</span> : null}
             </span>
             <span className="set-note mono">{targetOf(server)}</span>
           </span>
@@ -158,6 +170,7 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
       <Problem>{problem}</Problem>
       <Unfold open={open}>
         <div className="thing-more">
+          {signedIn ? <Accounts server={server} projectId={projectId} actions={actions.accounts} onServer={actions.putServer} /> : null}
           {server.shadowed ? (
             <p className="set-empty">
               Mitt uses another server called {server.name}
@@ -180,12 +193,20 @@ function ServerCard({ server, projectId, open, onOpen, actions }: { server: Serv
           ) : server.state === "lacking" ? (
             <p className="set-empty">{server.problem}{server.editable ? "" : " Add a server of your own with the same name to use it."}</p>
           ) : server.state === "sign-in" ? (
-            <div className="thing-ask">
-              <p>{server.problem}</p>
-              <button type="button" className="button small" onClick={connect}>
-                Try again
-              </button>
-            </div>
+            signedIn ? null : (
+              <div className="thing-ask">
+                <p>{server.problem}</p>
+                {server.takesAccounts ? (
+                  <button type="button" className="button small primary" onClick={() => actions.accounts.signIn(server)}>
+                    Sign in
+                  </button>
+                ) : (
+                  <button type="button" className="button small" onClick={connect}>
+                    Try again
+                  </button>
+                )}
+              </div>
+            )
           ) : server.state === "failed" ? (
             <div className="thing-ask">
               <pre className="thing-problem">{server.problem ?? "It stopped before it answered."}</pre>
@@ -215,11 +236,40 @@ export function ServersSection({ state, projectId, project }: { state: SetupStat
   const tray = useTray("server");
   const { titleOf } = useKits(projectId);
   const servers = setup?.servers ?? [];
+  // What came in while a sign-in was open stays.
+  const latest = useRef(setup);
+  latest.current = setup;
+  const putServer = useCallback((server: ServerView) => void (latest.current && put({ ...latest.current, servers: latest.current.servers.map((item) => (item.id === server.id ? server : item)) })), [put]);
+  const signIn = useSignIn(
+    projectId,
+    useCallback(
+      async (name: string) => {
+        const server = await api.checkServer(projectId, name);
+        putServer(server);
+        return server;
+      },
+      [projectId, putServer],
+    ),
+  );
+  const signInTray = useTray("sign-in");
+  const accounts: AccountActions = {
+    signIn: (server: ServerView, account?: AccountView) => {
+      const { now } = signIn;
+      // One that waits for the person is still open.
+      if (!(now?.server === server.id && now.account?.id === account?.id && now.step.at === "page")) void signIn.begin(server, account);
+      signInTray.show(document.querySelector<HTMLElement>(`[data-row="${CSS.escape(server.id)}"] .thing-main`));
+    },
+    name: (server) => {
+      signIn.name(server);
+      signInTray.show(document.querySelector<HTMLElement>(`[data-row="${CSS.escape(server.id)}"] .thing-main`));
+    },
+  };
   const actions: ServerActions = {
+    accounts,
     kitTitle: titleOf,
     usedFor: (name) => servers.find((server) => server.name === name && server.on && !server.shadowed),
     put,
-    putServer: (server) => setup && put({ ...setup, servers: setup.servers.map((item) => (item.id === server.id ? server : item)) }),
+    putServer,
     edit: (server, from) => {
       setEditing(server);
       tray.show(from);
@@ -280,6 +330,8 @@ export function ServersSection({ state, projectId, project }: { state: SetupStat
           {listOf(ofKit)}
         </Group>
       ) : null}
+      <UnusedAccounts accounts={setup?.unusedAccounts ?? []} projectId={projectId} onSetup={put} />
+      <SignInTray tray={signInTray} signIn={signIn} server={servers.find(({ id }) => id === signIn.now?.server)} projectId={projectId} onServer={putServer} />
       <ServerTray tray={tray} editing={editing} projectId={projectId} project={projectId ? project?.name : undefined} onSaved={saved} />
     </>
   );

@@ -61,6 +61,12 @@ function mcp({ called, results }: DemoTurn): DemoStep {
   return say(`Results: ${results.map((result) => result.slice(0, 200)).join(" | ")}`);
 }
 
+/** Two of the person's accounts at one MCP server, and a third there isn't. */
+function accounts({ called, results }: DemoTurn): DemoStep {
+  const who = ["Work", "Home", "Nobody"][called.length];
+  return who ? call("mcp__lamp__whoami", { account: who }) : say(`Results: ${results.map((result) => result.slice(0, 200)).join(" | ")}`);
+}
+
 /**
  * Breaks sum and says it's done; once Mitt's own check run sends it back,
  * fixes it. For the checks Mitt runs after a turn changes files.
@@ -213,7 +219,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, verify, commits, shell, reply, look, deliver, expect: expected, attached, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, verify, commits, shell, reply, look, deliver, expect: expected, attached, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {
