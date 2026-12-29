@@ -210,6 +210,15 @@ export const callOf = (approval: Approval): ToolItem => ({
   approval,
 });
 
+/**
+ * What sessions other than the one these items are of wait for, as calls.
+ * One just answered here is known here, though the daemon may not have said so yet.
+ */
+export function askedElsewhere(approvals: Iterable<Approval>, items: ReadonlyArray<Item>, sessionId: string | null): ToolItem[] {
+  const here = new Set(items.map((item) => (item.kind === "tool" ? item.approval?.id : undefined)));
+  return [...approvals].filter(({ id, conversationId }) => conversationId !== sessionId && !here.has(id)).map(callOf);
+}
+
 /** Puts approvals that are still open on the tool calls they hold (a suspended run's, after a reload). */
 export function withApprovals(items: ReadonlyArray<Item>, approvals: ReadonlyArray<Approval>): Item[] {
   const next = items.slice();

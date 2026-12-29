@@ -246,7 +246,7 @@ export const REELS: Record<Mood, Reel> = {
         f(90, { thumb: "hold", prop: "hammer", beat: deep * 10 + 2, mouth: "flat", stand: -4, squash: 2, tilt: -2 }),
         f(170, { thumb: "hold", prop: "hammer", beat: deep * 10 + 2, mouth: "flat", stand: -2, tilt: -1 }),
       ]),
-      f(1_000, { thumb: "hi", prop: "hammer", beat: 20, eyes: "squint", mouth: "flat", stand: -4, tilt: -2 }),
+      f(910, { thumb: "hi", prop: "hammer", beat: 20, eyes: "squint", mouth: "flat", stand: -4, tilt: -2 }),
       f(70, { thumb: "out", prop: "hammer", beat: 21, eyes: "squint" }), f(150, { thumb: "hold", prop: "hammer", beat: 22, eyes: "shut", stand: -2 }),
       f(1_000, { thumb: "up", eyes: "happy", mouth: "grin", prop: "sparkle", beat: 2 }),
     ]),

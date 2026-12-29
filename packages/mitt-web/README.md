@@ -40,6 +40,7 @@ pnpm typecheck && pnpm lint && pnpm test
 | `components/partner`, `lib/partner.ts` | The conversation with your own agent, at `/mitt`: what you two say to each other, the files and questions that come with it, what it is doing, and the sessions at work for it. |
 | `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
 | `components/mitt`, `lib/mitt` | The glove. |
+| `components/saver`, `lib/savers`, `lib/sound` | The scenes that fill the screen while the agent works, and their music. |
 | `components/ui`, `components/motion` | What every part is made of: trays, menus, tiles, switches; things that fold, swap and travel. |
 | `lib` | Everything without markup: the API, a conversation and its timeline, what `/` and `@` offer, what may be changed in Settings. |
 | `app/styles` | One stylesheet for each part. Colours, type and curves are in `tokens.css`, movement in `motion.css`. |
@@ -100,6 +101,36 @@ A story is a longer thing it does while you wait. Each has one reason, something
 They are kept rare on purpose, since a surprise that comes every time is a loading animation. A reason mostly comes to nothing. After one story there is none for 25 minutes, and the same one doesn't come back for 20 hours, whichever session you are in. None starts while you type or look at another window, and a question for you ends one at once.
 
 `lib/mitt/stories.ts` has the stories, their words and how rare they are, `lib/mitt/cues.ts` what in a run gives rise to them, and `lib/mitt/life.ts` sees one through. A new one needs an entry in `STORIES` and a reel.
+
+## Agent savers
+
+Work that takes hours needn't be watched as text. An agent saver gives the whole screen to a scene the glove is about in, and the work changes the scene.
+
+| Scene | What is to be seen | What the work does |
+| --- | --- | --- |
+| **The long way round** | A steam train through seven countries, from one evening to the next | The whistle goes for every step |
+| **Rain on the roofs** | A city at night, and somebody who sells noodles up there | Somebody puts a lamp on for every step |
+| **Down there** | A yellow submarine, from the reef to where the fish bring their own lamps | A light more swims along for every step |
+| **The long build** | A tower up through the clouds and out of the sky | Every file changed is another floor |
+| **Small worlds** | Seven little planets, each with somebody living on it | Something grows for every file changed |
+| **The works** | A machine for marbles across a whole wall, playing along | Every step lets a marble go |
+
+- **It comes when nobody is there.** After 3 minutes without a touch while the agent works, or at once with `/saver`. Started by hand it also takes the browser's full screen and keeps the display awake.
+- **A question comes to the middle.** The scene goes dim, the glove leaves it to stand on the card, and <kbd>Y</kbd>, <kbd>N</kbd> and <kbd>A</kbd> answer as they do over the message box. A question of any other session comes up too, with its name.
+- **It ends when the work does**, once it has said how that went. <kbd>Esc</kbd> ends it before, and never stops the work or answers a question. With no question up, any other key does the same.
+- **Arrows change the scene, <kbd>M</kbd> the music.** Moving the pointer shows what the work is at. The glove can be pressed.
+
+Settings → Appearance says when one comes on, which, and when it plays.
+
+A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
+
+### What is heard
+
+The music is written while it plays, so there is no loop to get tired of and no file to load. `lib/sound/tunes.ts` writes it bar by bar: chords that go where chords like to go, a small tune thought of for each part and then turned over, answered or left out, and players that come and go. More of them play while much is being done. `lib/sound/band.ts` plays it with what the browser has, and each scene has a key, a tempo, instruments and air of its own (`MANNERS`).
+
+What is seen and what is heard have one clock. The hammer falls on the beat because its reel is played a little faster or slower (`RHYTHM`), marbles land on theirs, and a whistle or a bubble waits for the next sixteenth and takes a note of the chord that sounds. A scene only says what happened (`Noise`), and the band decides how that sounds.
+
+A browser plays nothing before the page was touched, and by default there is music only in a saver you started yourself.
 
 ## What it can't do
 

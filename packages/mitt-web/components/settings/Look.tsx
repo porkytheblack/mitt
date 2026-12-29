@@ -1,15 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRef, useState } from "react";
 import type { Alerts } from "@/lib/alerts";
 import { GLOVES, type Glove, type GloveId } from "@/lib/mitt/gloves";
 import type { Mood } from "@/lib/mitt/moods";
 import { usePreference, type Theme } from "@/lib/preferences";
+import type { SaverId } from "@/lib/savers/savers";
 import { Mitt } from "../mitt/Mitt";
 import { Unfold } from "../motion";
 import { Icon } from "../ui/Icon";
 import { Switch } from "../ui/Switch";
 import { Group, Line } from "./parts";
+
+const SaverSettings = dynamic(() => import("./Savers").then(({ SaverSettings }) => SaverSettings), { ssr: false });
 
 const THEMES: ReadonlyArray<{ readonly value: Theme; readonly label: string; readonly about: string }> = [
   { value: "light", label: "Light", about: "A clear day" },
@@ -78,12 +82,15 @@ export function LookSection({
   glove,
   onGlove,
   alerts,
+  onSaver,
 }: {
   theme: Theme;
   onTheme: (theme: Theme) => void;
   glove: "on" | "off";
   onGlove: (glove: "on" | "off") => void;
   alerts: Alerts;
+  /** Puts a saver on now: this one, or the next. */
+  onSaver: (scene?: SaverId) => void;
 }) {
   // It says hello when it is let in, and goes to sleep when it isn't wanted.
   const [mood, setMood] = useState<Mood>(glove === "on" ? "idle" : "sleep");
@@ -150,6 +157,7 @@ export function LookSection({
           </div>
         </Unfold>
       </Group>
+      <SaverSettings onSaver={onSaver} />
       <Group title="When you're elsewhere">
         <Line label="Tell me when Mitt needs me" about={alerts.problem ? NO_ALERTS[alerts.problem] : "A notification when a session waits for your answer or is done, while you're in another window."}>
           <Switch on={alerts.on} label="Tell me when Mitt needs me" onChange={alerts.turn} disabled={alerts.problem === "none"} />

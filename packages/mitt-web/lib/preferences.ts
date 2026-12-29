@@ -24,6 +24,10 @@ export const PREFERENCES = {
   glove: { key: "mitt:glove", attribute: "data-glove", fallback: "mitt" },
   /** Whether the system's notifications tell what happens while the page is out of sight. */
   alerts: { key: "mitt:alerts", attribute: "data-alerts", fallback: "off" },
+  /** After how many minutes a saver comes on by itself, which one, and when it plays: see lib/savers. */
+  saver: { key: "mitt:saver", attribute: "data-saver", fallback: "3" },
+  scene: { key: "mitt:scene", attribute: "data-scene", fallback: "any" },
+  music: { key: "mitt:music", attribute: "data-music", fallback: "asked" },
 } as const;
 
 export function resolveTheme(theme: Theme): "light" | "dark" {
@@ -43,6 +47,9 @@ const onGlove = onAttribute(PREFERENCES.glove.attribute);
 export const useShownTheme = (): "light" | "dark" =>
   useSyncExternalStore(onTheme, () => (document.documentElement.getAttribute(PREFERENCES.theme.attribute) === "dark" ? "dark" : "light"), () => "light");
 
+/** What is chosen now, for what asks only now and then. */
+export const preferenceNow = (name: keyof typeof PREFERENCES): string => document.documentElement.getAttribute(PREFERENCES[name].attribute) ?? PREFERENCES[name].fallback;
+
 /** The glove the person chose, wherever one is on the page. */
 export const gloveNow = (): Glove => gloveOf(document.documentElement.getAttribute(PREFERENCES.glove.attribute));
 export const useGlove = (): Glove => useSyncExternalStore(onGlove, gloveNow, () => gloveOf(undefined));
@@ -58,6 +65,9 @@ d.setAttribute("data-zen",s.getItem("${PREFERENCES.zen.key}")||"${PREFERENCES.ze
 d.setAttribute("data-mitt",s.getItem("${PREFERENCES.mitt.key}")||"${PREFERENCES.mitt.fallback}");
 d.setAttribute("data-glove",s.getItem("${PREFERENCES.glove.key}")||"${PREFERENCES.glove.fallback}");
 d.setAttribute("data-alerts",s.getItem("${PREFERENCES.alerts.key}")||"${PREFERENCES.alerts.fallback}");
+d.setAttribute("data-saver",s.getItem("${PREFERENCES.saver.key}")||"${PREFERENCES.saver.fallback}");
+d.setAttribute("data-scene",s.getItem("${PREFERENCES.scene.key}")||"${PREFERENCES.scene.fallback}");
+d.setAttribute("data-music",s.getItem("${PREFERENCES.music.key}")||"${PREFERENCES.music.fallback}");
 var p=s.getItem("${PREFERENCES.panel.key}");if(!p||p==="open")p=innerWidth<1180?"closed":"${PREFERENCES.panel.fallback}";
 d.setAttribute("data-panel",p);}catch(e){}})();`;
 

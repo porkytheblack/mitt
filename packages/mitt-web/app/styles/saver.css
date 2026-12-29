@@ -1,0 +1,346 @@
+/* What is on the whole screen while the agent works: a scene, and over it what
+   the person is asked or wants to know. Always in the dark theme's colours,
+   as the scenes are pictures of their own and not part of the page. */
+
+.saver {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: clip;
+  background: #0d0f1a;
+  color: var(--text);
+  outline: none;
+  cursor: none;
+}
+
+.saver[data-near] {
+  cursor: default;
+}
+
+/* Once the scene is over all of it, the page needn't be painted. */
+.shell[inert] {
+  visibility: hidden;
+  transition: visibility 0s 1s;
+}
+
+.saver-scene {
+  position: absolute;
+  left: 0;
+  top: 0;
+  image-rendering: pixelated;
+  touch-action: manipulation;
+}
+
+.saver-shade {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(8, 9, 16, 0.72), rgba(8, 9, 16, 0.46));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.7s ease;
+}
+
+.saver-shade[data-on] {
+  opacity: 1;
+}
+
+/* Words stand on it then, and no card. */
+.saver-shade[data-on="ending"] {
+  background: radial-gradient(circle at center, rgba(8, 9, 16, 0.9), rgba(8, 9, 16, 0.62));
+}
+
+/* ── What it is ───────────────────────────────────────────────────────────── */
+
+.saver-title {
+  position: absolute;
+  left: max(34px, env(safe-area-inset-left));
+  top: max(28px, env(safe-area-inset-top));
+  display: grid;
+  gap: 3px;
+  max-width: min(440px, 80vw);
+  padding: 12px 18px 13px;
+  border-radius: 16px;
+  background: rgba(14, 15, 24, 0.55);
+  color: #fff;
+  opacity: 0;
+  translate: 0 -8px;
+  pointer-events: none;
+  transition: opacity 0.6s ease, translate 0.6s var(--glide);
+}
+
+.saver-title[data-on] {
+  opacity: 1;
+  translate: 0 0;
+  transition-delay: 0.35s;
+}
+
+.saver-title h2 {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 25px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.saver-title p {
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* ── What it needs ────────────────────────────────────────────────────────── */
+
+.saver-middle {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.saver-middle > * {
+  grid-area: 1 / 1;
+}
+
+.saver-ask {
+  position: relative;
+  width: min(560px, 100%);
+}
+
+.saver-ask[data-on],
+.saver-card {
+  pointer-events: auto;
+}
+
+/* It stands on the card, over the end of it where nothing is written. */
+.saver-asker {
+  position: absolute;
+  z-index: 4;
+  right: 26px;
+  bottom: calc(100% - 41px);
+  pointer-events: none;
+}
+
+.saver-asker > .mitt {
+  animation: saver-up 0.7s var(--spring) backwards;
+}
+
+@keyframes saver-up {
+  from {
+    opacity: 0;
+    transform: translateY(70px);
+  }
+}
+
+.saver .ask-count {
+  margin-bottom: 12px;
+}
+
+.saver .ask-card {
+  padding: 22px;
+  border-radius: 26px;
+}
+
+.saver-card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  width: min(460px, 100%);
+  padding: 18px 26px 24px;
+  border-radius: 26px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-tray);
+  text-align: center;
+  animation: ask-in 0.46s var(--spring);
+}
+
+.saver-card h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.saver-letter {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.saver-end {
+  display: grid;
+  justify-items: center;
+  max-width: min(560px, 100%);
+  color: #fff;
+  text-align: center;
+}
+
+.saver-end > .mitt {
+  animation: saver-up 0.7s var(--spring) backwards;
+}
+
+.saver-end h2 {
+  margin-top: 8px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 44px;
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.saver-end p {
+  overflow-wrap: anywhere;
+}
+
+.saver-about {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* ── How it goes ──────────────────────────────────────────────────────────── */
+
+.saver-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 9px 8px 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-raised) 92%, transparent);
+  box-shadow: var(--shadow-tray);
+  opacity: 0;
+  translate: -50% 14px;
+  visibility: hidden;
+  transition: opacity 0.25s ease, translate 0.45s var(--spring), visibility 0s 0.25s;
+}
+
+.saver-bar[data-on],
+.saver-bar:has(:focus-visible) {
+  opacity: 1;
+  translate: -50% 0;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.saver-work {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.saver-doing {
+  overflow: hidden;
+  max-width: 420px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+
+.saver-count {
+  flex-shrink: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-3);
+}
+
+.saver-does {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.saver-does > .button {
+  margin-left: 6px;
+}
+
+@media (max-width: 720px) {
+  .saver-title {
+    left: 14px;
+    top: max(14px, env(safe-area-inset-top));
+  }
+
+  .saver-title h2 {
+    font-size: 21px;
+  }
+
+  .saver-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    width: calc(100vw - 28px);
+    padding: 12px 12px 10px 18px;
+    border-radius: 24px;
+  }
+
+  .saver-work {
+    justify-content: space-between;
+  }
+
+  .saver-does > .button {
+    margin-left: auto;
+  }
+}
+
+/* ── In the settings ──────────────────────────────────────────────────────── */
+
+.saver-choices {
+  border-top: 1px solid var(--line);
+}
+
+.saver-choice {
+  position: relative;
+  display: grid;
+}
+
+.saver-glimpse {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 11px;
+  background: var(--bg-sunk);
+}
+
+.saver-choice .look {
+  align-content: start;
+}
+
+.saver-choice .look-text {
+  gap: 1px;
+  padding-right: 24px;
+}
+
+.saver-choice .saver-now {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  background: rgba(14, 15, 24, 0.55);
+  color: #fff;
+  opacity: 0;
+}
+
+.saver-choice:hover .saver-now,
+.saver-now:focus-visible {
+  opacity: 1;
+}
+
+/* Nothing comes near on a touch screen. */
+@media (hover: none) {
+  .saver-choice .saver-now {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 820px) {
+  .saver-choices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

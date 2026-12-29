@@ -8,6 +8,7 @@ import { useDirection } from "@/lib/motion";
 import type { Partner } from "@/lib/partner";
 import type { Theme } from "@/lib/preferences";
 import { SECTIONS, type Place, type SettingsPlace } from "@/lib/routes";
+import type { SaverId } from "@/lib/savers/savers";
 import type { SetupState } from "@/lib/setup";
 import type { ConfigView, DaemonInfo, ListedSession, Project } from "@/lib/types";
 import { Icon, NameTile, Tile } from "../ui/Icon";
@@ -96,6 +97,7 @@ export interface SettingsPageProps {
   readonly onTheme: (theme: Theme) => void;
   readonly glove: "on" | "off";
   readonly onGlove: (glove: "on" | "off") => void;
+  readonly onSaver: (scene?: SaverId) => void;
   readonly alerts: Alerts;
   readonly partner: Partner;
   /** Starts a session that writes a new kit. */
@@ -109,7 +111,7 @@ export interface SettingsPageProps {
 }
 
 /** One section of the settings. What it can say about one project, it says about the one chosen at its head. */
-export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, alerts, partner, onMakeKit, events, sessions, waiting, onOpen }: SettingsPageProps) {
+export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, onSaver, alerts, partner, onMakeKit, events, sessions, waiting, onOpen }: SettingsPageProps) {
   const { section } = place;
   const { label, about, kind, icon, scoped } = SECTION[section];
   const project = useMemo(() => projects.find((item) => item.id === place.projectId), [projects, place.projectId]);
@@ -134,7 +136,7 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
       case "sandboxes":
         return config ? <SandboxesSection config={config} onConfig={onConfig} events={events} sessions={sessions} onOpen={onOpen} /> : null;
       case "look":
-        return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} />;
+        return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} onSaver={onSaver} />;
       case "storage":
         return <StorageSection waiting={waiting} />;
       case "daemon":

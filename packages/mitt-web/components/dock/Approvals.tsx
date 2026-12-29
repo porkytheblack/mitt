@@ -36,13 +36,13 @@ function Always({ tool, words }: { tool: ToolItem; words: string | undefined }) 
   );
 }
 
-function Question({ tool, leaving, onDecide }: { tool: ToolItem; leaving?: Decision; onDecide: (decision: Decision, always?: boolean) => void }) {
+function Question({ tool, elsewhere = false, ready = true, leaving, onDecide }: { tool: ToolItem; elsewhere?: boolean; ready?: boolean; leaving?: Decision; onDecide: (decision: Decision, always?: boolean) => void }) {
   const allow = useRef<HTMLButtonElement>(null);
   const words = approvalVerb(tool);
-  const always = words.always !== undefined || Boolean(tool.allow?.length);
+  const always = !elsewhere && (words.always !== undefined || Boolean(tool.allow?.length));
   useEffect(() => {
-    if (!leaving && !writing() && !anythingOpen()) allow.current?.focus({ preventScroll: true });
-  }, [leaving]);
+    if (ready && !leaving && !writing() && !anythingOpen()) allow.current?.focus({ preventScroll: true });
+  }, [ready, leaving]);
   const why =
     tool.review?.verdict === "escalate" ? (
       <>
@@ -90,7 +90,19 @@ function useCounted(asks: ReadonlyArray<ToolItem>): number {
  * a time, the next behind it. Y allows, N or Escape denies, A allows it from
  * now on, from anywhere on the page but a box being written in.
  */
-export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; onDecide: Decide }) {
+export function Approvals({
+  asks,
+  onDecide,
+  from,
+  ready = true,
+}: {
+  asks: ReadonlyArray<ToolItem>;
+  onDecide: Decide;
+  /** Whose question it is, when it isn't the session's on screen. That one is answered for now only. */
+  from?: (tool: ToolItem) => string | undefined;
+  /** Whether Enter allows it at once. Not where somebody may press any key to wake the screen. */
+  ready?: boolean;
+}) {
   const current = asks[0];
   const [leaving, setLeaving] = useState<{ readonly tool: ToolItem; readonly decision: Decision }>();
   // Kept while the tray folds up after the last one.
@@ -98,6 +110,7 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
   if (current && current !== last) setLast(current);
   const since = useRef(0);
   const total = useCounted(asks);
+  const elsewhere = current !== undefined && from?.(current) !== undefined;
   useEffect(() => {
     since.current = performance.now();
   }, [current?.key]);
@@ -105,6 +118,7 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
   const decide = useCallback(
     (decision: Decision, always = false) => {
       if (!current || performance.now() - since.current < SETTLE_MS) return;
+      if (always && elsewhere) return;
       if (always && approvalVerb(current).always === undefined && !current.allow?.length) return;
       if (!reducedMotion()) {
         setLeaving({ tool: current, decision });
@@ -112,7 +126,7 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
       }
       onDecide(current, decision, always);
     },
-    [current, onDecide],
+    [current, elsewhere, onDecide],
   );
   const answer = useCallback(
     (event: Pick<globalThis.KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault" | "stopPropagation">, escape: boolean) => {
@@ -139,6 +153,7 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
   }, [current, answer]);
 
   const shown = current ?? last;
+  const whose = shown && from?.(shown);
   return (
     <Unfold open={current !== undefined} className="ask-unfold">
       {shown ? (
@@ -156,10 +171,11 @@ export function Approvals({ asks, onDecide }: { asks: ReadonlyArray<ToolItem>; o
                 {total - asks.length + 1} of {total}
               </span>
             ) : null}
+            {whose ? <span className="ask-of">{whose}</span> : null}
           </div>
           <div className="ask-deck">
             <Smooth>
-              <Question key={shown.key} tool={shown} onDecide={decide} />
+              <Question key={shown.key} tool={shown} elsewhere={whose !== undefined} ready={ready} onDecide={decide} />
             </Smooth>
             {leaving && leaving.tool.key !== shown.key ? <Question key={`left-${leaving.tool.key}`} tool={leaving.tool} leaving={leaving.decision} onDecide={() => undefined} /> : null}
           </div>

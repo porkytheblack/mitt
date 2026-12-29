@@ -35,6 +35,15 @@ const KEYS: ReadonlyArray<readonly [group: string, keys: ReadonlyArray<readonly 
       ["A", "Allow it from now on"],
     ],
   ],
+  [
+    "While a scene is on",
+    [
+      ["←", "The scene before"],
+      ["→", "The next scene"],
+      ["M", "Music, or quiet"],
+      ["Esc", "Back to work, which goes on"],
+    ],
+  ],
 ];
 
 /** The page's keys, for whoever asks. */

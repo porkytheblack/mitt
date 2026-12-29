@@ -204,6 +204,12 @@ export function doingOf(items: ReadonlyArray<Item>): string {
   return (last?.kind === "tool" && !last.result && DOING[last.name]) || "Thinking";
 }
 
+/** What it wrote last, once that is whole. */
+export function lastLetterOf(letters: ReadonlyArray<Letter>): { readonly key: string; readonly text: string } | undefined {
+  const last = letters.findLast(isFromIt);
+  return last && { key: last.key, text: last.kind === "sent" ? last.text : last.title ?? "It has something to show you." };
+}
+
 /** The sessions at work for it, but for those its messages show since the person last wrote. */
 export function workingFor(name: string, sessions: ReadonlyArray<ListedSession>, letters: ReadonlyArray<Letter>): ListedSession[] {
   const latest = letters.slice(letters.findLastIndex(({ kind }) => kind === "said") + 1);
