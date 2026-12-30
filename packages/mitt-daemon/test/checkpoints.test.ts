@@ -322,11 +322,12 @@ test("a root keeps only its newest turns; older ones and their snapshots are for
 
 test("turns past the age limit are forgotten, and so is the snapshot of a turn a stopped daemon never ended", async () => {
   const root = await project();
-  // About 90 ms: long enough for one turn, short enough to age the others out.
-  const h = await harness({ days: 1e-6 });
+  // Long enough for one turn on a busy machine, short enough to age the others out.
+  const ageMs = 2_000;
+  const h = await harness({ days: ageMs / 86_400_000 });
   await changingTurn(h, root, "old");
   await h.start(turn(root, "never-ended"));
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await new Promise((resolve) => setTimeout(resolve, ageMs + 200));
   await changingTurn(h, root, "new");
 
   assert.deepEqual((await h.list(root)).map((record) => record.runId), ["new"]);

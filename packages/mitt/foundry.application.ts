@@ -14,6 +14,8 @@ export const data = new FileFoundryDataAdapter({ file: statePath("foundry.json")
 export default defineApplication({
   name: "Mitt",
   data,
+  // Work that waits for its turn goes on after a restart. Only the process that works the queue loads it.
+  runQueue: async () => (await import("mitt-daemon/lasting-queue")).LastingQueue.open(statePath()),
   // Someone at a terminal answers approvals: give them time to read the diff
   // before the run suspends. A later answer still resumes the run.
   approvals: { waitMs: 30 * 60_000 },

@@ -159,6 +159,12 @@ describe("describeFailure", () => {
     assert.match(describeFailure("Timed out after 60000ms"), /\(1 minute\)/);
   });
 
+  test("so does one that was cut off as Mitt stopped", () => {
+    for (const stopped of ["The daemon stopped while this ran.", "Foundry stopped while this run was at work."]) {
+      assert.match(describeFailure(stopped), /^Mitt was stopped while it worked.+ continue /);
+    }
+  });
+
   test("any other failure reads as it came", () => {
     assert.equal(describeFailure("Model said no"), "Model said no");
     assert.equal(describeFailure(undefined), "The run failed.");

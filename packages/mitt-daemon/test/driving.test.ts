@@ -484,7 +484,7 @@ describe("a daemon that starts again", () => {
     await start();
     const state = await client.state(thread.id);
     assert.equal(state.state, "failed");
-    assert.match(state.error!, /The daemon stopped while this ran/);
+    assert.match(state.error!, /Foundry stopped while this run was at work/);
     assert.equal(state.root, project);
 
     const still = await client.state(asking.id, { wait: 5 });

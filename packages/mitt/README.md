@@ -164,9 +164,9 @@ A turn waits for its model and tries again, after a second at first and then twi
 | the provider can't be found, though there is a network | about two hours |
 | the provider is busy (429, 503, 529) or fails (408 and other 5xx, a connection that is refused or breaks off) | ten times, about five minutes. A provider that says when to come back is asked again then, after five minutes at most |
 
-A wrong key, a refused request or an account without credit isn't tried again: you are told at once. After the computer slept for a moment, the waits begin again from a second, and a request that was on its way is sent anew. A longer sleep, of more than about 15 seconds, cuts a turn off.
+A wrong key, a refused request or an account without credit isn't tried again: you are told at once. A turn goes on where it was after the computer slept, however long: the waits begin again from a second, and a request that was on its way is sent anew. The time asleep doesn't count towards what a turn may take.
 
-The web and the terminal say what a turn waits for. In the web you see when it tries next, and **Try now** doesn't wait for that. A turn that was cut off, since the provider went on failing, Mitt was stopped or the computer slept, says why at the end of the thread, also when you open it later. **Try again** has it go on from there, without doing again what is done. In the terminal, ask it to continue.
+The web and the terminal say what a turn waits for. In the web you see when it tries next, and **Try now** doesn't wait for that. A turn that was cut off, since the provider went on failing or Mitt was stopped, says why at the end of the thread, also when you open it later. **Try again** has it go on from there, without doing again what is done. In the terminal, ask it to continue. Turns that hadn't begun when Mitt was stopped begin once it is back.
 
 ## Configure
 
@@ -941,7 +941,7 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 - the turn's changes seen and undone
 - plan mode offering no write tools; auto mode's reviewer; a denied command refused without asking
 - stopping a turn killing the command it started
-- sessions surviving a restart of the daemon
+- sessions surviving a restart of the daemon, and messages that waited their turn answered after it
 - a session in a worktree changing its own copy
 - checks waiting for trust, then sending the agent back until they pass
 - hooks waiting for trust, then a prompt hook refusing a message

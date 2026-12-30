@@ -44,8 +44,8 @@ importers:
         specifier: ^0.6.1
         version: 0.6.1(@electric-sql/pglite@0.5.3)(@kuiper-sh/sdk@0.2.0)(glove-mcp@2.0.1(ws@8.19.0))(playwright-core@1.62.1)(station-browser-use@3.0.0)(station-client@3.0.0)(station-sandbox@3.0.0)(ws@8.19.0)
       glove-foundry:
-        specifier: ^0.17.1
-        version: 0.17.1(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
+        specifier: ^0.18.0
+        version: 0.18.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
       glove-mcp:
         specifier: ^2.0.1
         version: 2.0.1(ws@8.19.0)
@@ -90,11 +90,14 @@ importers:
         specifier: ^3.22.1
         version: 3.22.1
       glove-foundry:
-        specifier: ^0.17.1
-        version: 0.17.1(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
+        specifier: ^0.18.0
+        version: 0.18.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5)
       glove-mcp:
         specifier: ^2.0.0
         version: 2.0.0(ws@8.19.0)
+      station-signal:
+        specifier: ^3.0.0
+        version: 3.0.0
     devDependencies:
       '@types/node':
         specifier: ^25.2.3
@@ -1826,8 +1829,8 @@ packages:
   glove-facts@0.2.5:
     resolution: {integrity: sha512-3ekSK+QnmJ+oc41eWznwA9rhvuPHdKe1aO9sCbxrXZGwSoYBnuS8aJKpVXr1iUnhHZ7eLipqGpVpy/OoARRcIw==}
 
-  glove-foundry@0.17.1:
-    resolution: {integrity: sha512-drWqu9+kA1Mu3BU/6EnBkV9d2ltLJVnATaRNchIx8tIaOGu+R/c+FNT+fHqPZYByIxAsg9NcUDCwpho1qDtB3g==}
+  glove-foundry@0.18.0:
+    resolution: {integrity: sha512-NIDVTSxSmPvmZOR3KtW/V12y6gPIh1yr7WM+mPdwMSXfTzBo5n5JubLC9L6atgiDjHpPTDkMeH3nuWTJgdvBSA==}
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -4729,7 +4732,7 @@ snapshots:
       - aws-crt
       - ws
 
-  glove-foundry@0.17.1(@electric-sql/pglite@0.5.3)(eslint@9.39.5):
+  glove-foundry@0.18.0(@electric-sql/pglite@0.5.3)(eslint@9.39.5):
     dependencies:
       '@clack/prompts': 1.8.0
       effect: 3.22.1

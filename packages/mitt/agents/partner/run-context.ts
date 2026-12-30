@@ -1,9 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import type { AgentAssemblyContext } from "glove-foundry";
-import type { DaemonClient, StandingState } from "mitt-daemon/client";
+import { hostingDaemon, type DaemonClient, type StandingState } from "mitt-daemon/client";
 import { driverOf } from "../../src/client/driver.js";
 import type { Link } from "../../src/client/link.js";
-import { runningDaemon } from "../../src/client/local.js";
 import { Mitt } from "../../src/client/mitt.js";
 import { rootHere } from "../../src/client/roots.js";
 import { Folders } from "../../src/mcp/folders.js";
@@ -18,7 +17,7 @@ import { knownSkills, type KnownSkill } from "../../src/partner/skills.js";
 import { readUserConfig, type MittConfig } from "../../src/project/config.js";
 import { makeRedactor, secretValues, type Redactor } from "../../src/project/redact.js";
 import { PARTNER, type Workplace } from "../../src/protocol.js";
-import { scratchDir, uploadsDir } from "../../src/state/paths.js";
+import { daemonHome, scratchDir, uploadsDir } from "../../src/state/paths.js";
 import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
 import { Word } from "./word.js";
 
@@ -90,7 +89,7 @@ let daemon: Promise<DaemonClient | undefined> | undefined;
 
 /** The daemon that hosts this agent, which has no work without one. */
 export async function hostDaemon(): Promise<DaemonClient> {
-  const found = await (daemon ??= runningDaemon());
+  const found = await (daemon ??= hostingDaemon(daemonHome()));
   if (found) return found;
   daemon = undefined;
   throw new Error("Your own agent works through Mitt's daemon, and none runs.");

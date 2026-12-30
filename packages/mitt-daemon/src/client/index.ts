@@ -21,4 +21,4 @@ export type { Disk, StorageReport, StoredProject, StoredThread } from "../storag
 export { daemonPaths, readInfo, type DaemonPaths } from "../state.js";
 export { terminalAddress } from "../terminal-address.js";
 export { findExecutable, findProgram } from "../which.js";
-export { ensureDaemon, stopDaemon, type DaemonLaunch, type StoppedDaemon } from "./process.js";
+export { ensureDaemon, hostingDaemon, stopDaemon, type DaemonLaunch, type StoppedDaemon } from "./process.js";

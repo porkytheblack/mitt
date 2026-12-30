@@ -160,6 +160,7 @@ test("a run the daemon was in the middle of is recorded as cut off; one the runt
   history.close();
 
   const again = RunHistory.open({ file });
+  await again.settle(fakeRuntime().runtime);
   const [cut] = await again.ofConversation("thread-1", fakeRuntime().runtime);
   assert.equal(cut!.status, "failed");
   assert.equal(cut!.error, "The daemon stopped while this ran.");
@@ -167,6 +168,31 @@ test("a run the daemon was in the middle of is recorded as cut off; one the runt
   const waiting = foundryRun("run-3", "Next.", "pending");
   const [, pending] = await again.ofConversation("thread-1", fakeRuntime([waiting]).runtime);
   assert.deepEqual([pending!.id, pending!.status, pending!.message], ["run-3", "pending", "Next."], "a run not yet started is listed from the runtime");
+  again.close();
+});
+
+test("after a restart, a run stands as the runtime has it, and one that ended stays as it was recorded", async () => {
+  const file = fileIn("runs.jsonl");
+  const history = RunHistory.open({ file });
+  const { runtime, emit } = fakeRuntime([foundryRun("run-1", "x".repeat(9_000)), foundryRun("run-2", "Next."), foundryRun("run-3", "Then.")]);
+  history.watch(runtime);
+  for (const id of ["run-1", "run-2", "run-3"]) emit("run.started", id);
+  emit("run.completed", "run-1");
+  await settle();
+  history.close();
+
+  const again = RunHistory.open({ file });
+  const failed = { ...foundryRun("run-3", "Then.", "failed"), error: "Foundry stopped while this run was at work." };
+  // A queue that lasts keeps less of what an ended run was asked.
+  const { runtime: next } = fakeRuntime([foundryRun("run-1", "x", "completed"), foundryRun("run-2", "Next.", "pending"), failed]);
+  await again.settle(next);
+  const runs = await again.ofConversation("thread-1", next);
+  assert.deepEqual(runs.map(({ id, status, message, error }) => [id, status, message!.length, error]), [
+    ["run-1", "completed", 8_000, undefined],
+    ["run-2", "pending", 5, undefined],
+    ["run-3", "failed", 5, "Foundry stopped while this run was at work."],
+  ]);
+  assert.equal(runs[0]!.messageCut, true);
   again.close();
 });
 

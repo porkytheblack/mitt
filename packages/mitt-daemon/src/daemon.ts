@@ -91,6 +91,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     await runMigrations({ home: paths.home, owners, stage: "records", runtime, log });
     await runtime.start();
     cleanups.push(() => runtime.stop());
+    await runs.settle(runtime);
 
     const emit = (event: DaemonEvent) => runtime.observability.append(toFoundryEvent(event));
     const plugins: PluginHost = new PluginHost(options.plugins ?? [], {

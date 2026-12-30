@@ -47,6 +47,7 @@ Everything lives in files under the home, so a restart, a crash or a reboot lose
 | Where | What | Kept by |
 | --- | --- | --- |
 | `<home>/data/` | projects (instances), threads (conversations), approvals, the event journal, transcripts | the app's Foundry data adapter and transcript store |
+| `<home>/data/runs/` | the runs that wait for their turn or are at work, and the last 100 that ended | `LastingQueue`, given to Foundry by the app as its run queue |
 | `<home>/history/events.jsonl` | Foundry's event log: what each run did and reported, plugins' events | `FileEventLog`, given to Foundry as its observability adapter |
 | `<home>/history/runs.jsonl` | every run: its thread, message, status and times | `RunHistory`, built from Foundry's run events |
 | `<home>/plugins/<name>/` | each plugin's own state (checkpoints, worktrees, what threads were given and handed over, the commands they left running, what each MCP server last said, …) | the plugin |
@@ -54,11 +55,21 @@ Everything lives in files under the home, so a restart, a crash or a reboot lose
 | `<home>/migrations.json` | which data migrations have run, by owner | the daemon (see [Migrations](#migrations)) |
 | `<home>/backups/` | every file a migration changed, as it was before | the daemon |
 
-Foundry keeps two things in memory by design ([Durability](https://glove.dterminal.net/foundry/docs/durability)): its run queue and run status, which are lost with its process (work its journal holds is delivered again), and its event log, unless it is given an observability adapter. The daemon gives it `FileEventLog`, and keeps `RunHistory` beside it, so clients still see a thread's runs and what they reported after a restart.
+Foundry keeps two things in memory unless it is given a place for them ([Durability](https://glove.dterminal.net/foundry/docs/durability)): its run queue and its event log. The daemon gives it `FileEventLog`, and keeps `RunHistory` beside it, so clients still see a thread's runs and what they reported after a restart. The queue is the app's to give, in its `foundry.application.ts`, since the process that works it loads that file:
 
+```ts
+export default defineApplication({
+  name: "My agent",
+  data: new FileFoundryDataAdapter({ file: join(dataDir, "foundry.json") }),
+  // dataDir: the directory the daemon gave the app's prepare().
+  runQueue: async () => (await import("mitt-daemon/lasting-queue")).LastingQueue.open(dataDir),
+});
+```
+
+- **The run queue** has a file for each run, written before a change to it counts. After a restart, runs that waited go on under their own ids. A turn that was at work has failed; it isn't begun again by itself, since nobody knows how far it got. Of a run that has ended, long texts and pictures are cut to how they begin. Deleting a thread deletes its runs here too. Without a queue that lasts, runs that waited are lost with the process, except for work Foundry's journal holds.
 - **The event log** writes each event as it happens, except the model's (its streamed text and request snapshots: many, large, and held by the transcript or useful only live), which stay in memory with a limit of their own. It keeps the newest 10,000 (Foundry config's `observability.maxEvents`) in at most 64 MiB, rewriting the file when it has grown. Event numbers keep rising across restarts, so a client resuming "after N" misses nothing.
-- **The run history** keeps the newest 10,000 runs. A run the daemon was in the middle of when it stopped is recorded as failed, "The daemon stopped while this ran."; Foundry delivers its work again as a new run if its journal holds it.
-- Both are written by the daemon alone (it holds the home's lock), readable only by you, and a line a crash cut short is dropped when they are next opened.
+- **The run history** keeps the newest 10,000 runs. As the daemon starts, it asks Foundry about those it left unfinished. One that was at work is recorded as failed, in Foundry's words, or as "The daemon stopped while this ran." when Foundry doesn't know it. Foundry delivers the work again as a new run if its journal holds it.
+- The history's files are written by the daemon alone (it holds the home's lock), readable only by you, and a line a crash cut short is dropped when they are next opened.
 
 Clients find it from the home:
 
@@ -72,6 +83,8 @@ const thread = await client.createThread(project.id, { title: "Fix login", works
 const run = await client.foundry.send(project.id, thread.id, "fix the login redirect");
 for await (const event of client.runEvents(run.id)) console.log(event.type);
 ```
+
+A run finds the daemon that hosts it with `hostingDaemon(home)`. Runs that waited begin before a daemon that starts can answer, so it waits for that.
 
 `client.foundry` is Foundry's typed client on the same address and token. A daemon on another machine has a client too, `new DaemonClient(url, token)`, and its address may have a path (`https://host/agents`). The client sends its token to that address only: it joins paths to it as text and never follows a redirect. `DaemonError` is an answer that says no, and `UnreachableError` is none at all. It says whether the request may have arrived.
 

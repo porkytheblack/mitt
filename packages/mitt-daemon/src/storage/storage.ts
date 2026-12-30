@@ -5,11 +5,12 @@ import type { FoundryRuntime } from "glove-foundry";
 import type { DaemonApp, ProjectInstance } from "../app.js";
 import type { Driving } from "../driving/index.js";
 import { InvalidRequestError } from "../errors.js";
-import type { FileEventLog, RunHistory } from "../history/index.js";
+import { forgetRuns, type FileEventLog, type RunHistory } from "../history/index.js";
 import { inBatches } from "../in-batches.js";
 import type { Instances } from "../instances.js";
 import type { PluginHost } from "../plugin-host.js";
 import type { Kept, Workspace } from "../plugin.js";
+import { daemonPaths } from "../state.js";
 import { PROJECT_WORKSPACE, type Thread, type Threads, type ThreadSummary } from "../threads.js";
 import { diskOf, sizesOf, type Disk } from "./sizes.js";
 
@@ -146,6 +147,7 @@ export class Storage {
   private forget(id: string): void {
     const { runs, events } = this.services;
     const gone = new Set(runs.forget(({ agentId, conversationId }) => agentId === id || conversationId === id));
+    forgetRuns(daemonPaths(this.services.home).data, gone);
     events.forget(({ runId, data }) => {
       const about = (data ?? {}) as { readonly id?: unknown; readonly agentId?: unknown; readonly conversationId?: unknown };
       return (runId !== undefined && gone.has(runId)) || [about.id, about.agentId, about.conversationId].includes(id);

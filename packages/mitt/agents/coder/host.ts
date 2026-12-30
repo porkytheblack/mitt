@@ -1,5 +1,5 @@
 import type { McpCallToolResult } from "glove-mcp";
-import { DaemonClient, DaemonError, type TurnStatus } from "mitt-daemon/client";
+import { DaemonError, hostingDaemon, type DaemonClient, type TurnStatus } from "mitt-daemon/client";
 import type { OnDemandComputer } from "mitt-daemon/computer";
 import type { BrowserInfo, BrowserSession } from "mitt-daemon/plugins/browser";
 import type { McpAccount, McpServerSpec, McpServerTools } from "mitt-daemon/plugins/mcp";
@@ -72,7 +72,7 @@ export interface ThreadResults {
 let daemon: Promise<DaemonClient | undefined> | undefined;
 
 export async function connectHost(runId: string): Promise<Host> {
-  const client = await (daemon ??= DaemonClient.connect(daemonHome()).catch(() => undefined));
+  const client = await (daemon ??= hostingDaemon(daemonHome()).catch(() => undefined));
   return client ? daemonHost(client, runId) : NO_HOST;
 }
 

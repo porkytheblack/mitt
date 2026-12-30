@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, describe, test } from "node:test";
 import { DaemonRunningError, NewerDataError, daemonPaths, instanceIdFor, ledgerFile, settingsOf, startDaemon, type Daemon, type DaemonApp, type DaemonPlugin } from "../src/index.js";
-import { DaemonClient, DaemonError, TURN_ENDED } from "../src/client/index.js";
+import { DaemonClient, DaemonError, TURN_ENDED, hostingDaemon } from "../src/client/index.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/app/", import.meta.url));
 
@@ -439,9 +439,21 @@ describe("stopping", () => {
     assert.ok((await client.threads(instanceIdFor(project))).length >= 4);
   });
 
+  test("a run finds its daemon also while that is starting", async () => {
+    await daemon.stop();
+    assert.equal(await hostingDaemon(home), undefined, "none has the home");
+    const starting = startDaemon({ home, app, plugins: [recorder], log: () => undefined });
+    while (!(await stat(daemonPaths(home).lock).catch(() => undefined))) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(await DaemonClient.connect(home), undefined, "it doesn't listen yet");
+    const found = await hostingDaemon(home);
+    daemon = await starting;
+    assert.equal(found?.url, daemon.url);
+    client = new DaemonClient(daemon.url, daemon.token);
+  });
+
   test("what ran before a restart is still there: each thread's runs, and what they reported", async () => {
     assert.ok(finished, "the turns tests ran first");
-    assert.deepEqual(await daemon.runtime.getRun(finished.run), null, "Foundry's own run status is gone with its process");
+    assert.equal((await daemon.runtime.getRun(finished.run))?.status, "completed", "Foundry's queue lasts too");
     const [record] = await client.threadRuns(finished.thread);
     assert.deepEqual([record!.id, record!.status, record!.message], [finished.run, "completed", finished.message]);
     const events = await client.foundry.getEvents({ runId: finished.run });
@@ -453,5 +465,22 @@ describe("stopping", () => {
     await run.wait({ timeoutMs: 10_000 });
     const after = await client.foundry.getEvents({ runId: run.id });
     assert.ok(after.every((event) => event.sequence > latest), "numbering goes on from before the restart");
+  });
+
+  test("a turn that was waiting begins after a restart; the one at work has failed", async () => {
+    const id = instanceIdFor(project);
+    const thread = await client.createThread(id);
+    const atWork = await client.foundry.send(id, thread.id, join(base, "never"));
+    await client.turnStarted(atWork.id);
+    const waiting = await client.foundry.send(id, thread.id, join(base, "release-waiting"));
+    assert.deepEqual((await client.threadRuns(thread.id)).map(({ status }) => status), ["running", "pending"]);
+    await daemon.stop();
+    await release("release-waiting");
+    daemon = await startDaemon({ home, app, plugins: [recorder], log: () => undefined });
+    client = new DaemonClient(daemon.url, daemon.token);
+    assert.equal((await daemon.runtime.waitForRun(waiting.id, { timeoutMs: 10_000 }))?.status, "completed");
+    const [cut, went] = await client.threadRuns(thread.id);
+    assert.deepEqual([cut!.id, cut!.status, went!.id, went!.status], [atWork.id, "failed", waiting.id, "completed"]);
+    assert.match(cut!.error!, /stopped while this/);
   });
 });

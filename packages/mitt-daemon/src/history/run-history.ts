@@ -31,7 +31,7 @@ export interface RunHistoryOptions {
 const DEFAULT_MAX_RUNS = 10_000;
 /** The longest message a record keeps; a longer one keeps how it began. */
 const MESSAGE_CHARS = 8_000;
-/** What a run left unfinished when the daemon last stopped is recorded as. */
+/** What a run is recorded as that the daemon stopped in the middle of, and Foundry knows no more. */
 const INTERRUPTED = "The daemon stopped while this ran.";
 
 /** Why a run that ran past its time limit ended. */
@@ -51,11 +51,11 @@ const STATUS_OF: Readonly<Record<string, RunStatus>> = {
 const ENDED: ReadonlySet<RunStatus> = new Set<RunStatus>(["completed", "failed", "cancelled"]);
 
 /**
- * Every run the daemon has seen and how it went, kept in a file. Foundry
- * holds run status in memory, in its execution process, so after a restart
- * it knows only the runs since (Durability, in Foundry's docs). This record
- * is built from Foundry's run events, which name each run's agent instance
- * and conversation, so a thread's runs outlast the daemon.
+ * Every run the daemon has seen and how it went, kept in a file. Foundry's
+ * queue only has those that wait or are at work and the last that ended, and
+ * nothing of before a restart unless the app gives it a queue that lasts. This
+ * record is built from Foundry's run events, which name each run's agent
+ * instance and conversation, so a thread's runs outlast the daemon.
  */
 export class RunHistory {
   private readonly runs = new Map<string, RunRecord>();
@@ -71,8 +71,8 @@ export class RunHistory {
   }
 
   /**
-   * Opens the history in its file. Runs it left unfinished were cut off when
-   * the daemon last stopped, and are recorded as failed.
+   * Opens the history in its file. How the runs it left unfinished stand is
+   * for `settle` to find out, once the runtime has started.
    */
   static open(options: RunHistoryOptions): RunHistory {
     const maxRuns = options.maxRuns ?? DEFAULT_MAX_RUNS;
@@ -81,11 +81,7 @@ export class RunHistory {
     // Each change appends the whole record: the last one for an id is the run as it stands.
     const latest = new Map<string, RunRecord>();
     for (const value of values) if (isRecord(value)) latest.set(value.id, value);
-    const stopped = new Date().toISOString();
-    const records = [...latest.values()]
-      .map((record) => (ENDED.has(record.status) ? record : { ...record, status: "failed" as const, completedAt: stopped, error: INTERRUPTED }))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .slice(-maxRuns);
+    const records = [...latest.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).slice(-maxRuns);
     lines.rewrite(records);
     return new RunHistory(lines, records, maxRuns);
   }
@@ -95,13 +91,29 @@ export class RunHistory {
     return runtime.observability.subscribe((event) => this.record(event, runtime));
   }
 
-  /** A conversation's runs, oldest first: those recorded, as the runtime knows them now where it still does. */
+  /**
+   * After a restart: sees how the runs stand that the last daemon left
+   * unfinished. Some wait on in a queue that lasts. One that the runtime
+   * doesn't know was cut off as the daemon stopped, and is recorded as failed.
+   */
+  async settle(runtime: FoundryRuntime): Promise<void> {
+    for (const { id } of [...this.runs.values()].filter(({ status }) => !ENDED.has(status))) {
+      const run = await runtime.getRun(id);
+      const record = this.runs.get(id);
+      // Its end may have been told meanwhile.
+      if (!record || ENDED.has(record.status)) continue;
+      this.put(run ? { ...record, ...recordOf(run) } : { ...record, status: "failed", completedAt: new Date().toISOString(), error: INTERRUPTED });
+    }
+  }
+
+  /** A conversation's runs, oldest first: those recorded, and as the runtime knows them where they haven't ended here. */
   async ofConversation(conversationId: string, runtime: FoundryRuntime): Promise<RunRecord[]> {
     const runs = new Map<string, RunRecord>();
     for (const record of this.runs.values()) if (record.conversationId === conversationId) runs.set(record.id, record);
     for (const run of await runtime.listRuns()) {
       if (run.conversationId !== conversationId) continue;
-      runs.set(run.id, { ...runs.get(run.id), ...recordOf(run) });
+      const record = runs.get(run.id);
+      runs.set(run.id, record && ENDED.has(record.status) ? { ...recordOf(run), ...record } : { ...record, ...recordOf(run) });
     }
     return [...runs.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }

@@ -338,10 +338,12 @@ describe("work that was cut off", () => {
   test("says so on a page that comes later, until something came after it", async () => {
     await atWork();
     talk.dispose();
-    daemon.end("r1", "failed", "The daemon stopped while this ran.");
-    await open();
-    assert.deepEqual([thread(), note()?.again], [["Fix the sum", "! Mitt was stopped while it worked, which cut the work off."], true]);
-    talk.dispose();
+    for (const stopped of ["The daemon stopped while this ran.", "Foundry stopped while this run was at work."]) {
+      daemon.end("r1", "failed", stopped);
+      await open();
+      assert.deepEqual([thread(), note()?.again], [["Fix the sum", "! Mitt was stopped while it worked, which cut the work off."], true]);
+      talk.dispose();
+    }
     daemon.end(daemon.add("Go on").id, "completed");
     await open();
     assert.deepEqual(thread(), ["Fix the sum"]);

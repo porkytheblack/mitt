@@ -45,6 +45,20 @@ export async function ensureDaemon(home: string, launch: DaemonLaunch): Promise<
   }
 }
 
+/**
+ * The daemon that hosts a run, for the run itself. A daemon has turns begin
+ * before it listens, those that waited as the last one stopped, so one that
+ * is starting is waited for. Undefined when no daemon has the home.
+ */
+export async function hostingDaemon(home: string, { timeoutMs = 60_000 } = {}): Promise<DaemonClient | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const client = await DaemonClient.connect(home);
+    if (client || Date.now() >= deadline || (await lockHolder(daemonPaths(home))) === undefined) return client;
+    await sleep(100);
+  }
+}
+
 /** Starts the process on its own, so it outlasts this one. `exited` says whether it is over already. */
 async function start({ command, args, cwd, logFile }: DaemonLaunch): Promise<{ exited: boolean }> {
   await mkdir(dirname(logFile), { recursive: true });

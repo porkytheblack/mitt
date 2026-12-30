@@ -20,7 +20,7 @@ const on = await stage("e2e");
 const { scratch, project, git, cli, check } = on;
 
 const { DaemonRunningError } = await import("mitt-daemon");
-const { DaemonClient, DaemonError } = await import("mitt-daemon/client");
+const { DaemonClient, DaemonError, TURN_ENDED } = await import("mitt-daemon/client");
 const { runDaemon } = await import("../src/daemon/launch.js");
 const { Project } = await import("../src/client/project.js");
 const { runTurn } = await import("../src/client/turn.js");
@@ -359,6 +359,22 @@ try {
     assert.deepEqual(sessions.map((item) => item.id).sort(), before);
     assert.ok(sessions.some((item) => item.id === session.id));
     assert.equal((await mitt.daemon.instances()).length, 1);
+  });
+
+  await check("a message that waited its turn is answered after a restart, by a turn like any other", async () => {
+    const queue = await mitt.newSession({ title: "Queued" });
+    const { foundry } = mitt.daemon;
+    const send = (text: string, demo: string) => foundry.send(mitt.id, queue.id, text, { context: { mode: "auto", demo } });
+    const atWork = await send("Take your time.", "slow");
+    await mitt.daemon.turnStarted(atWork.id);
+    const waiting = await send("Are you there?", "reply");
+    await restart();
+    assert.equal((await daemon.runtime.waitForRun(waiting.id, { timeoutMs: 60_000 }))?.status, "completed");
+    const [cut, answered] = await mitt.daemon.threadRuns(queue.id);
+    assert.deepEqual([cut!.id, cut!.status, answered!.id, answered!.status], [atWork.id, "failed", waiting.id, "completed"]);
+    // It found the daemon that was starting, and reported its turn there.
+    const events = await mitt.daemon.foundry.getEvents({ runId: waiting.id });
+    assert.ok(events.some(({ type }) => type === TURN_ENDED), events.map(({ type }) => type).join(", "));
   });
 
   await check("a session that was put away is out of the lists until a message goes into it", async () => {

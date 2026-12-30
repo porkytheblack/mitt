@@ -41,7 +41,7 @@ export function describeFailure(error: string | undefined): string {
   if (timedOut) {
     return `This run reached its time limit (${counted(Math.round(Number(timedOut[1]) / 60_000), "minute")}) and stopped. Ask Mitt to continue and it picks up from here.`;
   }
-  if (error?.startsWith("Station lease expired")) return "This computer slept while Mitt worked, which ended the run. Ask Mitt to continue and it picks up from here.";
+  if (/^(The daemon|Foundry) stopped while this/.test(error ?? "")) return "Mitt was stopped while it worked, which ended the run. Ask it to continue and it picks up from here.";
   return error ?? "The run failed.";
 }
 

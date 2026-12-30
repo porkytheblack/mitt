@@ -255,7 +255,7 @@ export function languageOf(path: string): string | undefined {
 /** What Foundry and the daemon say of work that was cut off, and what that means to the person. */
 const CUT_OFF: ReadonlyArray<readonly [RegExp, string]> = [
   [/^Station lease expired/, "This computer slept while Mitt worked, which cut the work off."],
-  [/^The daemon stopped while this ran/, "Mitt was stopped while it worked, which cut the work off."],
+  [/^(The daemon|Foundry) stopped while this/, "Mitt was stopped while it worked, which cut the work off."],
   [/^It ran past its time limit/, "This run reached its time limit and stopped."],
 ];
 

@@ -11,6 +11,7 @@
     "./gateway": "./src/gateway/index.ts",
     "./git": "./src/git/index.ts",
     "./hosts": "./src/hosts.ts",
+    "./lasting-queue": "./src/history/lasting-queue.ts",
     "./migrations": "./src/migrations/index.ts",
     "./plugins/browser": "./src/plugins/browser/index.ts",
     "./plugins/calls": "./src/plugins/calls/index.ts",
@@ -41,8 +42,9 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "effect": "^3.22.1",
-    "glove-foundry": "^0.17.1",
-    "glove-mcp": "^2.0.0"
+    "glove-foundry": "^0.18.0",
+    "glove-mcp": "^2.0.0",
+    "station-signal": "^3.0.0"
   },
   "devDependencies": {
     "@types/node": "^25.2.3",
