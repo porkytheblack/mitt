@@ -102,6 +102,19 @@ Keys, endpoints, the server token and the computers under `"remotes"` may only b
 
 Prompt caching is on; the system prompt is kept stable across a session so it caches.
 
+### Claude Code
+
+If you have [Claude Code](https://claude.com/claude-code), Mitt can run on it: choose one of its models in the model picker, or name one in the config, such as `"model": "claude-code/sonnet"`. `claude-code/default` is the one Claude Code would pick itself.
+
+Mitt uses Claude Code as you are signed in to it on that computer, and has no sign-in, key or endpoint for it. If it says that Claude Code isn't signed in, run `claude` in a terminal and sign in there with `/login`. Anthropic's variables in the environment, such as `ANTHROPIC_API_KEY`, are not passed on to it. `"providers": { "claude-code": { "executable": "/path/to/claude" } }` names the program if Mitt doesn't find it.
+
+Claude Code only thinks: it works with Mitt's tools, under Mitt's permissions, and with none of its own tools, settings or MCP servers. Some things differ from other models:
+
+- It does a whole turn in one go, so a message you send meanwhile is read when the turn is through, not at its next step.
+- What it uses counts towards your Claude plan or account, so Mitt shows tokens and no cost.
+- Claude Code keeps its own copy of the conversation, as it does of yours. Deleting a session in Mitt leaves that copy.
+- Auto mode's reviewer asks the config's `"model"` too. `"auto": { "classifier": "claude-code/haiku" }` gives it a smaller one.
+
 ### Changing the model, keys and endpoints
 
 You can edit the file by hand, or let Mitt do it. It keeps what it doesn't change as it was, refuses a change that would make the file invalid, and writes it readable only by you:
@@ -119,7 +132,7 @@ The web front has the same under Settings, at the bottom of the sessions list. A
 
 ### Model lists
 
-`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code says itself which models you have. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
 
 ```json
 {
@@ -133,7 +146,7 @@ Prices are US dollars per million tokens (`input`, `output`, and optionally `cac
 
 Each session can run on its own model and thinking level: `/model` and `/thinking` in the terminal, or the model chip under the message box on the web. Without a choice of its own a session follows the config's `"model"` and `"thinking"`. The choice is kept on the session in the daemon, and Mitt reads it at each run. The session's window, and so where it compacts, comes from its model's list entry.
 
-Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; other OpenAI-format providers `low` to `high` for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
+Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
 
 A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
 

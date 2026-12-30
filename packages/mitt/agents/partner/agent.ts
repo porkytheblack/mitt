@@ -1,6 +1,8 @@
 import { frameworkBlock } from "glove-core";
 import { composeAgent, defineAgent } from "glove-foundry";
 import { patienceOf } from "../../src/again.js";
+import { agentModel } from "../../src/models/agent-model.js";
+import { useClaudeCode } from "../../src/models/claude-code/model.js";
 import { partnerDemo } from "../../src/models/demo.js";
 import { mittModel } from "../../src/models/index.js";
 import { PatientModel } from "../../src/models/patience.js";
@@ -40,9 +42,9 @@ export default defineAgent({
     const demo = partnerDemo();
     const patience = patienceOf(ctx.runId, ctx.controls.emit);
     if (demo) return new PatientModel(mittModel(config, demo), patience);
-    const { id, provider, thinking, info } = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
-    meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
-    return new PatientModel(mittModel(config, undefined, { model: id, thinking, info }), patience);
+    const session = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
+    meterConversation(ctx.conversationId, { model: session.id, cachedInInput: cachedInInput(session.provider) });
+    return agentModel(config, session, { conversationId: ctx.conversationId, patience });
   },
   systemPrompt: async (_agent, ctx) => {
     const { config, kits, skills, services } = await partnerContext(ctx);
@@ -55,6 +57,7 @@ export default defineAgent({
   // Its replies are seldom seen, so it opens them with the tool.
   terminals: { inReplies: false },
   schedules: (_agent, { agentInstance }) => partnerSchedules(preferencesIn(agentInstance)),
+  configure: (agent) => useClaudeCode(agent),
   run: partnerRun,
   prepareEvent,
   eventFormatter,

@@ -105,6 +105,8 @@ export interface ProviderView {
   readonly baseURL?: string;
   readonly defaultBaseURL?: string;
   readonly region?: string;
+  /** Claude Code's alone: it is used as the person is signed in to it on the daemon's computer, or `help` says what to do there. */
+  readonly signIn?: { readonly state: "ready" | "signed-out" | "missing"; readonly help?: string };
 }
 
 /** The person's own config (~/.config/mitt/config.json), as clients may see it. */

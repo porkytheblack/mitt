@@ -98,7 +98,12 @@ export class Patience {
  * breaks off, for it has to take back what came of it.
  */
 export class PatientModel implements ModelAdapter {
-  constructor(private readonly model: ModelAdapter, private readonly patience: Patience) {}
+  /**
+   * `wholeTurns`: the model does a whole turn in one request, tools and all.
+   * It may be silent for as long as a tool takes, and asked again it goes on
+   * where it was cut off.
+   */
+  constructor(private readonly model: ModelAdapter, private readonly patience: Patience, private readonly options: { readonly wholeTurns: boolean } = { wholeTurns: false }) {}
 
   get name(): string {
     return this.model.name;
@@ -109,20 +114,21 @@ export class PatientModel implements ModelAdapter {
   }
 
   async prompt(request: PromptRequest, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
-    const { patience } = this;
+    const { patience, options: { wholeTurns } } = this;
     const id = {};
     let trouble: ModelTrouble | undefined;
     let tries = 0;
     let begun = false;
     const hear: NotifySubscribersFunction = (type, data) => {
-      begun = true;
+      begun = !wholeTurns;
+      if (type === "tool_use") tries = 0;
       patience.release(id);
       return notify(type, data);
     };
     try {
       for (;;) {
         try {
-          return await this.attempt(request, hear, signal);
+          return await (wholeTurns ? this.model.prompt(request, hear, signal) : this.attempt(request, hear, signal));
         } catch (error) {
           const met = signal?.aborted || begun ? undefined : troubleOf(error, await patience.here.isConnected());
           if (!met) throw error;

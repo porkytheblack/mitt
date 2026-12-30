@@ -1,9 +1,10 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { providers } from "glove-core/models/providers";
 import { findChrome } from "mitt-daemon/plugins/browser";
+import { CLAUDE_CODE_HELP, claudeCodeState, type ClaudeCodeState } from "../models/claude-code/here.js";
 import { chooseModel } from "../models/index.js";
+import { CLAUDE_CODE, providers } from "../models/providers.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
@@ -75,6 +76,8 @@ export interface ProviderView {
   readonly baseURL?: string;
   readonly defaultBaseURL?: string;
   readonly region?: string;
+  /** Claude Code's alone: whether it can be used as it is on this computer, and what the person can do in a terminal if it can't. */
+  readonly signIn?: { readonly state: ClaudeCodeState; readonly help?: string };
 }
 
 export interface ConfigView {
@@ -135,6 +138,7 @@ export async function configView(): Promise<ConfigView> {
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
+  const claudeCode = await claudeCodeState(config);
   const views = Object.values(providers).map((def): ProviderView => {
     const settings = config.providers?.[def.id] ?? {};
     const keyField = def.requiresApiKey === false ? null : def.format === "bedrock" ? "accessKeyId" : "apiKey";
@@ -146,6 +150,7 @@ export async function configView(): Promise<ConfigView> {
       ...(settings.baseURL ? { baseURL: settings.baseURL } : {}),
       ...(def.baseURL ? { defaultBaseURL: def.baseURL } : {}),
       ...(settings.region ? { region: settings.region } : {}),
+      ...(def.id === CLAUDE_CODE ? { signIn: claudeCode === "ready" ? { state: claudeCode } : { state: claudeCode, help: CLAUDE_CODE_HELP[claudeCode] } } : {}),
     };
   });
   return {

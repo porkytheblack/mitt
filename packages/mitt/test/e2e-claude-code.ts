@@ -1,0 +1,134 @@
+/**
+ * Mitt's two agents on Claude Code, end to end and offline: the daemon, its
+ * runs and Claude Code are real, and Anthropic's API is a stand-in on this
+ * computer. Where Claude Code isn't installed there is nothing to check. Run
+ * with `pnpm test`.
+ */
+import assert from "node:assert/strict";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { claudeAgainst, type Asked, type Step } from "./fixtures/claude-api.js";
+import { stage } from "./fixtures/stage.js";
+
+const { findClaudeCode } = await import("../src/models/claude-code/here.js");
+const claude = await findClaudeCode({});
+if (!claude) {
+  console.log("ok - Claude Code isn't installed here, so there is nothing to check");
+  process.exit(0);
+}
+
+const on = await stage("claude-code");
+const { project, scratch, check } = on;
+delete process.env.MITT_DEMO;
+
+/** What the agent does next, step by step; the last one stands for all that follow. */
+let steps: ReadonlyArray<Step | (() => Promise<Step>)> = [];
+let at = 0;
+const plays = (...next: typeof steps) => {
+  steps = next;
+  at = 0;
+};
+/** Auto mode's reviewer, which finds everything safe. */
+const isReview = ({ system }: Asked) => system.includes("Judge every question independently");
+const safe = ({ messages }: Asked): Step => {
+  const text = (JSON.parse(messages) as { content: string | { text?: string }[] }[])
+    .flatMap(({ content }) => (typeof content === "string" ? content : content.map(({ text = "" }) => text)))
+    .find((part) => part.includes('"questions"'))!;
+  const { questions } = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as { questions: Record<string, unknown> };
+  const sure = (yes: string, no: string) => ({ [yes]: 0.97, [no]: 0.03 });
+  const one = (id: string) => (id === "risk" ? sure("low", "high") : id === "fits" ? sure("true", "false") : id.startsWith("kind_") ? sure("false", "true") : sure("continue", "escalate"));
+  return { text: JSON.stringify({ answers: Object.fromEntries(Object.keys(questions).map((id) => [id, one(id)])) }) };
+};
+const api = await claudeAgainst(claude, scratch, async (asked) => {
+  if (isReview(asked)) return safe(asked);
+  const step = steps[Math.min(at++, steps.length - 1)]!;
+  return typeof step === "function" ? step() : step;
+});
+
+const config = join(process.env.XDG_CONFIG_HOME!, "mitt", "config.json");
+const lists = join(process.env.MITT_HOME!, "models", "openrouter-reference.json");
+for (const [file, content] of [
+  [config, { model: "claude-code/sonnet", providers: { "claude-code": { executable: api.program } } }],
+  [lists, { version: 1, fetchedAt: new Date().toISOString(), models: [] }],
+] as const) {
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, JSON.stringify(content));
+}
+
+const { DaemonClient } = await import("mitt-daemon/client");
+const { connect } = await import("../src/client/index.js");
+const { runDaemon } = await import("../src/daemon/launch.js");
+const { PARTNER } = await import("../src/protocol.js");
+const daemon = await runDaemon();
+const client = new DaemonClient(daemon.url, daemon.token);
+const mitt = await connect({ name: "a script", approve: true });
+
+const tool = (name: string, input: unknown): Step => ({ calls: [{ name: `mcp__glove__${name}`, input }] });
+const write = (path: string, content: string) => tool("write_file", { path, content });
+
+try {
+  const session = await mitt.start({ project, message: "Write hello.txt.", ...(plays(write("hello.txt", "Hello.\n"), { text: "It is written." }), {}) });
+
+  await check("a session's turn works on the project with Mitt's tools, and has none of Claude Code's", async () => {
+    const state = await session.follow();
+    assert.deepEqual([state.state, state.reply], ["done", "It is written."]);
+    assert.equal(await readFile(join(project, "hello.txt"), "utf8"), "Hello.\n");
+    assert.match(api.asked[0]!.system, /You are Mitt/);
+    assert.deepEqual(api.asked[0]!.tools.filter((name) => !name.startsWith("mcp__glove__")), []);
+  });
+
+  await check("its next message goes on in the same session of Claude Code's", async () => {
+    plays({ text: "You're welcome." });
+    await session.send("Thanks.");
+    assert.equal((await session.follow()).reply, "You're welcome.");
+    assert.doesNotMatch(api.asked.at(-1)!.messages, /conversation_so_far/);
+    assert.match(api.asked.at(-1)!.messages, /Write hello\.txt\./);
+  });
+
+  await check("a message sent while it works is read once the turn is through", async () => {
+    let sent: { joined: boolean } | undefined;
+    plays(write("one.txt", "1"), async () => {
+      sent = await session.send("Then write two.txt.");
+      return { text: "One is written." };
+    }, write("two.txt", "2"), { text: "Two is written." });
+    await session.send("Write one.txt.");
+    let state = await session.follow();
+    if (state.reply !== "Two is written.") state = await session.follow();
+    assert.equal(sent?.joined, true);
+    assert.equal(state.reply, "Two is written.");
+    assert.equal(await readFile(join(project, "two.txt"), "utf8"), "2");
+    const { messages } = await session.messages();
+    assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
+  });
+
+  await check("auto mode's reviewer asks Claude Code too", async () => {
+    const before = api.asked.length;
+    plays(tool("bash", { command: "touch noted.txt" }), { text: "Noted." });
+    await session.send("Note it.", { mode: "auto" });
+    const state = await session.follow();
+    assert.deepEqual([state.state, state.reply], ["done", "Noted."]);
+    const reviews = api.asked.slice(before).filter(isReview);
+    assert.ok(reviews.length > 0);
+    assert.deepEqual([...new Set(reviews.flatMap(({ tools, effort }) => [tools.length, effort]))], [0, "low"]);
+    await readFile(join(project, "noted.txt"));
+  });
+
+  await check("the person's own agent answers them with its tool", async () => {
+    const { threadId } = await client.callApp<{ threadId: string }>("partner.get");
+    plays(tool("send_message", { text: "I'm here." }), { text: "" });
+    const run = await client.foundry.send(PARTNER, threadId, "Hello");
+    const { status, error } = await run.wait({ timeoutMs: 40_000 });
+    assert.equal(status, "completed", error);
+    const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 50 });
+    assert.deepEqual(messages.flatMap(({ tool_calls = [] }) => tool_calls.map(({ tool_name, input_args }) => [tool_name, (input_args as { text: string }).text])), [["send_message", "I'm here."]]);
+  });
+
+  console.log(`\n${on.passed} checks passed`);
+} catch (error) {
+  console.log("last asked:", api.asked.slice(-3).map(({ system, messages }) => [system.slice(-200), messages.slice(-900)]));
+  throw error;
+} finally {
+  await daemon.stop();
+  await api.close();
+  await on.clear();
+}

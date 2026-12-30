@@ -37,7 +37,7 @@ const PLACEHOLDER: Record<Mode, string> = {
   auto: "Ask Mitt for a change. A reviewer answers its approvals and brings you the rest.",
 };
 
-const RUNNING = "Add to what Mitt is doing. It reads this at its next step.";
+const RUNNING = "Add to what Mitt is doing. It reads this as soon as it can.";
 /** What fits on one line of a narrow page. */
 const firstSentence = (text: string): string => /^[^.]+/.exec(text)?.[0] ?? text;
 

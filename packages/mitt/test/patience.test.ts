@@ -47,10 +47,10 @@ class Failing implements ModelAdapter {
 
 const times = (count: number, error: () => unknown) => Array.from({ length: count }, () => error);
 
-function patient(model: ModelAdapter, computer: Computer) {
+function patient(model: ModelAdapter, computer: Computer, options?: ConstructorParameters<typeof PatientModel>[2]) {
   const said: ModelWaitEvent[] = [];
   const patience = new Patience((wait) => said.push(wait), computer);
-  return { said, patience, model: new PatientModel(model, patience) };
+  return { said, patience, model: new PatientModel(model, patience, options) };
 }
 
 test("what is in the way is told from the error, whatever a library put around it", () => {
@@ -208,4 +208,22 @@ test("a request that was on its way when the computer fell asleep is sent again 
   } finally {
     mock.timers.reset();
   }
+});
+
+test("a model that does whole turns is asked again after it began, and a step it takes counts as getting on", async () => {
+  let tries = 0;
+  const cutOff: ModelAdapter = {
+    name: "whole",
+    setSystemPrompt: () => undefined,
+    async prompt(_request, notify) {
+      if (++tries > 15) return REPLY;
+      await notify("tool_use", { id: String(tries), name: "look", input: {} });
+      throw answered(503);
+    },
+  };
+  assert.equal(await patient(cutOff, new Computer(), { wholeTurns: true }).model.prompt(REQUEST, silent), REPLY);
+  assert.equal(tries, 16);
+  tries = 0;
+  await assert.rejects(patient(cutOff, new Computer()).model.prompt(REQUEST, silent), /503/);
+  assert.equal(tries, 1);
 });

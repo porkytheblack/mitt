@@ -88,6 +88,24 @@ function EndpointForm({ provider, busy, onSave }: { provider: ProviderView; busy
 
 const withoutScheme = (url: string) => url.replace(/^https?:\/\//, "");
 
+/** Claude Code has no key and no address here: signing in is done in a terminal, with its own program. */
+function SignedInRow({ name, signIn: { state, help } }: { name: string; signIn: NonNullable<ProviderView["signIn"]> }) {
+  const ready = state === "ready";
+  return (
+    <li className="provider" data-set={ready ? "" : undefined}>
+      <NameTile name={name} />
+      <div className="set-text">
+        <span className="set-label">{name}</span>
+        <span className="set-note">{ready ? "As you are signed in on this computer" : help}</span>
+      </div>
+      <span className="pill" data-tone={ready ? "ok" : undefined}>
+        {ready ? <Icon name="check" /> : null}
+        {ready ? "Signed in" : state === "missing" ? "Not installed" : "Not signed in"}
+      </span>
+    </li>
+  );
+}
+
 function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (change: NonNullable<ConfigChange["provider"]>) => Promise<void> }) {
   const tray = useTray(`provider-${provider.id}`);
   const [form, setForm] = useState<"key" | "address">("key");
@@ -145,13 +163,16 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
   const tray = useTray("default-model");
   const { problem, run } = useSaving();
   const change = async (next: ConfigChange) => onConfig(await api.setConfig(next));
-  const providers = [...config.providers].sort((a, b) => Number(b.keySet) - Number(a.keySet));
+  const isSet = ({ keySet, signIn }: ProviderView) => keySet || signIn?.state === "ready";
+  const providers = [...config.providers].sort((a, b) => Number(isSet(b)) - Number(isSet(a)));
   const provider = config.chosen?.slice(0, config.chosen.indexOf("/"));
   const about = config.chosen
     ? (config.problem ?? (config.model ? `from ${provider}` : `from ${provider}, the first provider with a key`))
     : config.providers.some((item) => item.keySet)
       ? config.problem
-      : "Add a key to one of the providers below, or choose a model that runs on this computer.";
+      : config.providers.some((item) => item.signIn?.state === "ready")
+        ? "Choose one of Claude Code's models, or add a key to one of the providers below."
+        : "Add a key to one of the providers below, or choose a model that runs on this computer.";
   return (
     <>
       <Group title="New sessions">
@@ -165,11 +186,11 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
         </Line>
         <Problem>{problem}</Problem>
       </Group>
-      <Group title="Providers" about="Mitt talks to these directly, with your own keys.">
+      <Group title="Providers" about="Mitt talks to these directly, with your own keys. Claude Code it runs on your computer.">
         <ul>
-          {providers.map((item) => (
-            <ProviderRow key={item.id} provider={item} onSave={(next) => change({ provider: next })} />
-          ))}
+          {providers.map((item) =>
+            item.signIn ? <SignedInRow key={item.id} name={item.name} signIn={item.signIn} /> : <ProviderRow key={item.id} provider={item} onSave={(next) => change({ provider: next })} />,
+          )}
         </ul>
       </Group>
       <p className="set-file">

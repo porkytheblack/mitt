@@ -1,8 +1,8 @@
-import { providers } from "glove-core/models/providers";
 import { Thinking, type MittConfig } from "../project/config.js";
 import { MODEL_SETTING, THINKING_SETTING } from "../protocol.js";
 import { modelInfo, type ModelInfo } from "./catalogue.js";
 import { chooseModel, contextBudget, thinkingLevels, type ContextBudget } from "./index.js";
+import { CLAUDE_CODE, providers } from "./providers.js";
 
 /** What the person chose for one session, if anything: its model and how much it thinks. */
 export interface SessionChoice {
@@ -36,10 +36,10 @@ export interface SessionModel {
   readonly budget: ContextBudget;
 }
 
-/** Whether a provider counts cached prompt tokens inside `tokens_in`: OpenAI-compatible ones do, Anthropic's and Bedrock's don't. */
+/** Whether a provider counts cached prompt tokens inside `tokens_in`: OpenAI-compatible ones do, Anthropic's, Bedrock's and Claude Code don't. */
 export function cachedInInput(provider: string): boolean {
   const format = providers[provider]?.format;
-  return format !== "anthropic" && format !== "bedrock";
+  return format !== "anthropic" && format !== "bedrock" && format !== CLAUDE_CODE;
 }
 
 /** The session's model, thinking level and budget. Throws, saying why, when the model can't be called. */

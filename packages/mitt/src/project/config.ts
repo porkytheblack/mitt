@@ -43,6 +43,8 @@ export const ProviderSettings = z.object({
   accessKeyId: z.string().optional(),
   secretAccessKey: z.string().optional(),
   sessionToken: z.string().optional(),
+  /** Claude Code: the program, when it isn't on the PATH or where its installers put it. */
+  executable: z.string().optional(),
 }).strict();
 export type ProviderSettings = z.infer<typeof ProviderSettings>;
 
