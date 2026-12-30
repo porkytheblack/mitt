@@ -1,0 +1,296 @@
+/* The person's profiles: each has a colour, which its page wears, and a glove. */
+
+[data-profile="sky"] {
+  --tint: #3f86e0;
+}
+
+[data-profile="teal"] {
+  --tint: #14a08d;
+}
+
+[data-profile="moss"] {
+  --tint: #4f9c3f;
+}
+
+[data-profile="clay"] {
+  --tint: #d4622f;
+}
+
+[data-profile="rose"] {
+  --tint: #dd5688;
+}
+
+[data-profile="plum"] {
+  --tint: #8359d6;
+}
+
+[data-profile="plain"] {
+  --tint: #8b8b84;
+}
+
+/* The page wears it: a breath of it everywhere, more behind the sidebar. */
+:root {
+  --bg-side: var(--bg);
+}
+
+html[data-profile]:not([data-profile="plain"]) {
+  --bg: color-mix(in srgb, var(--tint) 5%, #f5f5f2);
+  --bg-sunk: color-mix(in srgb, var(--tint) 7%, #ededea);
+  --bg-side: color-mix(in srgb, var(--tint) 15%, #f3f3f0);
+  --bubble: color-mix(in srgb, var(--tint) 8%, #eaeae6);
+}
+
+html[data-theme="dark"][data-profile]:not([data-profile="plain"]) {
+  --bg: color-mix(in srgb, var(--tint) 6%, #161615);
+  --bg-sunk: color-mix(in srgb, var(--tint) 6%, #121211);
+  --bg-side: color-mix(in srgb, var(--tint) 17%, #161615);
+  --bubble: color-mix(in srgb, var(--tint) 8%, #262625);
+}
+
+html[data-profile]:not([data-profile="plain"]) .shell {
+  background: linear-gradient(90deg, var(--bg-side) var(--side), transparent var(--side));
+}
+
+/* ── At the foot of the sidebar ───────────────────────────────────────────── */
+
+.profiles {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 2px 6px;
+}
+
+.profiles[data-rows] {
+  flex-wrap: wrap;
+}
+
+.profile-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--tint) 30%, var(--bg-raised));
+}
+
+/* It looks out over the edge of its square. */
+.profile-face:not([data-large]) .mitt-mark {
+  translate: 0 6px;
+  clip-path: inset(0 0 6px round 0 0 9px 9px);
+}
+
+.profile-face[data-large] {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+}
+
+/* A dot at its corner: something goes on there, or waits for the person. */
+.profile-face[data-does]::after {
+  content: "";
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 7px;
+  height: 7px;
+  border: 2px solid var(--bg-side);
+  border-radius: 50%;
+  background: var(--tint);
+  box-sizing: content-box;
+}
+
+.profile-face[data-does="works"]::after {
+  animation: pulse 1.2s ease-in-out infinite paused;
+}
+
+.profile-face[data-does="waits"]::after {
+  width: 9px;
+  height: 9px;
+  background: var(--sun);
+  animation: pop 0.4s var(--bounce);
+}
+
+.profile-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  max-width: 176px;
+  height: 42px;
+  padding: 0 14px 0 5px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: transform 0.35s var(--spring), box-shadow 0.2s ease;
+}
+
+.profile-here:hover {
+  box-shadow: var(--shadow-float);
+}
+
+.profile-here:active {
+  transform: scale(0.97);
+}
+
+.profile-here:hover .mitt-mark,
+.profile-other:hover .mitt-mark {
+  animation: hop 0.5s var(--bounce);
+}
+
+.profile-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-other {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 42px;
+  border-radius: 13px;
+  transition: transform 0.35s var(--spring), background 0.15s ease;
+}
+
+.profile-other .profile-face {
+  opacity: 0.72;
+  transition: opacity 0.15s ease;
+}
+
+.profile-other:is(:hover, :focus-visible) {
+  background: var(--bg-hover);
+}
+
+.profile-other:is(:hover, :focus-visible) .profile-face,
+.profile-other .profile-face[data-does] {
+  opacity: 1;
+}
+
+.profile-other:active {
+  transform: scale(0.92);
+}
+
+.profile-new {
+  color: var(--text-3);
+}
+
+/* ── What one looks like ──────────────────────────────────────────────────── */
+
+.swatches,
+.glove-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.swatch {
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--bg-raised);
+  border-radius: 50%;
+  background: var(--tint);
+  box-shadow: 0 0 0 1px var(--line-2);
+  transition: transform 0.35s var(--spring), box-shadow 0.2s ease;
+}
+
+.swatch:hover {
+  transform: scale(1.1);
+}
+
+.swatch[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--tint);
+}
+
+.glove-pick {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 44px;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: transform 0.35s var(--spring), background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glove-pick:hover .mitt-mark {
+  animation: hop 0.5s var(--bounce);
+}
+
+.glove-pick[aria-checked="true"] {
+  background: color-mix(in srgb, var(--tint) 20%, var(--bg-raised));
+  box-shadow: inset 0 0 0 2px var(--tint);
+}
+
+.profile-bring {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.profile-actions {
+  justify-content: space-between;
+  padding: 10px 14px 14px;
+}
+
+.waking {
+  margin-top: 18px;
+  color: var(--text-3);
+  font-size: 13.5px;
+  animation: appear 0.3s ease;
+}
+
+/* ── From one to another ──────────────────────────────────────────────────── */
+
+/* The page of a profile takes the other's place, from the side it stands on.
+   The script in the layout lets nothing else move between pages. */
+@view-transition {
+  navigation: auto;
+}
+
+html[data-went]::view-transition-old(root) {
+  animation: 0.44s var(--glide) both leave-left;
+}
+
+html[data-went]::view-transition-new(root) {
+  animation: 0.44s var(--glide) both come-right;
+}
+
+html[data-went="left"]::view-transition-old(root) {
+  animation-name: leave-right;
+}
+
+html[data-went="left"]::view-transition-new(root) {
+  animation-name: come-left;
+}
+
+@keyframes leave-left {
+  to {
+    transform: translateX(-34%);
+    opacity: 0;
+  }
+}
+
+@keyframes come-right {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes leave-right {
+  to {
+    transform: translateX(34%);
+    opacity: 0;
+  }
+}
+
+@keyframes come-left {
+  from {
+    transform: translateX(-100%);
+  }
+}

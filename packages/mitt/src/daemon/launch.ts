@@ -19,7 +19,9 @@ import { agentsComputer, unwatched } from "../project/computer.js";
 import { readUserConfig, type MittConfig } from "../project/config.js";
 import { expandHome } from "../project/paths.js";
 import { machineLimits } from "../project/sandboxes.js";
+import { openOthers } from "../profiles/daemons.js";
 import { daemonHome } from "../state/paths.js";
+import { FIRST_PROFILE, dataRoot, profileNow } from "../state/profile.js";
 import { mittApp } from "./app.js";
 import { picturesPlugin } from "./pictures.js";
 import { webPlugin } from "./web/index.js";
@@ -74,7 +76,8 @@ export function mittPlugins(config: MittConfig, { machines = machineProviders(),
     picturesPlugin(),
     // Read as a browser opens, so a change holds for the next one without starting the daemon again.
     browserPlugin(async () => browserOptions((await readUserConfig()).browser)),
-    webPlugin({ daemonHome: daemonHome(), port: WEB_PORT, remote: remoteComputer, ...demoContext() }),
+    // One page for every profile, which the first one's daemon serves.
+    ...(profileNow() === FIRST_PROFILE ? [webPlugin({ daemonHome: daemonHome(), profiles: dataRoot(), port: WEB_PORT, remote: remoteComputer, ...demoContext() })] : []),
   ];
 }
 
@@ -96,11 +99,12 @@ export interface DaemonListen {
 /**
  * Runs Mitt's daemon in this process until it is stopped. Beyond loopback
  * it needs `server.token` in the person's config; on loopback it keeps a
- * token of its own, which local clients read from its home.
+ * token of its own, which local clients read from its home. The first
+ * profile's brings the others' up with it.
  */
 export async function runDaemon({ machines, hosts, ...listen }: DaemonListen & Outside = {}): Promise<Daemon> {
   const config = await readUserConfig();
-  return startDaemon({
+  const daemon = await startDaemon({
     home: daemonHome(),
     app: mittApp,
     plugins: mittPlugins(config, { machines, hosts }),
@@ -108,4 +112,6 @@ export async function runDaemon({ machines, hosts, ...listen }: DaemonListen & O
     ...listen,
     ...(config.server?.token ? { token: config.server.token } : {}),
   });
+  if (profileNow() === FIRST_PROFILE) void openOthers((line) => process.stderr.write(`${line}\n`));
+  return daemon;
 }

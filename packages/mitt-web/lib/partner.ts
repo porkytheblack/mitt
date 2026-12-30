@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, titleFrom } from "./api";
-import type { Attachment } from "./attachments";
+import { splitAttachments, type Attachment } from "./attachments";
 import { useConversation } from "./chat";
 import type { ConversationState, Unsent } from "./conversation";
 import { driverOf, startedIn } from "./drivers";
@@ -11,7 +11,7 @@ import type { Place } from "./routes";
 import type { SuggestedServer } from "./setup";
 import { suggestedBy } from "./suggested-server";
 import { terminalFetch } from "./terminals";
-import { fromTranscript, isWaiting, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
+import { fromTranscript, isWaiting, unescapeXml, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
 import { isTurnNews, type ListedSession, type Thinking } from "./types";
 
 // The person's own agent. Of a conversation with it the page shows what the two
@@ -26,6 +26,7 @@ import { isTurnNews, type ListedSession, type Thinking } from "./types";
 const AGENT = "partner";
 const SEND_MESSAGE = "send_message";
 const OPEN_TERMINAL = "glove_terminal_open";
+const MESSAGE_AGENT = "message_agent";
 /** Its last words in a turn that the person needn't know of. */
 const NOTHING_TO_TELL = /^(?:\(?nothing\)?\.?)?$/i;
 /** The notes that send it back within a turn, for want of an answer or for a link that leads nowhere. Any other begins one. */
@@ -63,6 +64,8 @@ export interface PartnerView {
   readonly initiative: Initiative;
   /** Whether it answers what its sessions ask when that is plainly what the person wants. */
   readonly answers: boolean;
+  /** Whether the agents of the person's other profiles and it can write each other. Absent from an older daemon. */
+  readonly others?: boolean;
   /** How the person wants it to work, in their words. */
   readonly instructions?: string;
 }
@@ -92,6 +95,7 @@ export interface PartnerChange {
   readonly thinking?: Thinking | null;
   readonly initiative?: Initiative;
   readonly answers?: boolean;
+  readonly others?: boolean;
   readonly instructions?: string | null;
 }
 
@@ -108,6 +112,14 @@ export interface LetterAsk {
   readonly reason?: string;
 }
 
+/** The agent of another profile. */
+export interface OtherAgent {
+  readonly name: string;
+  /** The profile's id, and what the person calls it. */
+  readonly profile: string;
+  readonly in: string;
+}
+
 export type Letter =
   | { readonly kind: "said"; readonly key: string; readonly item: UserItem }
   | {
@@ -115,8 +127,10 @@ export type Letter =
       readonly key: string;
       readonly text: string;
       readonly session?: LetterSession;
-      /** What that session made, which came with it. */
+      /** What came with it: that session's, or its own, */
       readonly files: ReadonlyArray<Output>;
+      /** which the daemon keeps with this thread. */
+      readonly keptIn?: string;
       /** What that session waited for then. */
       readonly asks: ReadonlyArray<LetterAsk>;
       /** What that session's project may not run then, by its trust keys. */
@@ -133,6 +147,17 @@ export type Letter =
       readonly title?: string;
       readonly live: boolean;
     }
+  /** What it and the agent of another profile wrote each other, which the person can read along with. */
+  | {
+      readonly kind: "between";
+      readonly key: string;
+      readonly way: "to" | "from";
+      readonly other: OtherAgent;
+      readonly text: string;
+      /** What went along, by name. */
+      readonly files: ReadonlyArray<string>;
+      readonly live: boolean;
+    }
   /** An MCP server for them to add. */
   | { readonly kind: "server"; readonly key: string; readonly suggested: SuggestedServer; readonly live: boolean }
   | { readonly kind: "note"; readonly key: string; readonly item: NoteItem };
@@ -140,13 +165,14 @@ export type Letter =
 function sentBy({ key, name, input, result, startedAt }: ToolItem): Letter[] {
   // One that is still on its way may yet be refused.
   if (name !== SEND_MESSAGE || result?.status !== "success" || typeof input.text !== "string") return [];
-  const { session, files = [], asks = [], untrusted = [] } = (result.data ?? {}) as {
+  const { session, files = [], keptIn = session?.id, asks = [], untrusted = [] } = (result.data ?? {}) as {
     readonly session?: LetterSession;
     readonly files?: ReadonlyArray<Output>;
+    readonly keptIn?: string;
     readonly asks?: ReadonlyArray<LetterAsk>;
     readonly untrusted?: ReadonlyArray<{ readonly key: string }>;
   };
-  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, asks, untrusted: untrusted.map((item) => item.key), live: startedAt !== undefined }];
+  return [{ kind: "sent", key, text: input.text, ...(session ? { session } : {}), files, ...(keptIn ? { keptIn } : {}), asks, untrusted: untrusted.map((item) => item.key), live: startedAt !== undefined }];
 }
 
 function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {
@@ -154,6 +180,25 @@ function openedBy({ key, input, result, startedAt }: ToolItem): Letter[] {
   return terminal ? [{ kind: "terminal", key, url: terminal.url, ...(typeof input.title === "string" ? { title: input.title } : {}), live: startedAt !== undefined }] : [];
 }
 
+/** What it wrote to another agent, once that has it. */
+function writtenBy({ key, input, result, startedAt }: ToolItem): Letter[] {
+  const to = (result?.status === "success" ? result.data : undefined) as (OtherAgent & { readonly files?: ReadonlyArray<string> }) | undefined;
+  if (!to || typeof input.message !== "string") return [];
+  return [{ kind: "between", key, way: "to", other: { name: to.name, profile: to.profile, in: to.in }, text: input.message, files: to.files ?? [], live: startedAt !== undefined }];
+}
+
+/** How the daemon hands it what another agent wrote (mitt/src/partner/others.ts). */
+const FROM_AGENT = /<from-agent profile="([^"]*)" in="([^"]*)" name="([^"]*)" conversation="[^"]*">\n([\s\S]*?)\n<\/from-agent>/g;
+
+/** What other agents wrote to it, among the things it was told. */
+function heardIn({ key, text }: UserItem): Letter[] {
+  return [...text.matchAll(FROM_AGENT)].map(([, profile = "", where = "", name = "", words = ""], index) => {
+    const { text: said, attachments } = splitAttachments(words);
+    return { kind: "between", key: `${key}.${index}`, way: "from", other: { name: unescapeXml(name), profile: unescapeXml(profile), in: unescapeXml(where) }, text: said, files: attachments.map((file) => file.name), live: false };
+  });
+}
+
+/** What a call put before the person. */
 function lettersBy(tool: ToolItem): Letter[] {
   const suggested = suggestedBy(tool);
   if (suggested) return [{ kind: "server", key: tool.key, suggested, live: tool.startedAt !== undefined }];
@@ -226,10 +271,12 @@ export function wordsOf(letter: FromIt): string {
 export function lettersOf(items: ReadonlyArray<Item>, running = false): Letter[] {
   const lastWords = lastWordsOf(items, running);
   return items.flatMap((item): Letter[] => {
-    if (item.kind === "tool") return lettersBy(item);
+    if (item.kind === "tool") return item.name === MESSAGE_AGENT ? writtenBy(item) : lettersBy(item);
     if (item.kind === "text") return lastWords.has(item) ? [saidBy(item)] : [];
     if (item.kind === "note") return [{ kind: "note", key: item.key, item }];
-    return item.kind === "user" && isTheirs(item) ? [{ kind: "said", key: item.key, item }] : [];
+    if (item.kind !== "user" || item.indirect) return [];
+    // What it was told of its sessions, or put on the clock itself, isn't the person's.
+    return isTheirs(item) ? [{ kind: "said", key: item.key, item }] : heardIn(item);
   });
 }
 
@@ -255,6 +302,14 @@ const DOING: Readonly<Record<string, string>> = {
   reminders: "Looking at your reminders",
   forget_reminder: "Taking it off the clock",
   set_preferences: "Changing what it goes by",
+  [MESSAGE_AGENT]: "Writing to another agent of yours",
+  look_in_on_agent: "Looking in on another agent of yours",
+  look_at_picture: "Looking at a picture",
+  make_picture: "Making a picture",
+  make_video: "Making a video",
+  make_speech: "Recording it aloud",
+  transcribe: "Listening to a recording",
+  glove_invoke_subagent: "Waiting for a helper",
   glove_context_set: "Making a note",
   glove_context_unset: "Forgetting a note",
 };
@@ -298,6 +353,8 @@ export function titleIn(thread: PartnerThread | undefined, letters?: ReadonlyArr
   const said = first?.item.text || first?.item.attachments?.map(({ name }) => name).join(", ");
   if (thread?.title) return thread.title;
   if (said) return titleFrom(said);
+  const from = letters?.find((letter) => letter.kind === "between" && letter.way === "from");
+  if (from?.kind === "between") return titleFrom(`From ${from.other.name} in ${from.other.in}`);
   return letters?.length || (thread && !isUnused(thread)) ? "Untitled conversation" : "New conversation";
 }
 

@@ -217,7 +217,7 @@
   z-index: 1;
   top: 0;
   padding: 12px 10px 5px;
-  background: linear-gradient(var(--bg) 78%, transparent);
+  background: linear-gradient(var(--bg-side) 78%, transparent);
   font-size: 12px;
   font-weight: 500;
   color: var(--text-3);
@@ -414,6 +414,7 @@
 .side-foot {
   flex-shrink: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   padding-top: 8px;
 }
@@ -589,7 +590,7 @@
     inset: 0 auto 0 0;
     width: min(312px, 86vw);
     padding-bottom: max(12px, env(safe-area-inset-bottom));
-    background: var(--bg);
+    background: var(--bg-side);
     box-shadow: var(--shadow-tray);
     transition: transform 0.46s var(--glide), visibility 0s;
   }

@@ -1,6 +1,8 @@
 import { connectDaemon, runningDaemon } from "../client/local.js";
 import { repositoryRoot } from "../project/root.js";
+import { FIRST_PROFILE } from "../state/profile.js";
 import { linkTo } from "./place.js";
+import { pageOfProfile } from "./profiles.js";
 import { bold, cyan, dim, print } from "./terminal.js";
 
 export const WEB_HELP = `  mitt web [--port p] [--dev]
@@ -24,11 +26,12 @@ interface WebAddress {
  * `mitt web`: the daemon serves the web front for every project, the way
  * it runs every project's sessions. This asks it to (starting the daemon if
  * need be) and says where, pointing at a new session in this folder's
- * project when it is in a git repository. The page outlives this command.
+ * project when it is in a git repository. The page is for every profile,
+ * and opens in this one. It outlives this command.
  */
 export async function webCommand(action: string | undefined, { remote, port, dev }: WebCommand): Promise<number> {
   if (action === "stop") {
-    const daemon = await runningDaemon();
+    const daemon = await runningDaemon(FIRST_PROFILE);
     if (daemon) await daemon.call("web.close");
     print(dim("Mitt's web page is stopped.\n"));
     return 0;
@@ -39,10 +42,12 @@ export async function webCommand(action: string | undefined, { remote, port, dev
   }
   // A page for a computer that can't be reached would show nothing but that.
   if (remote !== undefined) await (await linkTo(remote)).connect();
-  const daemon = await connectDaemon();
-  const { url, dev: compiling } = await daemon.call<WebAddress>("web.open", { ...(remote ? { remote } : {}), ...(port ? { port: Number(port) } : {}), dev });
+  const page = await pageOfProfile();
+  const { url: address, dev: compiling } = await page.daemon.call<WebAddress>("web.open", { ...(remote ? { remote } : {}), ...(port ? { port: Number(port) } : {}), dev });
+  // A page of another computer's Mitt has that one's profile to show, and no other.
+  const url = remote === undefined ? `${address}${page.path}` : address;
   const root = remote === undefined ? await repositoryRoot(process.cwd()) : undefined;
-  const here = root ? `${url}/new?project=${encodeURIComponent((await daemon.open(root)).id)}` : url;
+  const here = root ? `${url}/new?project=${encodeURIComponent((await (await connectDaemon()).open(root)).id)}` : url;
   print(
     `${bold("mitt")}${remote ? ` on ${bold(remote)}` : ""} is at ${cyan(url)}\n` +
       (root ? `  a new session in ${root}: ${cyan(here)}\n` : "") +

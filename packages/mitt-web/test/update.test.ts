@@ -13,4 +13,6 @@ test("and not while that would take something from the person", () => {
   assert.equal(mayReload({ ...AWAY, open: true }), false, "a tray is open");
   assert.equal(mayReload({ ...AWAY, files: 1 }), false, "files wait to be sent");
   assert.equal(mayReload({ ...AWAY, path: "/settings/servers" }), false, "something may be half filled in");
+  assert.equal(mayReload({ ...AWAY, path: "/p/work/settings/servers" }), false, "in any profile");
+  assert.equal(mayReload({ ...AWAY, path: "/p/work/mitt" }), true);
 });

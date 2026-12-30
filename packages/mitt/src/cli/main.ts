@@ -42,6 +42,8 @@ async function run(argv: string[]): Promise<number> {
       skill: { type: "string", multiple: true },
       refresh: { type: "boolean" },
       force: { type: "boolean" },
+      empty: { type: "boolean" },
+      profile: { type: "string" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -53,6 +55,11 @@ async function run(argv: string[]): Promise<number> {
   if (values.version) {
     process.stdout.write(`${await (await import("../state/version.js")).mittVersion()}\n`);
     return 0;
+  }
+  // Before anything looks for the config or a daemon: each profile has its own.
+  if (values.profile !== undefined) {
+    const [{ profileNamed }, { useProfile }] = [await import("../profiles/store.js"), await import("../state/profile.js")];
+    useProfile((await profileNamed(values.profile)).id);
   }
   const [command, ...rest] = positionals;
   if (values.remote !== undefined && !REMOTE.has(command ?? "")) {
@@ -89,8 +96,10 @@ async function run(argv: string[]): Promise<number> {
       return (await import("./config.js")).modelsCommand(rest, values.refresh ?? false);
     case "migrate":
       return (await import("./migrate.js")).migrateCommand(rest);
+    case "profiles":
+      return (await import("./profiles.js")).profilesCommand(rest, { empty: values.empty ?? false, force: values.force ?? false });
     case "daemon":
-      return (await import("./daemon.js")).daemonCommand(rest[0], { host: values.host, port: values.port }, values.force ?? false);
+      return (await import("./daemon.js")).daemonCommand(rest[0], { host: values.host, port: values.port }, { force: values.force ?? false, one: values.profile !== undefined });
     case "serve":
       return (await import("./daemon.js")).runInForeground({ host: values.host, port: values.port ?? "4150" });
     default:

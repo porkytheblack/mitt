@@ -6,6 +6,7 @@ import type { EventHub, HubStatus } from "@/lib/hub";
 import { homePath } from "@/lib/describe";
 import { useDirection } from "@/lib/motion";
 import type { Partner } from "@/lib/partner";
+import type { ProfilesHere } from "@/lib/profiles";
 import type { Theme } from "@/lib/preferences";
 import { SECTIONS, type Place, type SettingsPlace } from "@/lib/routes";
 import type { SaverId } from "@/lib/savers/savers";
@@ -24,6 +25,7 @@ import { ModelSection } from "./Model";
 import { Behind } from "./parts";
 import { PermissionsSection } from "./Permissions";
 import { PluginsSection } from "./Plugins";
+import { ProfilesSection } from "./Profiles";
 import { SandboxesSection } from "./Sandboxes";
 import { SECTION } from "./sections";
 import { ServersSection } from "./Servers";
@@ -100,6 +102,8 @@ export interface SettingsPageProps {
   readonly onSaver: (scene?: SaverId) => void;
   readonly alerts: Alerts;
   readonly partner: Partner;
+  readonly profiles: ProfilesHere | undefined;
+  readonly onNewProfile: (from: HTMLElement) => void;
   /** Starts a session that writes a new kit. */
   readonly onMakeKit: () => void;
   /** The daemon's events, for what changes by itself. */
@@ -111,7 +115,7 @@ export interface SettingsPageProps {
 }
 
 /** One section of the settings. What it can say about one project, it says about the one chosen at its head. */
-export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, onSaver, alerts, partner, onMakeKit, events, sessions, waiting, onOpen }: SettingsPageProps) {
+export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hub, daemon, config, onConfig, theme, onTheme, glove, onGlove, onSaver, alerts, partner, profiles, onNewProfile, onMakeKit, events, sessions, waiting, onOpen }: SettingsPageProps) {
   const { section } = place;
   const { label, about, kind, icon, scoped } = SECTION[section];
   const project = useMemo(() => projects.find((item) => item.id === place.projectId), [projects, place.projectId]);
@@ -128,7 +132,9 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
       case "model":
         return config ? <ModelSection config={config} onConfig={onConfig} /> : null;
       case "agent":
-        return <AgentSection partner={partner} config={config} />;
+        return <AgentSection partner={partner} config={config} profiles={profiles} />;
+      case "profiles":
+        return <ProfilesSection profiles={profiles} onNew={onNewProfile} />;
       case "auto":
         return config ? <AutoSection config={config} onConfig={onConfig} /> : null;
       case "browser":
@@ -136,7 +142,7 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
       case "sandboxes":
         return config ? <SandboxesSection config={config} onConfig={onConfig} events={events} sessions={sessions} onOpen={onOpen} /> : null;
       case "look":
-        return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} onSaver={onSaver} />;
+        return <LookSection theme={theme} onTheme={onTheme} glove={glove} onGlove={onGlove} alerts={alerts} profiles={profiles} onSaver={onSaver} />;
       case "storage":
         return <StorageSection waiting={waiting} />;
       case "daemon":

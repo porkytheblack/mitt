@@ -1,12 +1,13 @@
 import type { Message } from "glove-core";
 import type { StandingThread } from "mitt-daemon";
 import { titleOf } from "mitt-daemon/client";
-import { ATTACHMENT_TAG, NOTE_TAG } from "../protocol.js";
+import { ATTACHMENT_TAG, FROM_AGENT_TAG, NOTE_TAG } from "../protocol.js";
 import { FileStore } from "../state/file-store.js";
 
 /*
  * The person's conversations with their own agent. Nobody names them: each
- * goes by what the person said first in it.
+ * goes by what the person said first in it. One that the agent of another
+ * profile began goes by whom it is from, until the person says something.
  */
 
 const NOT_THEIRS = new RegExp(`^<(?:events|${NOTE_TAG})\\b`);
@@ -23,15 +24,29 @@ export function openingOf(messages: ReadonlyArray<Message>): string | undefined 
   return titleOf(first.text.replace(FILE, " ")) ?? titleOf(files.join(", "));
 }
 
+/** As news it is escaped once more than it was written. */
+const FROM_AGENT = new RegExp(`&lt;${FROM_AGENT_TAG} profile=&quot;.*?&quot; in=&quot;(.*?)&quot; name=&quot;(.*?)&quot; `);
+const plain = (text: string): string => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+
+/** Whom a conversation is from that nobody but another profile's agent has written in. */
+export function begunBy(messages: ReadonlyArray<Message>): string | undefined {
+  for (const { text } of messages) {
+    const [, where, name] = (text.startsWith("<events") && FROM_AGENT.exec(text)) || [];
+    if (where && name) return titleOf(`From ${plain(plain(name))} in ${plain(plain(where))}`);
+  }
+  return undefined;
+}
+
 /** The first words stay what they are, so each transcript is read for them once. */
 const openings = new Map<string, string>();
 
 async function openingIn(threadId: string): Promise<string | undefined> {
   const known = openings.get(threadId);
   if (known) return known;
-  const opening = openingOf(await (await FileStore.open(threadId)).getMessages());
+  const messages = await (await FileStore.open(threadId)).getMessages();
+  const opening = openingOf(messages);
   if (opening) openings.set(threadId, opening);
-  return opening;
+  return opening ?? begunBy(messages);
 }
 
 /** The conversations as clients list them. One that nobody has written in has no title. */

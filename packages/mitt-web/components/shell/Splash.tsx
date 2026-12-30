@@ -16,7 +16,7 @@ export function Loading() {
 const START = "mitt daemon start";
 
 /** The daemon isn't there: how to start it. The page carries on by itself once it is. */
-export function Offline({ reason, onRetry }: { reason: string; onRetry: () => void }) {
+export function Offline({ reason, onRetry, onFirst }: { reason: string; onRetry: () => void; /** In a profile that isn't the first: the way to that one. */ onFirst?: () => void }) {
   const computer = useComputer();
   return (
     <div className="splash">
@@ -37,6 +37,11 @@ export function Offline({ reason, onRetry }: { reason: string; onRetry: () => vo
         <button type="button" className="button primary" onClick={onRetry}>
           Try again
         </button>
+        {onFirst ? (
+          <button type="button" className="button" onClick={onFirst}>
+            Go to your first profile
+          </button>
+        ) : null}
         <p className="offline-reason">{reason} The page tries again every few seconds.</p>
       </div>
     </div>

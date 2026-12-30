@@ -78,6 +78,16 @@ export function tellState(state: ThreadState, listener: Listener): string {
   );
 }
 
+/** The same for one who only looks at somebody else's session: how it stands and what came of it, with nothing they could do. */
+export function tellFromAfar(state: ThreadState): string {
+  const { threadId, title, machine, root, outputs = [], reply } = state;
+  return paragraphs(
+    [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${quoted(machine?.projectRoot ?? root, 500)}: ${standing(state)}`],
+    outputs.length ? ["It has handed over:", ...list(outputs.map(outputLine))] : [],
+    reply?.trim() ? lastWords(reply.trim()) : [],
+  );
+}
+
 /** What it did to the code in its sandbox, and where that is to be found. */
 function workOf({ branch, revision, commits, files, added, removed, uncommitted, behind, unsaved }: ThreadMachine): string[] {
   if (files === 0 && commits === 0) return [];

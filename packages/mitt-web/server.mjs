@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Mitt's web front. Next.js serves the pages; /api/mitt/* goes through
 // to Mitt's daemon (gate.mjs), the one background process that runs every
-// project. One page covers all of the daemon's projects and sessions.
+// project. One page covers all of the daemon's projects and sessions. Each of
+// the person's profiles has a daemon of its own, and its pages under /p/<id>/.
 //
-//   node server.mjs [--daemon-home <dir> [--remote <name>]] [--port 4151] [--dev]
+//   node server.mjs [--daemon-home <dir> [--profiles <dir> | --remote <name>]] [--port 4151] [--dev]
 //
 // Without --daemon-home it uses Mitt's default ($MITT_HOME/daemon, else
 // ~/.local/share/mitt/daemon), so `pnpm dev` here reaches a running daemon.
-// --remote says that the home is another computer's, and what it is called.
+// --profiles is the folder that the other profiles' homes are in, as
+// profiles/<id>/daemon. --remote says that the home is another computer's, and what it is called.
 //
 // (--demo <script> is for Mitt's tests: messages ask for that scripted model.)
 //
@@ -20,10 +22,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import next from "next";
-import { daemonIn, isForPage, PAGE_HEADERS, pageFile, passOn, refusal, running } from "./gate.mjs";
+import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, PAGE_HEADERS, pageFile, pageProfile, passOn, refusal, running } from "./gate.mjs";
 
 const HOST = "127.0.0.1";
-const PREFIX = "/api/mitt";
 const dir = dirname(fileURLToPath(import.meta.url));
 
 const { values } = parseArgs({
@@ -31,6 +32,7 @@ const { values } = parseArgs({
     dev: { type: "boolean" },
     port: { type: "string" },
     "daemon-home": { type: "string" },
+    profiles: { type: "string" },
     remote: { type: "string" },
     demo: { type: "string" },
   },
@@ -41,15 +43,18 @@ if (values.remote && !values["daemon-home"]) {
   process.exit(2);
 }
 // The daemon passes its home. Run by hand (pnpm dev), this finds the one
-// Mitt uses by default, as mitt's own src/state/paths.ts does.
-const daemonHome =
-  values["daemon-home"] ??
-  join(process.env.MITT_HOME || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "mitt"), "daemon");
+// Mitt uses by default, as mitt's own src/state/profile.ts does.
+const mittHome = process.env.MITT_HOME || join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "mitt");
+const daemonHome = values["daemon-home"] ?? join(mittHome, "daemon");
+// Of another computer, or another home, only that one is known.
+const profiles = values.profiles ?? (values["daemon-home"] ? undefined : mittHome);
+/** The home of a profile's daemon. Its id is a plain word (see forDaemon), so this leads nowhere else. */
+const homeOf = (profile) => (profile === FIRST_PROFILE ? daemonHome : profiles && join(profiles, "profiles", profile, "daemon"));
 const dev = values.dev ?? false;
 const { demo, remote } = values;
 /** Which build of the page this serves: a page of another one is from before an update. There is none while it is worked on. */
 const build = dev ? undefined : await readFile(join(dir, ".next", "BUILD_ID"), "utf8").then((id) => id.trim(), () => undefined);
-const info = { ...(demo ? { demo } : {}), ...(remote ? { remote } : {}), ...(build ? { build } : {}) };
+const info = { ...(demo ? { demo } : {}), ...(remote ? { remote } : {}), ...(profiles ? { profiles: true } : {}), ...(build ? { build } : {}) };
 let port = Number(values.port ?? 4151);
 
 function sendJson(res, status, body) {
@@ -61,9 +66,10 @@ function sendJson(res, status, body) {
 const unreachable = (error) =>
   remote ? `${remote} doesn't answer${error ? `: ${error.message}` : ""}.` : "Mitt's daemon isn't running. Start it with `mitt daemon start`, then try again.";
 
-async function toDaemon(req, res, path, marked) {
+async function toDaemon(req, res, profile, path, marked) {
   try {
-    const target = await daemonIn(daemonHome);
+    const home = homeOf(profile);
+    const target = home && (await daemonIn(home));
     if (!target) return sendJson(res, 502, { error: unreachable() });
     await passOn(req, res, target, path, marked);
   } catch (error) {
@@ -75,7 +81,7 @@ async function toDaemon(req, res, path, marked) {
 function toPage(req, res) {
   const path = req.method === "GET" || req.method === "HEAD" ? pageFile(req, port) : undefined;
   if (!path) return sendJson(res, 404, { error: "There is nothing here." });
-  void toDaemon(req, res, path, running(port));
+  void toDaemon(req, res, pageProfile(req, port), path, running(port));
 }
 
 let handle;
@@ -83,11 +89,11 @@ let upgrade;
 const server = createServer((req, res) => {
   if (isForPage(req, port)) return toPage(req, res);
   const url = req.url ?? "/";
-  const forDaemon = url === PREFIX || url.startsWith(`${PREFIX}/`);
-  if (forDaemon || url === "/api/web") {
+  const asked = forDaemon(url);
+  if (asked || url === "/api/web") {
     const refused = refusal(req, port);
     if (refused) return sendJson(res, 403, { error: refused });
-    return forDaemon ? void toDaemon(req, res, url.slice(PREFIX.length) || "/") : sendJson(res, 200, info);
+    return asked ? void toDaemon(req, res, asked.profile, asked.path) : sendJson(res, 200, info);
   }
   if (!handle) {
     res.writeHead(503, { "content-type": "text/plain; charset=utf-8", "retry-after": "1" });

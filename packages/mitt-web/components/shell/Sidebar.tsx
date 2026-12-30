@@ -44,6 +44,8 @@ export interface SidebarProps {
   readonly head: ReactNode;
   /** The sessions of the side the person is on. */
   readonly children: ReactNode;
+  /** The way to the person's other profiles, where there can be any. */
+  readonly profiles: ReactNode;
   readonly daemon: DaemonInfo | undefined;
   readonly hub: HubStatus;
   readonly theme: Theme;
@@ -53,7 +55,7 @@ export interface SidebarProps {
 }
 
 /** The left column: the two sides of the page, the sessions of the one that is open, and the settings. */
-export function Sidebar({ head, children, daemon, hub, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
+export function Sidebar({ head, children, profiles, daemon, hub, theme, onTheme, onSettings, onDaemon }: SidebarProps) {
   const computer = useComputer();
   return (
     <>
@@ -69,6 +71,7 @@ export function Sidebar({ head, children, daemon, hub, theme, onTheme, onSetting
           <Icon name="sliders" />
           Settings
         </button>
+        {profiles}
         <div className="side-low">
           <DaemonStatus daemon={daemon} hub={hub} onOpen={onDaemon} />
           <Segmented segments={THEMES} value={theme} onChange={onTheme} label="Appearance" className="themes" />

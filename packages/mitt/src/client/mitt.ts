@@ -1,6 +1,7 @@
 import { titleOf, type DaemonClient, type Opening, type ThreadSummary } from "mitt-daemon/client";
 import type { Expectation } from "mitt-daemon/plugins/outputs";
 import { FROM_SETTING, isArchived, KIT_SETTING, MODE_SETTING, type Mode, type Workplace } from "../protocol.js";
+import { asSettings, type SessionChoice } from "../models/choice.js";
 import { kitNamed } from "../setup/kit-named.js";
 import type { KitList } from "../setup/types.js";
 import { modeFor, type Driver } from "./driver.js";
@@ -25,6 +26,8 @@ export interface Work {
   readonly mode?: Mode;
   /** What it is set up for, by the kit's id. Default: what the project says. */
   readonly kit?: string;
+  /** The model it runs on, and how much that thinks. Default: what the project says, else the person's for new sessions. */
+  readonly choice?: SessionChoice | undefined;
   /** Default: how the message begins. */
   readonly title?: string;
   /** Where it is done. Default: in the project's own folder. In a worktree or a sandbox it is apart from that, and from other sessions. */
@@ -79,10 +82,10 @@ export class Mitt {
   }
 
   /** Starts a session with its work. What can be looked at is, before anything is made. */
-  async start({ project, create, message, files, expects, mode = "build", kit, title, workspace, signal }: Work): Promise<Session> {
+  async start({ project, create, message, files, expects, mode = "build", kit, choice, title, workspace, signal }: Work): Promise<Session> {
     const { driver, link } = this;
     const from = { name: driver.name, ...(driver.thread ? { thread: driver.thread } : {}) };
-    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: from, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
+    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: from, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }), ...asSettings(choice) };
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();

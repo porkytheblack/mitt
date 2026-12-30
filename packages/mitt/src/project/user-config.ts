@@ -2,12 +2,14 @@ import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { findChrome } from "mitt-daemon/plugins/browser";
+import { abilityModel } from "../models/abilities.js";
 import { CLAUDE_CODE_HELP, claudeCodeState, type ClaudeCodeState } from "../models/claude-code/here.js";
 import { chooseModel } from "../models/index.js";
 import { CLAUDE_CODE, providers } from "../models/providers.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
+import { ABILITIES, ABILITY_IDS, AbilityChanges, MEDIA_PROVIDERS, TierChanges, USUAL_TIERS, aboutTier, changedAbilities, changedTiers, isMaking, ASKS, tierNames, type AbilityId } from "./model-roles.js";
 import { AUTO_KINDS, AUTO_PROFILES, autoSettings, type AutoConfig, type AutoSettings } from "./auto-settings.js";
 import { RemoteChanges, changedRemotes, remoteViews, type RemoteView } from "./remotes.js";
 import { SandboxChanges, sandboxesView, type SandboxesView } from "./sandboxes.js";
@@ -33,6 +35,10 @@ export const ConfigChange = z.object({
     sessionToken: z.string().min(1).nullable().optional(),
     remove: z.boolean().optional(),
   }).strict().optional(),
+  /** The models your own agent hands work to, by the tier's name; `null` drops one. */
+  tiers: TierChanges.optional(),
+  /** The models for what the main one can't do; `null` drops one. */
+  abilities: AbilityChanges.optional(),
   /** Auto mode: its profile, bar, risk limit and the kinds of call you always decide. `null` puts a setting back to the profile's. */
   auto: z.object({
     profile: z.enum(["cautious", "balanced", "relaxed"]).nullable().optional(),
@@ -76,8 +82,36 @@ export interface ProviderView {
   readonly baseURL?: string;
   readonly defaultBaseURL?: string;
   readonly region?: string;
+  /** Its models make pictures, video or sound and don't chat: none can be the main one. */
+  readonly media?: true;
   /** Claude Code's alone: whether it can be used as it is on this computer, and what the person can do in a terminal if it can't. */
   readonly signIn?: { readonly state: ClaudeCodeState; readonly help?: string };
+}
+
+/** One of the models the person's own agent chooses from. */
+export interface TierView {
+  readonly name: string;
+  readonly model: string;
+  readonly thinking?: Thinking;
+  /** What it is for: in the person's words, or as its name usually means. */
+  readonly about: string;
+  /** Why it can't be called, when it can't. */
+  readonly problem?: string;
+}
+
+/** Something a model besides the main one can be there for. */
+export interface AbilityView {
+  readonly id: AbilityId;
+  readonly name: string;
+  readonly what: string;
+  /** The providers Mitt can ask for it. */
+  readonly providers: ReadonlyArray<string>;
+  /** Unset: nobody does this, unless the main model can itself. */
+  readonly model?: string;
+  readonly voice?: string;
+  /** Whether the person is asked before each; only of those that make something. */
+  readonly ask?: boolean;
+  readonly problem?: string;
 }
 
 export interface ConfigView {
@@ -91,6 +125,10 @@ export interface ConfigView {
   readonly thinking: Thinking;
   readonly providers: ReadonlyArray<ProviderView>;
   readonly models: NonNullable<MittConfig["models"]>;
+  readonly tiers: ReadonlyArray<TierView>;
+  /** The names tiers usually have, and what each is for. */
+  readonly usualTiers: typeof USUAL_TIERS;
+  readonly abilities: ReadonlyArray<AbilityView>;
   /** The kit sessions use where their project doesn't say, if the person chose one, and the folders of theirs that the config lists. */
   readonly kit?: string;
   readonly kits: ReadonlyArray<string>;
@@ -153,14 +191,21 @@ export async function configView(): Promise<ConfigView> {
       ...(def.id === CLAUDE_CODE ? { signIn: claudeCode === "ready" ? { state: claudeCode } : { state: claudeCode, help: CLAUDE_CODE_HELP[claudeCode] } } : {}),
     };
   });
+  const media = Object.entries(MEDIA_PROVIDERS).map(([id, { name, baseURL }]): ProviderView => {
+    const settings = config.providers?.[id] ?? {};
+    return { id, name, keyField: "apiKey", keySet: Boolean(settings.apiKey), ...(settings.baseURL ? { baseURL: settings.baseURL } : {}), defaultBaseURL: baseURL, media: true };
+  });
   return {
     file: globalConfigPath(),
     ...(config.model ? { model: config.model } : {}),
     ...(chosen ? { chosen } : {}),
     ...(problem ? { problem } : {}),
     thinking: config.thinking ?? "auto",
-    providers: views,
+    providers: [...views, ...media],
     models: config.models ?? {},
+    tiers: tierNames(config.tiers).map((name) => tierView(config, name, claudeCode)),
+    usualTiers: USUAL_TIERS,
+    abilities: ABILITY_IDS.map((id) => abilityView(config, id, claudeCode)),
     ...(config.kit ? { kit: config.kit } : {}),
     kits: config.kits ?? [],
     auto: {
@@ -175,6 +220,39 @@ export async function configView(): Promise<ConfigView> {
     remotes: remoteViews(config.remotes),
     server: { ...(await listening()), tokenSet: Boolean(config.server?.token) },
     command: await mittCommand(),
+  };
+}
+
+const whyNot = (check: () => unknown): string | undefined => {
+  try {
+    check();
+    return undefined;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+const claudeCodeProblem = (model: string, state: ClaudeCodeState): string | undefined =>
+  model.startsWith(`${CLAUDE_CODE}/`) && state !== "ready" ? CLAUDE_CODE_HELP[state] : undefined;
+
+function tierView(config: MittConfig, name: string, claudeCode: ClaudeCodeState): TierView {
+  const { model, thinking } = config.tiers![name]!;
+  const problem = whyNot(() => chooseModel(config, model)) ?? claudeCodeProblem(model, claudeCode);
+  return { name, model, ...(thinking ? { thinking } : {}), about: aboutTier(name, config.tiers), ...(problem ? { problem } : {}) };
+}
+
+function abilityView(config: MittConfig, id: AbilityId, claudeCode: ClaudeCodeState): AbilityView {
+  const { name, what, providers: some } = ABILITIES[id];
+  const view = { id, name, what, providers: some ?? Object.keys(providers) };
+  const set = config.abilities?.[id];
+  if (!set) return view;
+  const problem = whyNot(() => abilityModel(config, id)) ?? claudeCodeProblem(set.model, claudeCode);
+  return {
+    ...view,
+    model: set.model,
+    ...("voice" in set && set.voice ? { voice: set.voice } : {}),
+    ...(isMaking(id) ? { ask: ("ask" in set ? set.ask : undefined) ?? ASKS[id as keyof typeof ASKS] } : {}),
+    ...(problem ? { problem } : {}),
   };
 }
 
@@ -225,6 +303,8 @@ export async function updateUserConfig(input: unknown): Promise<ConfigView> {
       config.auto = isEmpty(auto) ? undefined : auto;
     }
     if (change.modelSettings) changeModelSettings(config, change.modelSettings);
+    if (change.tiers) config.tiers = changedTiers(config.tiers, checkedTiers(change.tiers));
+    if (change.abilities) config.abilities = changedAbilities(config.abilities, change.abilities);
     if (change.browser) changeBrowser(config, change.browser);
     if (change.sandboxes) changeSandboxes(config, change.sandboxes);
     if (change.web) changeWeb(config, change.web);
@@ -244,13 +324,24 @@ function changeModel(config: MittConfig, model: string | null): void {
     delete config.model;
     return;
   }
-  const provider = model.slice(0, model.indexOf("/"));
-  if (!providers[provider]) throw new Error(`Unknown provider in "${model}". Use provider/model, with one of: ${Object.keys(providers).join(", ")}.`);
+  requireChatProvider(model);
   config.model = model;
 }
 
+/** A tier is a model that chats, of a provider Mitt knows. */
+function checkedTiers(changes: TierChanges): TierChanges {
+  for (const change of Object.values(changes)) if (change?.model) requireChatProvider(change.model);
+  return changes;
+}
+
+function requireChatProvider(model: string): void {
+  const provider = model.slice(0, model.indexOf("/"));
+  if (provider in MEDIA_PROVIDERS) throw new Error(`${MEDIA_PROVIDERS[provider as keyof typeof MEDIA_PROVIDERS].name}'s models make pictures, video or sound, and can't hold a conversation. Choose one for an ability instead.`);
+  if (!providers[provider]) throw new Error(`Unknown provider in "${model}". Use provider/model, with one of: ${Object.keys(providers).join(", ")}.`);
+}
+
 function changeProvider(config: MittConfig, { id, remove, ...fields }: NonNullable<ConfigChange["provider"]>): void {
-  if (!providers[id]) throw new Error(`Unknown provider "${id}". Mitt knows: ${Object.keys(providers).join(", ")}.`);
+  if (!providers[id] && !(id in MEDIA_PROVIDERS)) throw new Error(`Unknown provider "${id}". Mitt knows: ${[...Object.keys(providers), ...Object.keys(MEDIA_PROVIDERS)].join(", ")}.`);
   const all = { ...config.providers };
   if (remove) delete all[id];
   else all[id] = ProviderSettings.parse(changed(all[id], fields));

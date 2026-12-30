@@ -10,7 +10,7 @@ export interface Command {
   readonly id: string;
   readonly label: string;
   readonly hint?: string;
-  readonly group: "Actions" | "Sessions" | "Settings";
+  readonly group: "Actions" | "Sessions" | "Profiles" | "Settings";
   readonly mark: ReactNode;
   /** Small, after the label: a session's project. */
   readonly detail?: string | undefined;

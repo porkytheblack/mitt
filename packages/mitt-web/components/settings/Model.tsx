@@ -1,90 +1,18 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
 import { THINKING_LEVELS, type ConfigChange, type ConfigView, type ProviderView } from "@/lib/types";
 import { modelNamed, useModelLists } from "@/lib/models";
-import { ModelList, ThinkingChoice } from "../trays/ModelTray";
+import { ModelFacts, ModelList, ThinkingChoice } from "../trays/ModelTray";
 import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Tray, useTray } from "../ui/Tray";
-import { Group, KeyNote, Line, Problem, useSaving } from "./parts";
-
-type ProviderChange = Omit<NonNullable<ConfigChange["provider"]>, "id">;
-
-/** The one form a provider's tray holds: its key, or where it is reached. */
-function KeyForm({ provider, busy, onSave }: { provider: ProviderView; busy: boolean; onSave: (change: ProviderChange) => void }) {
-  const [missing, setMissing] = useState<string>();
-  const pair = provider.keyField === "accessKeyId";
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const field = (name: string) => String(form.get(name) ?? "").trim();
-    if (pair) {
-      if (!field("accessKeyId") || !field("secretAccessKey")) return setMissing("Both the access key id and the secret are needed.");
-      onSave({ accessKeyId: field("accessKeyId"), secretAccessKey: field("secretAccessKey"), ...(field("region") ? { region: field("region") } : {}) });
-    } else {
-      if (!field("apiKey")) return setMissing("Paste the key first.");
-      onSave({ apiKey: field("apiKey") });
-    }
-  };
-  return (
-    <form className="form" onSubmit={submit} autoComplete="off">
-      {pair ? (
-        <>
-          <label className="field">
-            <span>Access key id</span>
-            <input name="accessKeyId" type="password" data-autofocus spellCheck={false} />
-          </label>
-          <label className="field">
-            <span>Secret access key</span>
-            <input name="secretAccessKey" type="password" spellCheck={false} />
-          </label>
-          <label className="field">
-            <span>Region</span>
-            <input name="region" placeholder={provider.region ?? "us-east-1"} spellCheck={false} />
-          </label>
-        </>
-      ) : (
-        <label className="field">
-          <span>API key</span>
-          <input name="apiKey" type="password" data-autofocus spellCheck={false} />
-        </label>
-      )}
-      <KeyNote>It goes to your config file, readable only by you. This page can&apos;t read it back.</KeyNote>
-      <Problem>{missing}</Problem>
-      <div className="tray-actions">
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? "Saving…" : "Save key"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function EndpointForm({ provider, busy, onSave }: { provider: ProviderView; busy: boolean; onSave: (change: ProviderChange) => void }) {
-  return (
-    <form
-      className="form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSave({ baseURL: String(new FormData(event.currentTarget).get("baseURL") ?? "").trim() || null });
-      }}
-    >
-      <label className="field">
-        <span>Address</span>
-        <input name="baseURL" type="url" data-autofocus defaultValue={provider.baseURL ?? ""} placeholder={provider.defaultBaseURL ?? "https://…/v1"} spellCheck={false} />
-      </label>
-      <p className="form-note">Left empty, it is the provider&apos;s own.</p>
-      <div className="tray-actions">
-        <button type="submit" className="button primary" disabled={busy}>
-          {busy ? "Saving…" : "Save address"}
-        </button>
-      </div>
-    </form>
-  );
-}
+import { Abilities } from "./Abilities";
+import { EndpointForm, KeyForm, type ProviderChange } from "./Keys";
+import { Group, Line, Problem, useSaving } from "./parts";
+import { Tiers } from "./Tiers";
 
 const withoutScheme = (url: string) => url.replace(/^https?:\/\//, "");
 
@@ -172,7 +100,7 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
           Add key
         </button>
       )}
-      {isReady(provider) ? <ChooseButton {...row} /> : null}
+      {isReady(provider) && !provider.media ? <ChooseButton {...row} /> : null}
       <Menu label={`More for ${provider.name}`} items={items} width={220} />
       <Tray tray={tray} title={form === "key" ? `${provider.name} key` : `${provider.name}'s address`} width={380}>
         <div className="tray-pad">
@@ -184,7 +112,7 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
   );
 }
 
-/** What new sessions think with, and each provider's key and address. */
+/** The one clear place for models: the main one, those its agent can choose from, those that do what it can't, and the providers' keys. */
 export function ModelSection({ config, onConfig }: { config: ConfigView; onConfig: (config: ConfigView) => void }) {
   const tray = useTray("default-model");
   const { lists } = useModelLists(true);
@@ -195,11 +123,13 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
     tray.show(button);
   };
   const { problem, run } = useSaving();
+  const known = useMemo(() => new Map((lists ?? []).flatMap((group) => group.models).map((model) => [model.id, model])), [lists]);
   const change = async (next: ConfigChange) => onConfig(await api.setConfig(next));
   const providers = [...config.providers].sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
   const chosen = config.chosen?.slice(0, config.chosen.indexOf("/"));
   const provider = config.providers.find(({ id }) => id === chosen)?.name ?? chosen;
   const model = modelNamed(config.chosen, lists);
+  const main = config.chosen ? known.get(config.chosen) : undefined;
   const rowOf = (item: ProviderView): RowProps => ({ provider: item, inUse: item.id === chosen ? model : undefined, onChoose: (button) => choose(item.id, button) });
   const about = config.chosen
     ? (config.problem ?? (config.model ? `from ${provider}` : `from ${provider}, the first provider with a key`))
@@ -208,10 +138,15 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       : config.providers.some((item) => item.signIn?.state === "ready")
         ? "Choose one of Claude Code's models, or add a key to one of the providers below."
         : "Add a key to one of the providers below, or choose a model that runs on this computer.";
+  const rows = (media: boolean) =>
+    providers
+      .filter((item) => (item.media ?? false) === media)
+      .map((item) => (item.signIn ? <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} /> : <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />));
+  const media = rows(true);
   return (
     <>
-      <Group title="New sessions">
-        <Line label={model ?? "No model yet"} about={about}>
+      <Group title="Main model" about="What new sessions and your agent think with, unless you choose another for them.">
+        <Line label={model ?? "No model yet"} about={config.problem || !main ? about : <ModelFacts model={main} />}>
           <button type="button" className="button small" data-tray="default-model" onClick={(event) => choose(undefined, event.currentTarget)}>
             {config.chosen ? "Change" : "Choose a model"}
           </button>
@@ -221,17 +156,20 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
         </Line>
         <Problem>{problem}</Problem>
       </Group>
+      {config.tiers ? <Tiers config={config} known={known} change={change} /> : null}
+      {config.abilities ? <Abilities config={config} main={main} change={change} /> : null}
       <Group title="Providers" about="With your own keys, or with Claude Code as you are signed in to it on this computer.">
-        <ul>
-          {providers.map((item) =>
-            item.signIn ? <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} /> : <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />,
-          )}
-        </ul>
+        <ul>{rows(false)}</ul>
       </Group>
+      {media.length ? (
+        <Group title="Providers of pictures, video and sound" about="Their models don't chat, so none of them can be the main one.">
+          <ul>{media}</ul>
+        </Group>
+      ) : null}
       <p className="set-file">
         Kept in <code>{homePath(config.file)}</code>
       </p>
-      <Tray tray={tray} title="Model for new sessions" width={440}>
+      <Tray tray={tray} title="The main model" width={440}>
         <ModelList
           key={from}
           current={config.chosen}
