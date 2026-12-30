@@ -85,7 +85,7 @@ describe("a kit's folder", () => {
   test("every kit Mitt comes with can be used, and so can the one to start from", async (t) => {
     await place(t);
     const kits = await allKits({});
-    assert.deepEqual(kits.map(({ id }) => id), ["coding", "3d-modelling"]);
+    assert.deepEqual(kits.map(({ id }) => id), ["coding", "3d-modelling", "research"]);
     for (const { root } of [...kits, { root: join(builtInKitsDir, "coding", "skills", "make-a-kit", "template") }]) {
       const kit = await usable(root);
       assert.deepEqual((await kitContents(kit)).problems, []);
@@ -327,7 +327,7 @@ describe("kits from a client", () => {
   test("kits.list says what there is, what each brings and needs, and which is in use and why", async (t) => {
     const { api, mine } = await scene(t, { mine: { ...Film.mine, ...under("kits/broken", { "kit.json": "{}" }) }, project: { "mitt.json": JSON.stringify({ kit: "film" }) } });
     const everywhere = await api.call<KitList>("kits.list");
-    assert.deepEqual(everywhere.kits.map(({ id }) => id), ["coding", "3d-modelling", "broken", "film"]);
+    assert.deepEqual(everywhere.kits.map(({ id }) => id), ["coding", "3d-modelling", "research", "broken", "film"]);
     assert.deepEqual([everywhere.current, everywhere.set], ["coding", "default"]);
     assert.match(byId(everywhere, "broken")!.problem!, /title/);
     assert.deepEqual(byId(everywhere, "film"), {
