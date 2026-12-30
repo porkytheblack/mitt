@@ -5,7 +5,7 @@ import { DEAD_LINK_NOTE, mittNote } from "../../src/protocol.js";
 import { INSTEAD_OF_DEAD, deadAddresses } from "./addresses.js";
 import { BRIEF, isBriefHere } from "./brief.js";
 import { contextOf, forgetRun, type PartnerContext } from "./run-context.js";
-import { countOpened } from "./terminals.js";
+import { countOpened, showMore } from "./terminals.js";
 
 /**
  * One turn: begun by the person, by the clock, or by news of a session. What
@@ -16,6 +16,7 @@ export async function partnerRun(agent: IGloveRunnable, ctx: AgentHandlerContext
   // The tools were made with it, so it is there.
   const run = (await contextOf(ctx.runId))!;
   countOpened(agent, run);
+  showMore(agent, { run, runId: ctx.runId, conversationId: ctx.conversationId });
   try {
     const result = await begin(run, ctx);
     const dead = run.untold ? await deadAddresses(result ?? "") : [];

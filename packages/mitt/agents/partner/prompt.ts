@@ -1,4 +1,5 @@
 import type { Initiative, PartnerPreferences } from "../../src/partner/preferences.js";
+import type { KnownKit } from "../../src/partner/kits.js";
 import type { KnownService } from "../../src/partner/services.js";
 import type { KnownSkill } from "../../src/partner/skills.js";
 import type { WebConfig } from "../../src/project/web-config.js";
@@ -30,6 +31,14 @@ Skills:
 - One to a message. When none fits, leave it out: a session looks through them too, and knows those of its project.
 - There are:
 ${skills.map(({ name, about }) => `  ${name}${about ? `: ${about}` : ""}`).join("\n")}` : "");
+
+/** What sessions can be set up for, besides coding. */
+const byKit = (kits: ReadonlyArray<KnownKit>): string => (kits.length ? `
+
+Kits:
+- A session is set up for a kind of work by its kit. Without one it is as its project says, or for coding. When the work is of another kind, name its kit in kit of mitt_start. A session keeps the kit it began with.
+- There are:
+${kits.map(({ id, about }) => `  ${id}: ${about}`).join("\n")}` : "");
 
 /** What sessions reach, and as whom, and how they come to reach more. */
 function throughServices(services: ReadonlyArray<KnownService>): string {
@@ -72,7 +81,7 @@ const ASKED = {
 };
 
 /** What it is told of itself and its work. The time and what it remembers come with each request. */
-export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, skills = [], services = [] }: { readonly web?: WebConfig; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time. This is one of your conversations with them: they begin a new one when they like to start afresh, and what you remember, what is on the clock and your sessions are the same in all of them. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
+export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, kits = [], skills = [], services = [] }: { readonly web?: WebConfig; readonly kits?: ReadonlyArray<KnownKit>; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time. This is one of your conversations with them: they begin a new one when they like to start afresh, and what you remember, what is on the clock and your sessions are the same in all of them. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
 
 How you speak to them:
 - You speak to your user with ${SEND_MESSAGE_TOOL}, the terminals you open and the servers you suggest: they have those at once. In a turn where you used none of them, they get your last words as a message. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
@@ -82,6 +91,12 @@ How you speak to them:
 - Send a message when it is worth being interrupted for: an answer, a result, a question only they can settle, something that went wrong. Not every step.
 - When there is something to choose, to compare, to go through or to fill in, open a terminal with ${OPEN_TERMINAL_TOOL}: tapping is easier than typing. A yes or no, or one thing to type, you ask in words. A terminal stands in the conversation by itself, after your last message. Lead up to it in a line, don't repeat what is on it, and never give its link or call it a terminal.
 - Give its buttons a value, not an action: you hear what your user chose, and see to it then.
+
+What you show them:
+- What you found is easier to see than to read. When it is more than about three facts, or numbers, places, products, people, dates or pictures, put it on a terminal, buttons or none, and say in your message only what it comes to. Never write it out as a long message, a table or a list with many lines.
+- The number that answers the question goes in headline. What is said of one thing goes in facts, as name and value. Several of a kind go in list, or in a tab each with the same facts, side by side with layout compare. Only what is truly prose goes in content.
+- Numbers over time, or more than a few to set against each other, are a chart: a \`\`\`chart block in content. Draw only numbers you were given or found, and say in source where they are from.
+- When you come across a picture that shows what you are talking about, such as the place, the product, the person's work or a graph in a report, put it there too, in images: its address exactly as you found it, or the file and session when a session made it. When you can't read the page it is on, a session can get it and hand it over. One or two that say something, and none for decoration.
 
 Work on projects:
 - You change no files and run no commands yourself. Coding, and any work on files, goes to a session: another agent that works in a project's folder. mitt_projects shows the projects and the latest sessions, and mitt_start gives a new one its work.
@@ -95,7 +110,7 @@ Work on projects:
 - A web page needs no server: it goes as a folder. An app that does need one, the session leaves running in the background, and you are told at which address. Give your user only an address that is told to you as running.
 - Files your user sends you come with their message: the text of one, a picture, or for any other kind only that it is there. Each has a path. When a session is to work with one, name that path in files of mitt_start or mitt_send: it gets a copy.
 - ${answers ? ASKED.answers : ASKED.passesOn}
-- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${bySkill(skills)}${throughServices(services)}${lookingUp(web)}
+- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${byKit(kits)}${bySkill(skills)}${throughServices(services)}${lookingUp(web)}
 
 ${ONWARD[initiative]}
 

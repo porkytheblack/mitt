@@ -1,6 +1,6 @@
 # Mitt
 
-An agent that works in your project, built on [Glove Foundry](https://glove.dterminal.net/foundry/docs). Run `mitt` in a folder and it reads, edits and runs commands in your working tree, asking before anything you haven't allowed. Out of the box it is a coding agent. A [kit](#kits) sets it up for other work, such as 3D modelling.
+An agent that works in your project, built on [Glove Foundry](https://glove.dterminal.net/foundry/docs). Run `mitt` in a folder and it reads, edits and runs commands in your working tree, asking before anything you haven't allowed. Out of the box it is a coding agent. A [kit](#kits) sets it up for other work, such as research and data analysis, or 3D modelling.
 
 Mitt is early. It runs on Linux and macOS, works in place on your files (or, if you ask, in a git worktree or [a sandbox](#a-sandbox) of the session's own), and keeps every session on disk. One background daemon runs every project's sessions, the way Docker's daemon runs containers: the first command that needs it starts it, and every terminal and web page after that is a client of the same daemon. [An agent of your own](#an-agent-of-your-own) can hand it work and tell you what came of it. Programs and other agents can [give it work](#work-from-programs-and-other-agents) too, also on [another computer](#on-another-computer).
 
@@ -417,12 +417,13 @@ They wait for you in each project, since they run its code. For a session that y
 
 ## Kits
 
-A kit sets Mitt up for one kind of work. It says what the agent does and how it goes about it, which tools it has no use for, and which settings and programs the work needs. It also brings its own skills, commands, agents, hooks and MCP servers. Two come with Mitt:
+A kit sets Mitt up for one kind of work. It says what the agent does and how it goes about it, which tools it has no use for, and which settings and programs the work needs. It also brings its own skills, commands, agents, hooks and MCP servers. Three come with Mitt:
 
 | Kit | |
 | --- | --- |
 | `coding` | what Mitt is unless you choose. It brings `/make-a-kit`, which writes a kit with you |
 | `3d-modelling` | makes and changes 3D models, looks at them as it works, and checks that they can be printed. It works with Node alone, and with Blender or OpenSCAD when you have them |
+| `research` | finds and reads papers, plans studies, analyses data, makes figures, and writes it up with references it has checked. See [below](#research) |
 
 ```sh
 mitt --kit 3d-modelling           # for one session; /kit does the same inside one
@@ -436,6 +437,21 @@ On the web, choose one beside the message box or in Settings, under Kits.
 The first of these that names a kit decides: the session, your choice for the project, the project's `mitt.json`, your config, and then `coding`. A session keeps the kit it began with when you choose another for the project. If its kit is gone or can't be used, Mitt says why and works as a coding agent.
 
 What a kit brings is there only while the kit is in use. Its commands go by their plain names (`/render`), and one of yours or the project's of the same name comes first. Its settings count last, where neither you nor the project says anything.
+
+### Research
+
+`mitt --kit research` is one kit for the whole way from a question to a paper, since a session keeps its kit and the work seldom stays in one part of it. It has six skills, and the agent reads the one it needs:
+
+| Skill | |
+| --- | --- |
+| `literature` | searches OpenAlex, Crossref, arXiv and PubMed, which need no key, follows citations both ways, collects references in a `.bib`, and checks that each one exists, says what it is given as, and hasn't been retracted |
+| `study-design` | the question, the design, how many observations it takes, and the analysis plan |
+| `data-analysis` | what is in a CSV, TSV or JSON file and what is wrong with it, then a script that can be run again |
+| `statistics` | which test or model, how to check it, and how to report it |
+| `figures` | figures at the size they are printed, in colours that everyone can tell apart, as PNG, SVG and PDF |
+| `scientific-writing` | papers, reports and abstracts, as Word, PDF, LaTeX or a web page, and a check of a draft |
+
+Its commands are `/literature-review`, `/plan-study`, `/explore-data`, `/figure`, `/write-up` and `/check-paper`. Finding papers, looking through data and checking a draft work with Node alone. Statistics and figures want Python, best with [uv](https://docs.astral.sh/uv/), and Word files and formatted references want [Pandoc](https://pandoc.org). The searches send your search words to those services.
 
 ### Make one
 
@@ -592,6 +608,7 @@ Beside the sessions there is one agent that is yours rather than a project's. On
 - **It sends you messages.** Those are all you see of its work, with a line that says what it is doing, and the sessions that are at work for it.
 - **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials, and a web page comes with all it needs, ready to use. From a sandbox it has to be handed over first.
 - **It shows you what there is to choose.** When you have to pick between a few things, fill something in or go through a list, it puts that into the conversation with buttons and fields, and carries on with what you tap. One waits for up to three days. You can always answer in your own words instead.
+- **It shows you what it found.** Facts, places, products and numbers come as something to look at, with pictures and charts, rather than as a long message. It takes pictures from pages it has read or from what a session made. The daemon gets each picture once and keeps a copy with the conversation, so your browser never asks the site for it.
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. These sessions are under **Background work**, beside the conversation and folded up below your own under Coding. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **It hands work over with a skill** when one of yours fits: it knows what [your skills and commands](#plugins-skills-commands-and-mcp-servers) are for, and the session gets the instructions of the one it names. Name one yourself, as in "write the release notes with /changelog", and it takes that one.
 - **It knows your services.** What you want from one of your [MCP servers](#signing-in-to-mcp-servers) it has a session do, and says which of your accounts is meant. When one wants you to sign in first, it tells you. One that is missing it [puts before you to add](#adding-a-server-from-the-chat).
@@ -599,7 +616,7 @@ Beside the sessions there is one agent that is yours rather than a project's. On
 - **It goes a step further.** When the next step is more of what you asked for and can be undone, it may take one by itself and tell you. Otherwise it offers one or two.
 - **Your folders stay yours to open.** It can't start work in a folder that isn't a project yet: open that one yourself.
 - **It remembers.** What it should know of you it writes down in short entries, and has them before it every time. Ask what it knows, and tell it what to forget.
-- **It looks things up** with the [services for the web](#searching-and-research) you set up, and says where it found what. Nobody can allow anything in this conversation, so what would ask you first, such as reading a site that isn't on your list, it leaves to a session, which asks you.
+- **It looks things up** with the [services for the web](#searching-and-research) you set up, and says where it found what. Nobody can allow anything in this conversation, so what would ask you first, such as reading a site that isn't on your list, it leaves to a session, which asks you. The one exception is a picture whose whole address was in something it read: that it gets without asking.
 - **It keeps time.** Reminders and things to look at again, once or repeatedly, come when they are due. What fell due while the computer slept or the daemon was stopped comes when it is back.
 - **A morning brief**, at 8:00 by default from the day after you first write to it: what needs you, then what is new, or nothing when there is nothing.
 
@@ -874,7 +891,7 @@ src/models/              choosing a model; the scripted models and reviewer for 
 src/state/               where state lives; the transcript store
 src/protocol.ts          event names and notes shared by the agent and its clients
 src/notices.ts           what there is to know of a turn besides its reply, in words
-kits/                    the kits Mitt comes with: coding and 3D modelling
+kits/                    the kits Mitt comes with: coding, 3D modelling and research
 agents/coder/            the definition: prompt, tools, explorer, auto mode, the turn around a run (run.ts: hooks,
                          checks, what was asked for), a message made ready (admit.ts) and one that joins a turn
                          (joining.ts), files mentioned with @ (mentions.ts), what changed (changes.ts), the host

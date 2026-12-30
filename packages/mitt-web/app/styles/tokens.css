@@ -51,6 +51,16 @@
   --sky-text: #12284f;
   --cloud: rgba(255, 255, 255, 0.9);
 
+  /* The series of a chart. Neighbours in this order can be told apart whatever colours one sees: don't reorder them. */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-4: #f2a600;
+  --series-5: #ee7fac;
+  --series-6: #008a17;
+  --series-7: #6a4ce2;
+  --series-8: #ec4647;
+
   --sh-foreground: #202020;
   --sh-background: transparent;
   --sh-token-keyword: #8a3fb8;
@@ -115,6 +125,16 @@
   --sky-low: #c47a5c;
   --sky-text: #fbf3e6;
   --cloud: rgba(255, 210, 186, 0.14);
+
+  /* The same, for a dark card. */
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
+  --series-5: #e24d8b;
+  --series-6: #0aac23;
+  --series-7: #9887ef;
+  --series-8: #eb6263;
 
   --sh-foreground: #ecece8;
   --sh-token-keyword: #d3a2f5;

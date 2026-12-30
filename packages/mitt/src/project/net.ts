@@ -231,6 +231,8 @@ function formatBytes(bytes: number): string {
 export interface ReadablePage {
   readonly kind: "html" | "json" | "text";
   readonly title?: string;
+  /** The address of the picture a page says it is best shown by. */
+  readonly picture?: string;
   readonly text: string;
 }
 
@@ -463,7 +465,7 @@ export function decodeEntities(text: string): string {
   });
 }
 
-/** Never read: code, styling, pictures, controls and site navigation. */
+/** Never read: code, styling, drawings in the markup, controls and site navigation. */
 const DROPPED_TAGS = new Set([
   "head", "script", "style", "noscript", "template", "svg", "math", "canvas", "iframe", "object", "embed",
   "nav", "button", "select", "dialog",
@@ -484,15 +486,24 @@ const BLOCK_TAGS = new Set([
 interface RenderContext {
   readonly base: URL;
   readonly dropped: ReadonlySet<string>;
+  /** How many more pictures are said: a gallery would leave no room for the words. */
+  pictures: number;
 }
+
+const MOST_PICTURES = 60;
+/** As short as an address is that somebody can write down. */
+const PICTURE_ADDRESS_CHARS = 600;
+/** Smaller than this it is an icon, or there to count visits. */
+const SMALLEST_PICTURE = 60;
 
 /**
  * A page's title and main content as plain markdown-like text: headings,
- * paragraphs, lists, tables, links as [text](url) and fenced code. Scripts,
- * styles, pictures, navigation and hidden elements are left out, and hidden
- * text is also where pages plant instructions meant for agents.
+ * paragraphs, lists, tables, links as [text](url), pictures as
+ * ![what it shows](url) and fenced code. Scripts, styles, icons, navigation
+ * and hidden elements are left out, and hidden text is also where pages plant
+ * instructions meant for agents.
  */
-export function htmlToText(html: string, base: URL): { title?: string; text: string } {
+export function htmlToText(html: string, base: URL): { title?: string; picture?: string; text: string } {
   const document = parseHtml(html);
   const titleElement = find(document, (element) => element.tag === "title");
   const title = titleElement ? collapse(textOf(titleElement)).trim() : "";
@@ -500,8 +511,10 @@ export function htmlToText(html: string, base: URL): { title?: string; text: str
   const main = find(document, (element) => element.tag === "main" || element.attrs.get("role") === "main")
     ?? (articles.length === 1 ? articles[0] : undefined);
   const root = main ?? find(document, (element) => element.tag === "body") ?? document;
-  const text = renderBlocks(root.children, { base, dropped: main ? DROPPED_TAGS : SITE_CHROME_TAGS }).join("\n\n");
-  return { ...(title ? { title } : {}), text };
+  const text = renderBlocks(root.children, { base, dropped: main ? DROPPED_TAGS : SITE_CHROME_TAGS, pictures: MOST_PICTURES }).join("\n\n");
+  const shownBy = find(document, (element) => element.tag === "meta" && /^(og|twitter):image$/i.test(element.attrs.get("property") ?? element.attrs.get("name") ?? ""));
+  const picture = pictureAddress(shownBy?.attrs.get("content"), base);
+  return { ...(title ? { title } : {}), ...(picture ? { picture } : {}), text };
 }
 
 /** Depth first, never into the parts of a page that are not text (an SVG has `<title>`s of its own). */
@@ -656,7 +669,7 @@ function renderInline(element: HtmlElement, context: RenderContext): string {
     case "br":
       return "\n";
     case "img":
-      return "";
+      return renderPicture(element, context);
     case "a":
       return renderLink(element, context);
     case "code":
@@ -678,9 +691,30 @@ function renderInline(element: HtmlElement, context: RenderContext): string {
 
 function renderLink(link: HtmlElement, context: RenderContext): string {
   const text = collapse(inlineChildren(link, context)).trim();
-  if (!text) return "";
+  // A picture that is a link leads to more of itself, mostly.
+  if (!text || /^!\[[^\]]*\]\([^)]*\)$/.test(text)) return text;
   const target = linkTarget(link.attrs.get("href"), context.base);
   return target && target !== text ? `[${text}](${target})` : text;
+}
+
+/** A picture by what it shows and where it is; nothing for icons, and for drawings and data in the markup itself. */
+function renderPicture({ attrs }: HtmlElement, context: RenderContext): string {
+  if (context.pictures <= 0 || ["width", "height"].some((side) => Number.parseFloat(attrs.get(side) ?? "") < SMALLEST_PICTURE)) return "";
+  // Pages that load pictures late say elsewhere where they are, and something empty in src.
+  const last = attrs.get("srcset")?.split(/,\s+/).at(-1)?.trim().split(/\s+/)[0];
+  const address = ["data-src", "data-original", "data-lazy-src", "src"].map((name) => pictureAddress(attrs.get(name), context.base)).find(Boolean) ?? pictureAddress(last, context.base);
+  if (!address) return "";
+  context.pictures--;
+  return ` ![${collapse(attrs.get("alt") ?? "").replace(/[[\]]/g, "").trim().slice(0, 200)}](${address}) `;
+}
+
+/** Where a picture is, when it is one a person can be shown. */
+function pictureAddress(src: string | undefined, base: URL): string | undefined {
+  if (!src?.trim() || !URL.canParse(src, base)) return undefined;
+  const url = new URL(src, base);
+  if ((url.protocol !== "http:" && url.protocol !== "https:") || /\.svgz?$|(^|[/_-])(pixel|spacer|sprite|blank)[^/]*$/i.test(url.pathname)) return undefined;
+  const address = url.href.replaceAll("(", "%28").replaceAll(")", "%29");
+  return address.length <= PICTURE_ADDRESS_CHARS ? address : undefined;
 }
 
 /** An absolute link to keep, or undefined for links that lead nowhere useful as text: script, in-page anchors. */

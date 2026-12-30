@@ -13,6 +13,10 @@ const CHANGES: ReadonlySet<string> = new Set(["terminal.changed", "agent.foundry
 /** Which terminal an event says has changed. */
 export const changedBy = ({ type, data }: MittEvent): string | undefined => (CHANGES.has(type) && typeof data.id === "string" ? data.id : undefined);
 
+/** Pictures are said to be at a host that never exists (PICTURES_HOST in packages/mitt/src/protocol.ts): the daemon has them. */
+const PICTURE = /https:\/\/pictures\.mitt\.invalid\/([\w-]+)\/([\w.-]+)/g;
+const withPictures = (terminal: string): string => terminal.replace(PICTURE, (_, threadId: string, name: string) => location.origin + api.pictureUrl(threadId, name));
+
 /**
  * The addresses are the daemon's, which this page only reaches through its own
  * server. The client asks again where an answer came from, so an answer doesn't
@@ -20,7 +24,7 @@ export const changedBy = ({ type, data }: MittEvent): string | undefined => (CHA
  */
 const ask: typeof fetch = async (address, init) => {
   const answer = await api.daemonAt(new URL(String(address), location.origin).pathname, init);
-  return new Response(answer.body, answer);
+  return new Response(answer.ok && answer.body ? withPictures(await answer.text()) : answer.body, answer);
 };
 
 /** Nothing will change any more: it is over, and what its button does has ended. */
