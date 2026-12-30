@@ -31,6 +31,7 @@ import { SECTION } from "./sections";
 import { ServersSection } from "./Servers";
 import { SkillsSection } from "./Skills";
 import { StorageSection } from "./Storage";
+import { VoiceSection } from "./Voice";
 import { Unusable } from "./Unusable";
 
 /** Everywhere, or in one project: what the section on show is about. */
@@ -133,6 +134,8 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
         return config ? <ModelSection config={config} onConfig={onConfig} /> : null;
       case "agent":
         return <AgentSection partner={partner} config={config} profiles={profiles} />;
+      case "voice":
+        return config ? <VoiceSection config={config} onConfig={onConfig} /> : null;
       case "profiles":
         return <ProfilesSection profiles={profiles} onNew={onNewProfile} />;
       case "auto":
