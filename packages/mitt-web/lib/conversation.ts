@@ -1,11 +1,11 @@
 import { Allowances } from "./allowances";
 import { api, ApiError, titleFrom } from "./api";
-import { attachmentsWeight, messageParts, shownAttachment, type Attachment } from "./attachments";
+import { attachmentsWeight, messageParts, shownAttachment, withBeside, type Attachment } from "./attachments";
 import { describeFailure } from "./describe";
 import type { EventHub } from "./hub";
 import type { RunMark } from "./placement";
 import { Reports } from "./reports";
-import type { Expectation } from "./results";
+import { fromOf, type Carried, type Expectation } from "./results";
 import { applyEvents, fromTranscript, waitingLast, withApprovals, type Item, type NoteItem, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
 import { begun, cameLate, isOurs, joinedFrom, leftOver, refusedIn, settled, settledBy, withMessageOf, withUnread } from "./waiting";
 import { cutOff, waitAfter, type ModelWait } from "./waits";
@@ -53,6 +53,8 @@ export interface SessionStart {
   readonly settings?: Settings;
   /** What it should hand back. */
   readonly expects?: ReadonlyArray<Expectation>;
+  /** What other sessions handed over that it goes on from. */
+  readonly from?: ReadonlyArray<Carried>;
 }
 
 export interface SendOptions {
@@ -141,6 +143,8 @@ export class ConversationController {
   private line: Promise<void> = Promise.resolve();
   /** The session that the first message makes. */
   private making: Promise<string> | undefined;
+  /** What it goes on from, and the message that told its agent, once one has. */
+  private carried: { readonly from: ReadonlyArray<Carried>; readonly toldBy?: string } = { from: [] };
   private disposed = false;
 
   /** The session's project: known from the start for a session that exists, set by the first message of a new one. */
@@ -430,6 +434,8 @@ export class ConversationController {
   private giveBack(which: (item: UserItem) => boolean): void {
     const gone = this.state.items.filter((item): item is UserItem => item.kind === "user" && which(item));
     if (gone.length === 0) return;
+    // Nobody read what went with it: the next message tells it again.
+    if (gone.some(({ key }) => key === this.carried.toldBy)) this.carried = { from: this.carried.from };
     this.set({ items: this.state.items.filter((item) => !(item.kind === "user" && which(item))) });
     const ours = gone.filter(isOurs);
     if (ours.length) this.hooks.onUnsent({ text: ours.flatMap(({ text }) => (text ? [text] : [])).join("\n\n"), files: ours.flatMap(({ files = [] }) => files) });
@@ -444,10 +450,15 @@ export class ConversationController {
   async send(text: string, mode: Mode, { after = false, attachments = [], keep = false, start }: SendOptions = {}): Promise<void> {
     const body = text.trim();
     if (!body && attachments.length === 0) return;
-    const contentFor = (id: string) => messageParts(body, attachments, (file) => api.upload(id, file), keep);
+    const contentFor = async (id: string) => {
+      const from = this.untold().map(fromOf);
+      return withBeside(await messageParts(body, attachments, (file) => api.upload(id, file), keep), from.length ? await api.handOn(id, from) : []);
+    };
+    const carried = (start?.from ?? this.untold()).map(({ title }) => ({ name: title, about: "From another session", elsewhere: true as const }));
     const shown = {
       text: body,
-      ...(attachments.length ? { attachments: attachments.map(shownAttachment), files: attachments } : {}),
+      ...(attachments.length + carried.length ? { attachments: [...attachments.map(shownAttachment), ...carried] } : {}),
+      ...(attachments.length ? { files: attachments } : {}),
       ...(attachments.some((attachment) => attachment.kind === "image")
         ? { images: attachments.flatMap((attachment) => (attachment.kind === "image" && attachment.preview ? [attachment.preview] : [])) }
         : {}),
@@ -467,6 +478,7 @@ export class ConversationController {
         const id = this.state.id ?? (await (this.making ??= this.make(titleFrom(body || attachments[0]!.name), start)));
         await this.keepMode(id, mode);
         const run = await api.send(this.agentId, id, await contentFor(id), mode);
+        this.told(key);
         await this.follow(run, true, key);
       } catch (error) {
         // Without a session, nothing that was written after it can go either.
@@ -490,6 +502,7 @@ export class ConversationController {
       const session = await api.createSession(project.id, title, start.workspace);
       if (start.settings && Object.keys(start.settings).length) await api.configureSession(project.id, session.id, start.settings);
       if (start.expects?.length) await api.expect(session.id, start.expects);
+      this.carried = { from: start.from ?? [] };
       this.project = project.id;
       this.set({ id: session.id });
       this.hooks.onCreated({ ...session, instance: { id: project.id, name: project.name, root: project.root, ...(project.made ? { made: project.made } : {}) }, running: true });
@@ -508,6 +521,7 @@ export class ConversationController {
     try {
       await this.keepMode(id, mode);
       const receipt = await api.inject(this.agentId, id, eventId, await contentFor(id), mode);
+      this.told(key);
       // The work ended just before: the message started the next run.
       if (receipt.runId && !this.followed.has(receipt.runId)) await this.follow(await api.run(receipt.runId), true, key);
     } catch (error) {
@@ -516,6 +530,15 @@ export class ConversationController {
     } finally {
       this.sending.delete(key);
     }
+  }
+
+  /** What it goes on from that no message has told its agent yet. */
+  private untold(): ReadonlyArray<Carried> {
+    return this.carried.toldBy === undefined ? this.carried.from : [];
+  }
+
+  private told(key: string): void {
+    if (this.carried.toldBy === undefined) this.carried = { from: this.carried.from, toldBy: key };
   }
 
   private say(item: UserItem): void {

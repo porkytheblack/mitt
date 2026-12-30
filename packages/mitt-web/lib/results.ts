@@ -9,8 +9,8 @@ import { isModel } from "./model/read";
 import type { Item, ToolItem } from "./timeline";
 
 // What a session hands back, as the daemon's outputs plugin keeps it: files,
-// folders and data, each with every version it was handed over in, and what
-// whoever asked still wants.
+// folders, data, and where something is that isn't a file, each with every
+// version it was handed over in, and what whoever asked still wants.
 
 export interface OutputVersion {
   readonly version: number;
@@ -19,11 +19,34 @@ export interface OutputVersion {
   readonly runId: string;
 }
 
+/** What can be somewhere. */
+export type What = "site" | "repository" | "pull-request" | "release" | "package" | "document" | "folder" | "other";
+
+/** One place something is at: an address, or a folder on the daemon's computer. */
+export interface Place {
+  readonly what: What;
+  readonly url?: string;
+  readonly folder?: string;
+  readonly label?: string;
+  /** Code: the branch and commit it was at, and what of it was in neither a commit nor another repository. */
+  readonly branch?: string;
+  readonly commit?: string;
+  readonly uncommitted?: number;
+  readonly unpushed?: number;
+}
+
+/** Where something is that isn't a file, and what there is to know to go on with it. */
+export interface Whereabouts {
+  readonly places: ReadonlyArray<Place>;
+  readonly facts?: Readonly<Record<string, string>>;
+  readonly carryOn?: string;
+}
+
 export interface Output {
   /** The same for every version. */
   readonly id: string;
   readonly name: string;
-  readonly kind: "file" | "json";
+  readonly kind: "file" | "json" | "place";
   readonly title?: string;
   readonly note?: string;
   readonly mediaType: string;
@@ -36,6 +59,8 @@ export interface Output {
   readonly page?: string;
   /** A JSON value; a large one is read as a file. */
   readonly value?: unknown;
+  /** Where something is; an older version's is read as a file. */
+  readonly where?: Whereabouts;
   readonly version: number;
   readonly versions?: ReadonlyArray<OutputVersion>;
   readonly at: string;
@@ -50,7 +75,7 @@ export interface Output {
 /** Something that should be handed back. */
 export interface Expectation {
   readonly name: string;
-  readonly kind: "file" | "json";
+  readonly kind: "file" | "json" | "place";
   readonly description?: string;
   /** Without it, Mitt is sent back for it. */
   readonly required?: boolean;
@@ -59,6 +84,8 @@ export interface Expectation {
   readonly atLeast?: number;
   /** Data: a JSON Schema it must meet. */
   readonly schema?: Readonly<Record<string, unknown>>;
+  /** Somewhere: what must be there. */
+  readonly what?: What;
 }
 
 export interface Wanted extends Expectation {
@@ -70,7 +97,7 @@ export interface Wanted extends Expectation {
 // ── What one is ──────────────────────────────────────────────────────────────
 
 /** How a result is shown. */
-export type Look = "image" | "model" | "video" | "audio" | "pdf" | "page" | "writing" | "table" | "text" | "data" | "folder" | "file";
+export type Look = "image" | "model" | "video" | "audio" | "pdf" | "page" | "writing" | "table" | "text" | "data" | "folder" | "file" | "site" | "repository" | "pull" | "somewhere";
 
 export const LOOKS: Readonly<Record<Look, { readonly label: string; readonly kind: TileKind; readonly icon: IconName }>> = {
   image: { label: "Picture", kind: "image", icon: "image" },
@@ -85,9 +112,36 @@ export const LOOKS: Readonly<Record<Look, { readonly label: string; readonly kin
   data: { label: "Data", kind: "shell", icon: "braces" },
   folder: { label: "Folder", kind: "read", icon: "folder" },
   file: { label: "File", kind: "quiet", icon: "file" },
+  site: { label: "Live site", kind: "web", icon: "globe" },
+  repository: { label: "Repository", kind: "git", icon: "branch" },
+  pull: { label: "Pull request", kind: "git", icon: "branch" },
+  somewhere: { label: "Link", kind: "web", icon: "link" },
 };
 
-export function lookOf({ kind, name, mediaType, entries, page }: Pick<Output, "kind" | "name" | "mediaType" | "entries" | "page">): Look {
+/** What is at a place, for the eye. */
+export const WHATS: Readonly<Record<What, { readonly label: string; readonly look: Look; readonly icon: IconName }>> = {
+  site: { label: "Site", look: "site", icon: "globe" },
+  repository: { label: "Repository", look: "repository", icon: "branch" },
+  "pull-request": { label: "Pull request", look: "pull", icon: "branch" },
+  release: { label: "Release", look: "somewhere", icon: "box" },
+  package: { label: "Package", look: "somewhere", icon: "box" },
+  document: { label: "Document", look: "somewhere", icon: "file" },
+  folder: { label: "Folder", look: "folder", icon: "folder" },
+  other: { label: "Link", look: "somewhere", icon: "link" },
+};
+
+/** What a place is; one that a newer daemon has is a link. */
+export const whatOf = ({ what }: Pick<Place, "what">) => WHATS[what] ?? WHATS.other;
+
+/** An address to follow, and as much of it as says where it leads; nothing for one a browser shouldn't follow. */
+export function linkOf({ url }: Pick<Place, "url">): { readonly href: string; readonly shown: string } | undefined {
+  if (url === undefined || !URL.canParse(url)) return undefined;
+  const { protocol, host, pathname, href } = new URL(url);
+  return protocol === "https:" || protocol === "http:" ? { href, shown: `${host}${pathname.replace(/\/+$/, "")}` } : undefined;
+}
+
+export function lookOf({ kind, name, mediaType, entries, page, where }: Pick<Output, "kind" | "name" | "mediaType" | "entries" | "page" | "where">): Look {
+  if (kind === "place") return where?.places[0] ? whatOf(where.places[0]).look : "somewhere";
   if (kind === "json") return "data";
   if (page !== undefined) return "page";
   if (entries !== undefined) return "folder";
@@ -119,9 +173,10 @@ export const titleOf = (output: Output): string => output.title ?? output.name;
 
 /** The rest in a line: its file name when that isn't its title, what it is, and how large. */
 export function aboutOf(output: Output): string {
-  const { name, title, size, entries, bytes, kind } = output;
+  const { name, title, size, entries, bytes, kind, where } = output;
+  if (where) return [...new Set([...(title ? [name] : []), ...where.places.map((place) => whatOf(place).label)])].join(" · ");
   const large = size ? `${size.width} × ${size.height}` : entries !== undefined ? `${entries} ${entries === 1 ? "file" : "files"}` : undefined;
-  return [title ? name : undefined, LOOKS[lookOf(output)].label, large, kind === "json" ? undefined : bytesText(bytes)].filter(Boolean).join(" · ");
+  return [title ? name : undefined, LOOKS[lookOf(output)].label, large, kind === "file" ? bytesText(bytes) : undefined].filter(Boolean).join(" · ");
 }
 
 /** The result a call handed over, once it has. */
@@ -199,7 +254,31 @@ export function latestVersions(items: ReadonlyArray<Item>): ReadonlyMap<string, 
 export interface ShownResults {
   readonly sessionId: string;
   readonly open: (id: string) => void;
+  readonly carryOn?: CarryOn;
 }
+
+// ── Going on from one ────────────────────────────────────────────────────────
+
+/** A result of a session that a new one goes on from. */
+export interface FromResult {
+  readonly session: string;
+  /** Its id: that stays, whatever is handed over since. */
+  readonly result: string;
+  readonly version: number;
+}
+
+/** The same, and what to call it. */
+export interface Carried extends FromResult {
+  readonly title: string;
+}
+
+/** Begins a new session that goes on from a result of this one. */
+export type CarryOn = (sessionId: string, output: Output) => void;
+
+/** As the daemon is asked for it. */
+export const fromOf = ({ session, result, version }: Carried): FromResult => ({ session, result, version });
+
+export const carriedOf = (sessionId: string, output: Output): Carried => ({ session: sessionId, result: output.id, version: output.version, title: titleOf(output) });
 
 export const SessionResults = createContext<ShownResults | null>(null);
 

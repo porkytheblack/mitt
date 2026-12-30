@@ -3,7 +3,7 @@ import { api } from "./api";
 import { driverOf } from "./drivers";
 import type { EventHub } from "./hub";
 import { Arrivals, placeOfItsOwn, type Arrival, type Repository, type RepositoryName } from "./repositories";
-import type { Expectation } from "./results";
+import { fromOf, type Carried, type Expectation } from "./results";
 import type { Place } from "./routes";
 import type { SessionsState } from "./sessions";
 import type { ListedSession, Project, Workplace } from "./types";
@@ -65,6 +65,11 @@ export interface Start {
   /** What it should hand back. */
   readonly expects: ReadonlyArray<Expectation>;
   readonly setExpects: (expects: ReadonlyArray<Expectation>) => void;
+  /** What other sessions handed over that it goes on from. */
+  readonly from: ReadonlyArray<Carried>;
+  /** Goes on from one, where the code of it is, if that is known. */
+  readonly carryOn: (from: Carried) => void;
+  readonly startAfresh: () => void;
 }
 
 /** Where the person's latest session worked. In a folder of its own, or without any yet, the next one gets a new folder. */
@@ -131,6 +136,30 @@ export function useStart(place: Place, { listed, sessions }: Pick<SessionsState,
     },
     [giveUp],
   );
+
+  // ── Going on from something ────────────────────────────────────────────
+  const [from, setFrom] = useState<ReadonlyArray<Carried>>([]);
+  const carrying = useRef<Carried>(undefined);
+  const carryOn = useCallback(
+    (carried: Carried) => {
+      carrying.current = carried;
+      setFrom([carried]);
+      api.goesOnIn([fromOf(carried)]).then(
+        (project) => {
+          if (!project || carrying.current !== carried) return;
+          choose(choiceOf(project));
+          setWorkspace(project.inPlace ? "project" : undefined);
+        },
+        // What is wrong with it is said when the message is sent.
+        () => undefined,
+      );
+    },
+    [choose],
+  );
+  const startAfresh = useCallback(() => {
+    carrying.current = undefined;
+    setFrom([]);
+  }, []);
   const bring = useCallback((name: RepositoryName) => {
     const root = arrivals.current!.bring(name).then((project) => {
       setChosen({ ...choiceOf(project), forBranch: true });
@@ -176,5 +205,8 @@ export function useStart(place: Place, { listed, sessions }: Pick<SessionsState,
     setKit,
     expects,
     setExpects,
+    from,
+    carryOn,
+    startAfresh,
   };
 }

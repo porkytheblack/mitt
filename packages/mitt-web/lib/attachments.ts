@@ -253,21 +253,34 @@ export async function messageParts(text: string, attachments: ReadonlyArray<Atta
 export interface ShownAttachment {
   readonly name: string;
   readonly about?: string;
+  /** It isn't a file: another session handed over where it is. */
+  readonly elsewhere?: true;
+}
+
+/** A message with what goes beside its words: a text for each result of another session. */
+export function withBeside(content: string | ContentPart[], beside: ReadonlyArray<string>): string | ContentPart[] {
+  if (beside.length === 0) return content;
+  const parts: ContentPart[] = typeof content === "string" ? (content ? [{ type: "text", text: content }] : []) : content;
+  return [...parts, ...beside.map((text): ContentPart => ({ type: "text", text }))];
 }
 
 /** A sent file's line under its name, for one handed in whole. */
 const wholeAbout = (bytes: number) => `Handed in whole, ${bytesText(bytes)}`;
 export const shownAttachment = ({ name, whole, bytes }: Attachment): ShownAttachment => ({ name, ...(whole ? { about: wholeAbout(bytes) } : {}) });
 
-const BLOCK = /<attachment((?: \w+="[^"]*")+)(?: \/>|>\n[\s\S]*?\n<\/attachment>)/g;
+const BLOCK = /<(attachment|handed-over)((?: \w+="[^"]*")+)(?: \/>|>\n[\s\S]*?\n<\/\1>)/g;
 const unescape = (value: string) => value.replace(/&lt;/g, "<").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
 
 /** A stored message's text without its attachment blocks, and the attachments it carried. */
 export function splitAttachments(text: string): { text: string; attachments: ShownAttachment[] } {
-  if (!text.includes("<attachment ")) return { text: text === "[multimodal message]" ? "" : text, attachments: [] };
+  if (!/<(?:attachment|handed-over) /.test(text)) return { text: text === "[multimodal message]" ? "" : text, attachments: [] };
   const attachments: ShownAttachment[] = [];
-  const rest = text.replace(BLOCK, (block, written: string) => {
+  const rest = text.replace(BLOCK, (block, tag: string, written: string) => {
     const has = Object.fromEntries([...written.matchAll(/(\w+)="([^"]*)"/g)].map(([, key, value]) => [key, unescape(value!)]));
+    if (tag === "handed-over" && has.result !== undefined) {
+      attachments.push({ name: has.result, about: `From another session${has.title ? `: ${has.title}` : ""}`, elsewhere: true });
+      return "";
+    }
     if (has.name === undefined) return block;
     const about = has.about ?? (has.bytes ? wholeAbout(Number(has.bytes)) : undefined);
     attachments.push({ name: has.name, ...(about ? { about } : {}) });

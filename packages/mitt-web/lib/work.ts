@@ -31,6 +31,8 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
       return { kind: "plug", icon: "plug" };
     case "deliver":
       return { kind: "mitt", icon: "box" };
+    case "earlier_results":
+      return { kind: "read", icon: "box" };
     case "web":
     case "web_fetch":
     case "web_search":

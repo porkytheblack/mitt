@@ -30,7 +30,7 @@ import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
 import type { PartnerChange, PartnerView, Remembered } from "./partner";
 import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
-import type { Expectation, SessionResultsList, Wanted } from "./results";
+import type { Expectation, FromResult, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
 import type { StorageReport } from "./storage";
@@ -219,6 +219,10 @@ export const api = {
   // ── What a session hands back, and what is handed to it (lib/results.ts) ──
   results: (sessionId: string) => plugin<SessionResultsList>("outputs.list", { threadId: sessionId }),
   expect: (sessionId: string, expects: ReadonlyArray<Expectation>) => plugin<{ expects: ReadonlyArray<Wanted> }>("outputs.expect", { threadId: sessionId, expects }),
+  /** The project that work goes on in from these results, when they say. */
+  goesOnIn: async (from: ReadonlyArray<FromResult>) => (await app<{ project?: Pick<Project, "id" | "name" | "root"> & { readonly inPlace?: true } }>("results.find", { from })).project,
+  /** Gives a session results of others, and answers with what tells its agent of them. */
+  handOn: async (sessionId: string, from: ReadonlyArray<FromResult>) => (await app<{ beside: ReadonlyArray<string> }>("results.handOn", { threadId: sessionId, from })).beside,
   // ── What sessions have running (lib/commands.ts) ─────────────────────────
   commands: async () => (await plugin<{ commands: ReadonlyArray<SessionCommand> }>("commands.list", {})).commands,
   commandOutput: async (sessionId: string, id: string) => (await plugin<{ output: string }>("commands.tail", { threadId: sessionId, id })).output,

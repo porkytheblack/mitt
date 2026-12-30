@@ -188,7 +188,7 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, act
         </div>
       </div>
       <Tray tray={whole} title={file ? titleOf(file.output) : ""} width={720}>
-        {file ? <ResultWhole key={`${file.output.id}:${file.output.version}`} sessionId={file.sessionId} output={file.output} /> : null}
+        {file ? <ResultWhole key={`${file.output.id}:${file.output.version}`} sessionId={file.sessionId} output={file.output} onCarryOn={sessions.onCarryOn} /> : null}
       </Tray>
     </div>
   );

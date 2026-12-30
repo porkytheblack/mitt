@@ -6,7 +6,7 @@ import { isRunning, type SessionCommand } from "@/lib/commands";
 import type { ChangedFile } from "@/lib/changes";
 import { useDirection, usePresence } from "@/lib/motion";
 import { PANEL, PANEL_APPS, type PanelApp } from "@/lib/panel";
-import { aboutOf, titleOf, type Results } from "@/lib/results";
+import { aboutOf, titleOf, type CarryOn, type Results } from "@/lib/results";
 import type { RunCounts } from "@/lib/runs";
 import type { SessionRepository } from "@/lib/repositories";
 import type { SessionSandbox } from "@/lib/sandbox";
@@ -49,6 +49,8 @@ export interface SidePanelProps {
   /** The result shown whole, by id. */
   readonly result: string | undefined;
   readonly onResult: (id: string | undefined) => void;
+  /** Begins a session that goes on from one of its results. */
+  readonly onCarryOn: CarryOn;
   /** Says what should be handed back, where the daemon keeps that. */
   readonly onExpect: (() => void) | undefined;
   readonly tasks: ReadonlyArray<Task>;
@@ -64,7 +66,7 @@ export interface SidePanelProps {
 
 /** The session's panel: a rail of apps, always there, and the open one's card beside it. */
 export function SidePanel(props: SidePanelProps) {
-  const { app, onApp, session, project, changed, status, sandbox, repository, results, result, onResult, onExpect, tasks, going, commands, running, waiting, counts, onSettings } = props;
+  const { app, onApp, session, project, changed, status, sandbox, repository, results, result, onResult, onCarryOn, onExpect, tasks, going, commands, running, waiting, counts, onSettings } = props;
   const inSandbox = session.workspace.kind === "sandbox";
   const [diff, setDiff] = useState<ChangedFile>();
   const { ref, present, state } = usePresence<HTMLDivElement>(app !== undefined);
@@ -92,7 +94,7 @@ export function SidePanel(props: SidePanelProps) {
             key: "results:one",
             title: titleOf(opened),
             about: aboutOf(opened),
-            body: <ResultWhole key={opened.id} sessionId={session.id} output={opened} />,
+            body: <ResultWhole key={opened.id} sessionId={session.id} output={opened} onCarryOn={onCarryOn} />,
             back: { label: "Back to the results", go: () => onResult(undefined) },
           }
         : undefined;

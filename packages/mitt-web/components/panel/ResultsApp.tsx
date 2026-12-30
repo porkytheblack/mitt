@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { aboutOf, lookOf, LOOKS, resultUrl, titleOf, type Output, type Results, type Wanted } from "@/lib/results";
+import { aboutOf, lookOf, LOOKS, resultUrl, titleOf, WHATS, type CarryOn, type Output, type Results, type Wanted } from "@/lib/results";
 import { agoInWords } from "@/lib/time";
 import { DownloadLink, PageLink } from "../results/ResultCard";
 import { Preview } from "../results/Preview";
+import { Somewhere } from "../results/Somewhere";
 import { Icon, Tile } from "../ui/Icon";
 import { PanelEmpty } from "./parts";
 
@@ -14,8 +15,9 @@ function Thumbnail({ sessionId, output }: { sessionId: string; output: Output })
 }
 
 /** What it is, in the words of whoever asked, or else by what it must be. */
-function wantedText({ kind, match, atLeast = 1, description, schema }: Wanted): string {
+function wantedText({ kind, what, match, atLeast = 1, description, schema }: Wanted): string {
   if (description) return description;
+  if (kind === "place") return what ? WHATS[what].label : "Where it is";
   if (kind === "json") {
     const fields = Object.keys((schema?.properties ?? {}) as Record<string, unknown>);
     return fields.length ? `Data with ${fields.join(", ")}` : "Data of any shape";
@@ -85,7 +87,7 @@ export function ResultsApp({ sessionId, results: { outputs, expects }, onOpen, o
           ))}
         </ul>
       ) : (
-        <PanelEmpty>Files, pictures, models and data Mitt hands over show up here, with every version of them.</PanelEmpty>
+        <PanelEmpty>Files, pictures, models, data and live sites Mitt hands over show up here, with every version of them.</PanelEmpty>
       )}
       {onExpect && !expects.length ? (
         <button type="button" className="button small results-ask" onClick={onExpect}>
@@ -97,15 +99,16 @@ export function ResultsApp({ sessionId, results: { outputs, expects }, onOpen, o
 }
 
 /** One result whole, at any version it was handed over in. */
-export function ResultWhole({ sessionId, output }: { sessionId: string; output: Output }) {
+export function ResultWhole({ sessionId, output, onCarryOn }: { sessionId: string; output: Output; onCarryOn?: CarryOn | undefined }) {
   const [chosen, setChosen] = useState<number>();
   const versions = output.versions ?? [];
   const old = versions.find(({ version }) => version === chosen && version !== output.version);
   // An older one is the same thing with other bytes.
-  const shown: Output = old ? { ...output, ...old, value: undefined, size: undefined } : output;
+  const shown: Output = old ? { ...output, ...old, value: undefined, size: undefined, where: undefined } : output;
+  const isSomewhere = output.kind === "place";
   return (
     <div className="whole">
-      <Preview key={shown.version} sessionId={sessionId} output={shown} whole />
+      {isSomewhere ? <Somewhere key={shown.version} sessionId={sessionId} output={shown} whole /> : <Preview key={shown.version} sessionId={sessionId} output={shown} whole />}
       {output.note ? <p className="whole-note">{output.note}</p> : null}
       <div className="whole-foot">
         {versions.length > 1 ? (
@@ -119,8 +122,13 @@ export function ResultWhole({ sessionId, output }: { sessionId: string; output: 
         ) : (
           <span className="panel-sub">Handed over {agoInWords(output.at)}</span>
         )}
+        {onCarryOn ? (
+          <button type="button" className={isSomewhere ? "button primary" : "button"} title="Starts a new session that has this" onClick={() => onCarryOn(sessionId, shown)}>
+            Carry on from this
+          </button>
+        ) : null}
         <PageLink sessionId={sessionId} output={shown} wide />
-        <DownloadLink sessionId={sessionId} output={shown} wide />
+        {isSomewhere ? null : <DownloadLink sessionId={sessionId} output={shown} wide />}
       </div>
     </div>
   );

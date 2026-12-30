@@ -25,7 +25,7 @@ import { usePanel } from "@/lib/panel";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
 import { useProject, waitingIn } from "@/lib/project";
 import { useSessionRepository, type Repository } from "@/lib/repositories";
-import { SessionResults, useResults } from "@/lib/results";
+import { carriedOf, SessionResults, useResults, type Output } from "@/lib/results";
 import { isCover, type Place, type Section, type StagePlace } from "@/lib/routes";
 import { useRunCounts } from "@/lib/runs";
 import { useSandbox } from "@/lib/sandbox";
@@ -49,6 +49,7 @@ import { Composer, type ComposerHandle } from "./dock/Composer";
 import { Latest } from "./dock/Latest";
 import { SessionPlace, StartPlace } from "./dock/Place";
 import { ArrivalStrip } from "./dock/Arrival";
+import { CarriedStrip } from "./dock/Carried";
 import { StatusStrip } from "./dock/Status";
 import { Travels } from "./dock/Travels";
 import { TrustStrip, TrustTray } from "./dock/Trust";
@@ -172,6 +173,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       if (!isShown) return;
       start.setKit(undefined);
       start.setExpects([]);
+      start.startAfresh();
       navigate({ kind: "session", projectId: created.instance.id, sessionId: created.id }, "replace");
     },
     onSettled: sessions.refresh,
@@ -210,7 +212,6 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     },
     [sessionId, showApp],
   );
-  const handed = useMemo(() => (sessionId ? { sessionId, open: showResult } : null), [sessionId, showResult]);
   const keepsResults = hasPart(daemon, "outputs");
   const expect = useMemo(() => (keepsResults ? () => expectTray.show() : undefined), [keepsResults, expectTray]);
 
@@ -285,6 +286,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     navigate({ kind: "home" });
     if (renew()) start.setExpects([]);
     start.setKit(undefined);
+    start.startAfresh();
     closeOnNarrow();
   }, [navigate, renew, start, closeOnNarrow]);
   /** To the sessions, as the person left them, or home from there. The sidebar stays, to choose one in. */
@@ -293,14 +295,23 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     navigate(stage.kind === "session" && sessions.deleted.has(stage.sessionId) ? { kind: "home" } : stage);
   }, [atPartner, goHome, navigate, stage, sessions.deleted]);
   const goTo = useCallback((side: Side) => (side === "agent" ? openPartner() : goCoding()), [openPartner, goCoding]);
+  const { setExpects, setKit, startAfresh, carryOn: goOnFrom, readProjects } = start;
   const newSession = useCallback(() => {
     navigate({ kind: "new", projectId: null });
-    if (renew()) start.setExpects([]);
-    start.setKit(undefined);
-    start.readProjects();
+    if (renew()) setExpects([]);
+    setKit(undefined);
+    startAfresh();
+    readProjects();
     closeOnNarrow();
     focus();
-  }, [navigate, renew, start, closeOnNarrow, focus]);
+  }, [navigate, renew, setExpects, setKit, startAfresh, readProjects, closeOnNarrow, focus]);
+  const carryOn = useCallback(
+    (sessionId: string, output: Output) => {
+      newSession();
+      goOnFrom(carriedOf(sessionId, output));
+    },
+    [newSession, goOnFrom],
+  );
   const openSettings = useCallback(
     (section: Section, within: string | null = null) => {
       for (const tray of [modelTray, kitTray, placeTray]) tray.close();
@@ -343,6 +354,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     [start, projectTray],
   );
 
+  const handed = useMemo(() => (sessionId ? { sessionId, open: showResult, carryOn } : null), [sessionId, showResult, carryOn]);
+
   // ── Talking to it ──────────────────────────────────────────────────────
   const follow = useFollow(atHome ? "home" : sessionId ?? "new");
   const sentFrom = useRef<DOMRect>(undefined);
@@ -362,11 +375,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       sentFrom.current = composer.current?.place();
       follow.jump("instant");
       const chosen = { ...model.pending, ...(start.kit ? { [KIT_SETTING]: start.kit } : {}) };
-      const beginning = !talking.id ? { start: { root: start.root, workspace: start.workspace, settings: chosen, expects: start.expects } } : {};
+      const beginning = !talking.id ? { start: { root: start.root, workspace: start.workspace, settings: chosen, expects: start.expects, from: start.from } } : {};
       void talking.send(text, mode, { after, attachments, ...beginning });
       focus();
     },
-    [controller, session, archived, sessions, start.root, start.inNewFolder, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
+    [controller, session, archived, sessions, start.root, start.inNewFolder, start.workspace, start.kit, start.expects, start.from, model.pending, mode, follow, pickProject, focus],
   );
   const stop = useCallback(() => void controller.current?.stop(), [controller]);
   const again = useCallback(() => void controller.current?.again(), [controller]);
@@ -610,6 +623,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
                   <Approvals asks={saverOn ? NO_ASKS : asks} onDecide={decide} />
                   <TrustStrip waiting={askTrust} project={project?.name ?? "This project"} onAllow={allow} onDismiss={() => projectId && notNow.add(projectId, askTrust.map(({ key }) => key))} />
                   {inSession ? null : <ArrivalStrip arrival={start.arrival} onAgain={start.tryAgain} onGiveUp={start.giveUp} />}
+                  {inSession ? null : <CarriedStrip from={start.from} onForget={start.startAfresh} />}
                   <WorkStrip
                     key={sessionId}
                     sandbox={sandbox}
@@ -680,6 +694,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               glove={glove === "on"}
               anyFile={hasPart(daemon, "uploads")}
               onSession={(project, session) => navigate({ kind: "session", projectId: project, sessionId: session })}
+              onCarryOn={carryOn}
             />
           ) : null}
           {settings ? (
@@ -725,6 +740,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
             results={results}
             result={whole?.sessionId === sessionId ? whole?.result : undefined}
             onResult={showResult}
+            onCarryOn={carryOn}
             onExpect={expect}
             tasks={tasks}
             going={going}

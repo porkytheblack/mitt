@@ -2,7 +2,7 @@
 
 import { useMemo, type ComponentType } from "react";
 import type { Letter } from "@/lib/partner";
-import { SessionResults, type Output } from "@/lib/results";
+import { SessionResults, type CarryOn, type Output } from "@/lib/results";
 import type { LetterTrust as Trust } from "@/lib/trust";
 import type { Approval, ListedSession } from "@/lib/types";
 import { Markdown } from "../chat/Markdown";
@@ -24,10 +24,11 @@ export interface LetterSessions {
   readonly asks: ReadonlyMap<string, Approval>;
   readonly onAnswer: (approvalId: string, decision: Decision) => Promise<void>;
   readonly onSession: (projectId: string, sessionId: string) => void;
+  readonly onCarryOn?: CarryOn | undefined;
 }
 
 /** What came with a message, to look at and to save. */
-function Files({ sessionId, files, fresh, onOpen }: { sessionId: string; files: ReadonlyArray<Output>; fresh: boolean; onOpen: (sessionId: string, file: Output) => void }) {
+function Files({ sessionId, files, fresh, onOpen, onCarryOn }: { sessionId: string; files: ReadonlyArray<Output>; fresh: boolean; onOpen: (sessionId: string, file: Output) => void; onCarryOn: CarryOn | undefined }) {
   const results = useMemo(
     () => ({
       sessionId,
@@ -35,8 +36,9 @@ function Files({ sessionId, files, fresh, onOpen }: { sessionId: string; files: 
         const file = files.find((one) => one.id === id);
         if (file) onOpen(sessionId, file);
       },
+      ...(onCarryOn ? { carryOn: onCarryOn } : {}),
     }),
-    [sessionId, files, onOpen],
+    [sessionId, files, onOpen, onCarryOn],
   );
   return (
     <SessionResults.Provider value={results}>
@@ -85,7 +87,7 @@ export function LetterView({
           <div className="reply" data-fresh={live ? "" : undefined}>
             <Markdown text={text} />
           </div>
-          {session && files.length ? <Files sessionId={session.id} files={files} fresh={live} onOpen={onFile} /> : null}
+          {session && files.length ? <Files sessionId={session.id} files={files} fresh={live} onOpen={onFile} onCarryOn={sessions.onCarryOn} /> : null}
           {letter.asks.map(({ id, reason }) => (
             <LetterQuestion key={id} approval={asks.get(id)} reason={reason} onAnswer={onAnswer} />
           ))}

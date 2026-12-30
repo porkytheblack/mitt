@@ -66,7 +66,7 @@ export function Said({ item }: { item: UserItem }) {
           <ul className="said-files" aria-label="Files sent with this message">
             {item.attachments.map((attachment, position) => (
               <li key={position} title={attachment.about}>
-                <Icon name={LOOKS[lookOfName(attachment.name)].icon} />
+                <Icon name={attachment.elsewhere ? "link" : LOOKS[lookOfName(attachment.name)].icon} />
                 {attachment.name}
               </li>
             ))}

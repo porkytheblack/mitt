@@ -119,7 +119,9 @@ export function describe(tool: ToolItem, settled = false): Line {
     case "suggest_server":
       return { verb: pick("Suggesting", "Suggested", "Suggest"), target: "an MCP server", detail: text(input.name) || text(input.listing) };
     case "deliver":
-      return { verb: pick("Handing over", "Handed over", "Hand over"), target: text(input.title) || text(input.path) || "a result" };
+      return { verb: pick("Handing over", "Handed over", "Hand over"), target: text(input.title) || text(input.path) || text(input.name) || (Array.isArray(input.places) && input.places.length ? "where it is" : "a result") };
+    case "earlier_results":
+      return { verb: pick("Looking at", "Looked at", "Look at"), target: text(input.result) || "earlier results" };
     default: {
       const mcp = mcpTool(tool.name);
       if (mcp) return { verb: pick("Using", "Used", "Use"), target: plainName(mcp.tool), detail: [mcp.server, accountIn(input)].filter(Boolean).join(" · ") };

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { LOOKS, type Expectation } from "@/lib/results";
-import { expectationsOf, PICKS, wishFor, wishOf, type Wish } from "@/lib/wishes";
+import { expectationsOf, isSomewhere, PICKS, wishFor, wishOf, type Wish } from "@/lib/wishes";
 import { messageOf, Problem, useSaving } from "../settings/parts";
 import { Icon, Tile } from "../ui/Icon";
 import { Tray, useAsItOpens, type TrayState } from "../ui/Tray";
@@ -16,10 +16,12 @@ function WishRow({ wish, onChange, onRemove }: { wish: Wish; onChange: (change: 
       <div className="wish-fields">
         <input className="wish-name" value={wish.name} onChange={(event) => onChange({ name: event.target.value })} placeholder="Its name" aria-label="Its name" spellCheck={false} />
         <input value={wish.about} onChange={(event) => onChange({ about: event.target.value })} placeholder="What it is, in a few words" aria-label="What it is" />
-        <label>
-          <span>{data ? "Fields" : "Endings"}</span>
-          <input value={wish.detail} onChange={(event) => onChange({ detail: event.target.value })} placeholder={data ? "title, price: number" : "any"} title={data ? "Names, each with its type if it matters, or a whole JSON Schema" : "Such as glb, stl"} spellCheck={false} />
-        </label>
+        {isSomewhere(wish) ? null : (
+          <label>
+            <span>{data ? "Fields" : "Endings"}</span>
+            <input value={wish.detail} onChange={(event) => onChange({ detail: event.target.value })} placeholder={data ? "title, price: number" : "any"} title={data ? "Names, each with its type if it matters, or a whole JSON Schema" : "Such as glb, stl"} spellCheck={false} />
+          </label>
+        )}
       </div>
       <button type="button" className="icon-button" aria-label={`Don't ask for ${wish.name || "it"}`} title="Take it off the list" onClick={onRemove}>
         <Icon name="close" />

@@ -1,8 +1,9 @@
-import type { Expectation, Look } from "./results";
+import { WHATS, type Expectation, type Look, type What } from "./results";
 
 // What to hand back, as the person writes it down: kinds of file by their
-// endings ("glb, stl"), data by its fields ("title, price: number"). And as
-// the daemon takes it: patterns for names, and a JSON Schema.
+// endings ("glb, stl"), data by its fields ("title, price: number"), and what
+// isn't a file by what is there: a live site, a repository. And as the daemon
+// takes it: patterns for names, and a JSON Schema.
 
 export interface Wish {
   readonly key: string;
@@ -12,6 +13,8 @@ export interface Wish {
   readonly about: string;
   /** A file's endings, or data's fields (or a whole JSON Schema). */
   readonly detail: string;
+  /** For what is somewhere: what must be there. */
+  readonly what?: What | undefined;
   /** What it was asked for as before, for what the form doesn't show. */
   readonly was?: Expectation;
 }
@@ -20,6 +23,7 @@ export interface Pick {
   readonly look: Look;
   readonly name: string;
   readonly endings: ReadonlyArray<string>;
+  readonly what?: What;
 }
 
 /** The kinds of thing to ask for, by what they are called. */
@@ -30,16 +34,23 @@ export const PICKS: ReadonlyArray<Pick> = [
   { look: "table", name: "table", endings: ["csv", "xlsx"] },
   { look: "data", name: "data", endings: [] },
   { look: "file", name: "file", endings: [] },
+  { look: "site", name: "site", endings: [], what: "site" },
+  { look: "repository", name: "repository", endings: [], what: "repository" },
+  { look: "pull", name: "pull request", endings: [], what: "pull-request" },
 ];
+
+/** Looks of what isn't a file but is somewhere. */
+const SOMEWHERE: ReadonlySet<Look> = new Set(["site", "repository", "pull", "somewhere"]);
+export const isSomewhere = ({ look }: { readonly look: Look }): boolean => SOMEWHERE.has(look);
 
 const words = (list: string): string[] => list.split(",").map((word) => word.trim()).filter(Boolean);
 
 /** A pick as a new wish, under a name no other one has. */
-export function wishFor({ look, name, endings }: Pick, others: ReadonlyArray<Wish>): Wish {
+export function wishFor({ look, name, endings, what }: Pick, others: ReadonlyArray<Wish>): Wish {
   const taken = new Set(others.map((wish) => wish.name));
   let free = name;
   for (let count = 2; taken.has(free); count++) free = `${name} ${count}`;
-  return { key: crypto.randomUUID(), look, name: free, about: "", detail: endings.join(", ") };
+  return { key: crypto.randomUUID(), look, name: free, about: "", detail: endings.join(", "), what };
 }
 
 // ── Kinds of file ────────────────────────────────────────────────────────────
@@ -94,6 +105,10 @@ function detailOf(schema: Readonly<Record<string, unknown>>): string {
 // ── Back and forth ───────────────────────────────────────────────────────────
 
 export function wishOf(was: Expectation): Wish {
+  if (was.kind === "place") {
+    const look = was.what ? WHATS[was.what]?.look : undefined;
+    return { key: was.name, look: look && SOMEWHERE.has(look) ? look : "somewhere", name: was.name, about: was.description ?? "", detail: "", what: was.what, was };
+  }
   const endings = (was.match ?? []).map(endingOf);
   const look = was.kind === "json" ? "data" : (PICKS.find((pick) => pick.endings.some((ending) => endings.includes(ending)))?.look ?? "file");
   return { key: was.name, look, name: was.name, about: was.description ?? "", detail: was.kind === "json" ? (was.schema ? detailOf(was.schema) : "") : endings.join(", "), was };
@@ -102,13 +117,14 @@ export function wishOf(was: Expectation): Wish {
 /** What the daemon is asked for. Throws, in words for the person, when a wish can't be read. */
 export function expectationsOf(wishes: ReadonlyArray<Wish>): Expectation[] {
   const names = new Set<string>();
-  return wishes.map(({ look, name: written, about, detail, was }) => {
+  return wishes.map(({ look, name: written, about, detail, what, was }) => {
     const name = written.trim();
     if (!name) throw new Error("Give each of them a name.");
     if (names.has(name)) throw new Error(`Two of them are called “${name}”.`);
     names.add(name);
     const kept = { ...(was?.required === undefined ? {} : { required: was.required }), ...(was?.atLeast === undefined ? {} : { atLeast: was.atLeast }) };
     const base = { name, ...kept, ...(about.trim() ? { description: about.trim() } : {}) };
+    if (SOMEWHERE.has(look)) return { ...base, kind: "place", ...(what ? { what } : {}) };
     if (look !== "data") {
       const match = words(detail).map(patternOf);
       return { ...base, kind: "file", ...(match.length ? { match } : {}) };

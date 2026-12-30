@@ -4,6 +4,7 @@ import { useContext } from "react";
 import { aboutOf, lookOf, LOOKS, pageUrl, resultUrl, SessionResults, titleOf, type Output } from "@/lib/results";
 import { Icon, Tile } from "../ui/Icon";
 import { canPreview, Preview } from "./Preview";
+import { Somewhere } from "./Somewhere";
 
 export function DownloadLink({ sessionId, output, wide = false }: { sessionId: string; output: Output; wide?: boolean }) {
   const name = output.name.split("/").pop()!;
@@ -35,8 +36,10 @@ export function ResultCard({ output, latest = output.version, fresh = false }: {
   const results = useContext(SessionResults);
   const { kind, icon } = LOOKS[lookOf(output)];
   const replaced = latest > output.version;
+  const isSomewhere = output.kind === "place";
   return (
     <article className="result" data-look={lookOf(output)} data-replaced={replaced ? "" : undefined} data-fresh={fresh ? "" : undefined} aria-label={`Handed over: ${titleOf(output)}`}>
+      {results && !replaced && isSomewhere ? <Somewhere sessionId={results.sessionId} output={output} onCarryOn={results.carryOn && (() => results.carryOn!(results.sessionId, output))} /> : null}
       {results && !replaced && canPreview(output) ? <Preview sessionId={results.sessionId} output={output} /> : null}
       <div className="result-foot">
         <button type="button" className="result-name" onClick={() => results?.open(output.id)} disabled={!results} title="Open">
@@ -52,7 +55,7 @@ export function ResultCard({ output, latest = output.version, fresh = false }: {
           </span>
         ) : null}
         {results && !replaced ? <PageLink sessionId={results.sessionId} output={output} /> : null}
-        {results ? <DownloadLink sessionId={results.sessionId} output={output} /> : null}
+        {results && !isSomewhere ? <DownloadLink sessionId={results.sessionId} output={output} /> : null}
         {results && !replaced ? (
           <button type="button" className="icon-button" aria-label={`See ${titleOf(output)} whole`} title="See it whole" onClick={() => results.open(output.id)}>
             <Icon name="expand" />

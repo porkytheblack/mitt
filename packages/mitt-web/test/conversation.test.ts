@@ -19,6 +19,8 @@ class Daemon {
   readonly runs = new Map<string, Run>();
   /** The sessions that were made, by title. */
   readonly made: string[] = [];
+  /** What it was asked to hand on from other sessions. */
+  readonly handedOn: unknown[] = [];
   /** Refuses the calls that match, as a daemon that can't be reached does. */
   refuses: RegExp | undefined;
   /** What is sent into work finds none, and begins a run. */
@@ -72,6 +74,7 @@ class Daemon {
   readonly fetch = async (address: string, init: RequestInit = {}): Promise<Response> => {
     const path = new URL(address, "http://page").pathname.replace("/api/mitt", "");
     const call = `${init.method ?? "GET"} ${path}`;
+    if (call === "POST /daemon/app/results.handOn") this.handedOn.push((JSON.parse(String(init.body)) as { params: unknown }).params);
     if (this.refuses?.test(call)) return Response.json({ error: "No." }, { status: 500 });
     return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
   };
@@ -86,6 +89,7 @@ class Daemon {
       case "POST /api/events":
         this.injected.push(body.event!.id);
         return { messageId: body.event!.id, ...(this.wakes ? { runId: this.add(body.event!.content, "agent-message").id } : {}) };
+      case "POST /daemon/app/results.handOn": return { result: { beside: [HANDED_OVER] } };
       case "POST /daemon/folders": return { id: "p1", name: "fix-the-sum", root: `/made/${body.about}`, made: true };
       case "POST /daemon/instances": return { id: "p1", name: "shop", root: body.root };
       case "POST /daemon/instances/p1/threads":
@@ -103,6 +107,8 @@ class Daemon {
 /** Long enough for the page to have asked and been answered, and for a hidden tab's events. */
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
 const applied = () => settle(300);
+/** What tells an agent of another session's result. */
+const HANDED_OVER = '<handed-over result="shop" version="2" session="s0">\nIt is live.\n</handed-over>';
 const { fetch } = globalThis;
 let daemon: Daemon;
 let unsent: Unsent[];
@@ -519,6 +525,33 @@ describe("the first message, given no folder", () => {
     assert.deepEqual(created.map(({ instance }) => instance), [{ id: "p1", name: "fix-the-sum", root: "/made/Build a lamp shop", made: true }]);
     assert.deepEqual([daemon.made, daemon.runs.size], [["Build a lamp shop"], 2]);
     page.dispose();
+  });
+});
+
+describe("the first message of a session that carries on from another's result", () => {
+  const start: SessionStart = { workspace: "project", from: [{ session: "s0", result: "ab12", version: 2, title: "The lamp shop" }] };
+  const words = () => [...daemon.runs.values()].map(({ input }) => input!.message);
+  const chips = () => talk.getState().items.flatMap((item) => (item.kind === "user" ? (item.attachments ?? []) : []));
+
+  beforeEach(() => {
+    talk = new ConversationController(null, daemon.hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent: (message) => unsent.push(message) });
+  });
+
+  test("takes it along, and the next ones don't", async () => {
+    await Promise.all([talk.send("Add a contact form", "build", { start }), talk.send("In blue", "build")]);
+    assert.deepEqual(daemon.handedOn, [{ threadId: "s1", from: [{ session: "s0", result: "ab12", version: 2 }] }]);
+    assert.deepEqual(words(), [[{ type: "text", text: "Add a contact form" }, { type: "text", text: HANDED_OVER }], "In blue"]);
+    assert.deepEqual(chips(), [{ name: "The lamp shop", about: "From another session", elsewhere: true }]);
+  });
+
+  test("leaves it to the next one when it didn't arrive", async () => {
+    daemon.refuses = /results\.handOn$/;
+    await talk.send("Add a contact form", "build", { start });
+    assert.deepEqual([unsent.map(({ text }) => text), words()], [["Add a contact form"], []]);
+    daemon.refuses = undefined;
+    await talk.send("Add a contact form", "build");
+    assert.deepEqual(words(), [[{ type: "text", text: "Add a contact form" }, { type: "text", text: HANDED_OVER }]]);
+    assert.equal(chips().length, 1);
   });
 });
 
