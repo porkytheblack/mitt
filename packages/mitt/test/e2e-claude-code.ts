@@ -101,6 +101,21 @@ try {
     assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
   });
 
+  await check("a turn that would leave its task list open is sent back for it once, and the next one is told what is open", async () => {
+    const list = (...statuses: string[]) => tool("glove_update_tasks", { todos: statuses.map((status, index) => ({ content: `Step ${index + 1}`, activeForm: `Doing step ${index + 1}`, status })) });
+    const notes = async () => (await session.messages()).messages.filter(({ text }) => text.includes('<mitt-note kind="tasks">')).map(({ text }) => text.match(/^- .+$/gm));
+    plays(list("in_progress", "pending"), write("three.txt", "3"), { text: "Three is written." }, list("completed", "in_progress"), { text: "Three is written. Which is next?" });
+    await session.send("Write three.txt, then ask me for the next.");
+    assert.equal((await session.follow()).reply, "Three is written. Which is next?");
+    assert.deepEqual(await notes(), [["- [in_progress] Step 1", "- [pending] Step 2"]]);
+
+    plays({ text: "The fourth." });
+    await session.send("Which one would you take?");
+    assert.equal((await session.follow()).reply, "The fourth.");
+    assert.match(api.asked.at(-1)!.messages, /task-list[^]*- \[completed\] Step 1[^]*- \[in_progress\] Step 2/);
+    assert.equal((await notes()).length, 1, "it only answered");
+  });
+
   await check("auto mode's reviewer asks Claude Code too", async () => {
     const before = api.asked.length;
     plays(tool("bash", { command: "touch noted.txt" }), { text: "Noted." });

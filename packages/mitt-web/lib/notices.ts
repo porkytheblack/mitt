@@ -202,6 +202,11 @@ export function noteLine(note: MittNote): NoticeLine {
       const files = lines.length - 2;
       return { verb: "Not committed yet", target: files > 0 ? plural(files, "file") : first, word: "sent back to commit it", status: "stopped", body: note.text };
     }
+    case "tasks": {
+      // The open items, each as "- [pending] Write the tests".
+      const open = lines.filter((line) => /^- \[\w+\] /.test(line)).length;
+      return { verb: "List not done yet", target: plural(open, "open item"), word: "sent back to see to it", status: "stopped", body: note.text };
+    }
     case "hook":
       return { verb: "Hook said", target: first, status: "done", body: note.text };
     case "again":

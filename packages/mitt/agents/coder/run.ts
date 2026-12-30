@@ -5,23 +5,22 @@ import { KIT_PROBLEM_EVENT, PROMPT_BLOCKED_EVENT, mittNote, type KitProblemEvent
 import { takeAgain } from "../../src/again.js";
 import { isPerson } from "../../src/events.js";
 import { admit } from "./admit.js";
-import { sessionStartHooks, stopHooks } from "./hooks.js";
+import { StopRounds, sessionStartHooks } from "./hooks.js";
 import { takeMessages } from "./joining.js";
 import { ResultRounds } from "./results.js";
 import { runContext, type RunContext } from "./run-context.js";
 import { Uncommitted } from "./sandbox.js";
+import { OpenTasks } from "./task-list.js";
 import { verifyPlan, verifyTurn } from "./verify.js";
-
-/** How many times Stop hooks may send the agent back in one turn. */
-const STOP_ROUNDS = 3;
 
 /**
  * One turn of Mitt. The daemon has heard of it (see run-context.ts), and
  * snapshot the files so that it can be undone. The person's message goes
  * past their hooks, the agent works, and before it may finish Mitt checks
  * the work, looks whether everything that was asked for is handed over (and,
- * in a sandbox, committed), and asks the Stop hooks. The daemon hears how the turn ended, even when it
- * failed or stopped to wait for an approval.
+ * in a sandbox, committed) and the task list is done, and asks the Stop
+ * hooks. The daemon hears how the turn ended, even when it failed or stopped
+ * to wait for an approval.
  */
 export async function mittRun(agent: IGloveRunnable, ctx: AgentHandlerContext): Promise<unknown> {
   const run = await runContext(ctx);
@@ -31,10 +30,12 @@ export async function mittRun(agent: IGloveRunnable, ctx: AgentHandlerContext): 
     // How the checks stand before it, found while the agent reads.
     run.baseline.start(run.mode === "plan" ? undefined : verifyPlan(run.config), ctx.signal);
   }
+  const tasks = new OpenTasks(agent.store, run.changes);
+  tasks.follow(agent);
   let status: TurnStatus = "failed";
   try {
     const first = await begin(agent, run, ctx);
-    const result = first === REFUSED ? null : await finish(first, run, ctx);
+    const result = first === REFUSED ? null : await finish(first, tasks, run, ctx);
     status = "completed";
     return result;
   } catch (error) {
@@ -79,32 +80,40 @@ async function begin(agent: IGloveRunnable, run: RunContext, ctx: AgentHandlerCo
   return ctx.defaultRun(message.input);
 }
 
+/** What may send the agent back to work before its turn ends: `next` says with what, or nothing when it may finish. Each does so a bounded number of times. */
+interface Rounds {
+  next(signal: AbortSignal): Promise<string | undefined>;
+}
+
 /**
  * Before the agent may finish: the checks, if the turn changed files, then
- * what it was asked to hand over, what it didn't commit in a sandbox, and the
- * Stop hooks. Each can send it back to work, a bounded number of times, and what it does then is checked too.
+ * what it was asked to hand over, what it didn't commit in a sandbox, what is
+ * open on its task list, and the Stop hooks. What it does when one of them
+ * sends it back is checked too.
  */
-async function finish(first: unknown, run: RunContext, ctx: AgentHandlerContext): Promise<unknown> {
+async function finish(first: unknown, tasks: OpenTasks, run: RunContext, ctx: AgentHandlerContext): Promise<unknown> {
   const planning = run.mode === "plan";
   const plan = planning ? undefined : verifyPlan(run.config);
   const results = planning ? undefined : await run.results();
-  const rounds = results && new ResultRounds(results, run.changes, run.emit);
-  const commits = planning || !run.ws.sandboxed ? undefined : new Uncommitted(run.ws, run.changes);
+  /** By the kind of the note it goes back with. A plan has nothing to show for itself yet. */
+  const rounds: Readonly<Record<string, Rounds | undefined>> = {
+    ...(planning ? {} : {
+      results: results && new ResultRounds(results, run.changes, run.emit),
+      commits: run.ws.sandboxed ? new Uncommitted(run.ws, run.changes) : undefined,
+      tasks,
+    }),
+    hook: new StopRounds(run.hooks),
+  };
   // Mitt's notes are its own, not the person's: what looks for the person's
   // request (compaction, auto mode's reviewer) passes over them.
   const again = (message: string) => ctx.defaultRun(message, { from: "host" });
-  let hooked = 0;
   /** What the agent is sent back with, or undefined when it may finish. */
   const unfinished = async (): Promise<string | undefined> => {
-    const missing = await rounds?.next(ctx.signal);
-    if (missing) return mittNote("results", missing);
-    const left = await commits?.next(ctx.signal);
-    if (left) return mittNote("commits", left);
-    if (hooked >= STOP_ROUNDS || !run.hooks.handles("Stop")) return undefined;
-    const verdict = await stopHooks(run.hooks, { active: hooked > 0 }, ctx.signal);
-    if (!verdict.keepWorking) return undefined;
-    hooked++;
-    return mittNote("hook", verdict.message);
+    for (const [kind, round] of Object.entries(rounds)) {
+      const note = await round?.next(ctx.signal);
+      if (note !== undefined) return mittNote(kind, note);
+    }
+    return undefined;
   };
 
   let result = first;

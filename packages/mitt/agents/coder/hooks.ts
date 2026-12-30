@@ -232,6 +232,25 @@ export async function stopHooks(runner: HookRunner, { active }: { readonly activ
   return { keepWorking: true, message: `A hook asked you to keep working before you finish${outcome.reason ? `: ${outcome.reason}` : "."}` };
 }
 
+/** How many times Stop hooks may send the agent back in one turn. */
+const STOP_ROUNDS = 3;
+
+/** The Stop hooks, asked each time the agent would finish. */
+export class StopRounds {
+  private sent = 0;
+
+  constructor(private readonly runner: HookRunner) {}
+
+  /** What to send the agent back with, or undefined when it may finish. */
+  async next(signal?: AbortSignal): Promise<string | undefined> {
+    if (this.sent >= STOP_ROUNDS || !this.runner.handles("Stop")) return undefined;
+    const verdict = await stopHooks(this.runner, { active: this.sent > 0 }, signal);
+    if (!verdict.keepWorking) return undefined;
+    this.sent++;
+    return verdict.message;
+  }
+}
+
 /** What SessionStart hooks give the model as the session starts, framed to put in front of it, or undefined when they gave nothing. */
 export async function sessionStartHooks(runner: HookRunner, source: SessionSource, signal?: AbortSignal): Promise<string | undefined> {
   const { context } = await runner.sessionStart(source, signal);
