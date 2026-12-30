@@ -24,6 +24,18 @@ export async function filesOf(session: ThreadState, names: ReadonlyArray<string>
   return found;
 }
 
+/** What is the agent's own to give: what it made, and what the person or another agent handed it. They are kept with the conversation. */
+export async function ownFiles(paths: ReadonlyArray<string>, { daemon, setting }: Pick<PartnerContext, "daemon" | "setting">, runId: string, conversationId: string): Promise<Output[]> {
+  const found: Output[] = [];
+  for (const path of new Set(paths)) {
+    const file = setting.folders.file(path);
+    if (typeof file === "string" || !("path" in file)) throw new Error(`${quoted(path)} is no file.`);
+    if (!(await stat(file.path).catch(() => undefined))?.isFile()) throw new Error(`there is no file at ${quoted(path)}. What a session made goes with that session's id in session`);
+    found.push(sent((await daemon.call<Delivered>("outputs.deliver", { threadId: conversationId, runId, file: file.path })).output));
+  }
+  return found;
+}
+
 /** As the message keeps it: that version, whatever comes after it. */
 const sent = (output: Output): Output => ({ ...brief(output), versions: undefined });
 

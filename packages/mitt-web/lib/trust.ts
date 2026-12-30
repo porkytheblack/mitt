@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import type { EventHub } from "./hub";
 import type { Letter } from "./partner";
+import { keptIn } from "./profile";
 import type { TrustState } from "./types";
 
 // What a project may run, or allow itself, once the person says so. They are
 // asked in its sessions, and by their own agent when one of its sessions
 // could use it.
 
-const NOT_NOW = "mitt:not-now";
+const NOT_NOW = keptIn("mitt:not-now");
 /** The most that is kept of what they said "not now" to. */
 const MOST = 500;
 

@@ -2,6 +2,7 @@ import type { FoundryConversationTranscript } from "glove-foundry";
 import type { Answered, DaemonClient, Thread, ThreadState } from "mitt-daemon/client";
 import type { Expectation, Output, ResultList } from "mitt-daemon/plugins/outputs";
 import { ARCHIVED_SETTING, isArchived, MODE_SETTING, modeOf, type Mode } from "../protocol.js";
+import { asSettings, type SessionChoice } from "../models/choice.js";
 import { askAgain } from "./away.js";
 import { modeFor, type Driver } from "./driver.js";
 import { follow, type FollowHandlers } from "./follow.js";
@@ -15,6 +16,8 @@ export interface SendOptions {
   readonly files?: ReadonlyArray<FileToHandIn>;
   /** What the session is to hand over from now on, instead of what was asked of it before. */
   readonly expects?: ReadonlyArray<Expectation>;
+  /** The model it runs on from its next turn on, and how much that thinks. Default: the one it has. */
+  readonly choice?: SessionChoice | undefined;
   /** Default: the mode the session is in. */
   readonly mode?: Mode;
   readonly signal?: AbortSignal;
@@ -55,7 +58,7 @@ export class Session {
   }
 
   /** Sends it a message: it starts a turn, or joins the one under way. */
-  async send(message: string, { files, expects, mode, signal }: SendOptions = {}): Promise<Sent> {
+  async send(message: string, { files, expects, mode, choice, signal }: SendOptions = {}): Promise<Sent> {
     const asked = mode && modeFor(this.driver, mode);
     const ready = await readyFiles(files);
     const daemon = await this.link.connect();
@@ -65,7 +68,7 @@ export class Session {
     const current = modeOf(thread.settings[MODE_SETTING]) ?? "build";
     const leftAuto = !asked && current === "auto" && !this.driver.approve;
     const next = asked ?? (leftAuto ? "build" : current);
-    const settings = { ...(next === current ? {} : { [MODE_SETTING]: next }), ...(isArchived(thread) ? { [ARCHIVED_SETTING]: null } : {}) };
+    const settings = { ...(next === current ? {} : { [MODE_SETTING]: next }), ...(isArchived(thread) ? { [ARCHIVED_SETTING]: null } : {}), ...asSettings(choice) };
     const said = await daemon.say(this.id, {
       message: withFiles(message, uploads),
       ...(Object.keys(settings).length ? { settings } : {}),

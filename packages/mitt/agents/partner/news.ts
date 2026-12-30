@@ -4,14 +4,16 @@ import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mi
 import { GO_ON } from "../../src/again.js";
 import { Readings, isAgain, isPerson } from "../../src/events.js";
 import { tellState, type Listener } from "../../src/mcp/say.js";
-import { PREFERENCES_SOURCE } from "../../src/protocol.js";
+import { heardAs, type HeardFrom } from "../../src/partner/others.js";
+import { AGENT_SOURCE, PREFERENCES_SOURCE } from "../../src/protocol.js";
 import { contextOf, heardMore, hostDaemon, listenerOf, preferencesNow } from "./run-context.js";
 import { isTap } from "./terminals.js";
 
 /*
  * What reaches the agent besides the message that began its turn: how the
- * sessions it gave work get on, what the person says meanwhile, and that they
- * changed what it goes by. Foundry has each made ready as the turn takes it.
+ * sessions it gave work get on, what the agents of the person's other profiles
+ * write to it, what the person says meanwhile, and that they changed what it
+ * goes by. Foundry has each made ready as the turn takes it.
  */
 
 /** How a session stands now, which is what counts by the time its news is read; undefined when that is no news any more. */
@@ -43,6 +45,11 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     if (say === undefined) return { suppress: "it is settled" };
     await heardMore(false);
     return { say };
+  }
+  if (event.source === AGENT_SOURCE) {
+    const from = event.metadata as unknown as HeardFrom;
+    await heardMore(false, from.count);
+    return { say: heardAs(from, String(event.content)) };
   }
   await heardMore(isPerson(event) || isAgain(event));
   return readings.say(event, isAgain(event) ? GO_ON : event.content);

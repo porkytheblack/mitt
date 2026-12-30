@@ -4,7 +4,7 @@ import { z } from "zod";
 import { chartsIn } from "mitt-web/charts";
 import { OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL, type SentMessage } from "../../../src/protocol.js";
 import { INSTEAD_OF_DEAD, deadAddresses } from "../addresses.js";
-import { filesOf } from "../files.js";
+import { filesOf, ownFiles } from "../files.js";
 import type { PartnerContext } from "../run-context.js";
 import type { AnyTool } from "./tool.js";
 
@@ -13,29 +13,28 @@ import type { AnyTool } from "./tool.js";
  * keeps it: clients show the text, and with it what the session made or asks,
  * and a link there.
  */
-export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
+export function sendMessageTool(run: PartnerContext, runId: string, conversationId: string): AnyTool {
   return {
     name: SEND_MESSAGE_TOOL,
     description: `Sends your user a message in this conversation. They have it at once. It is for a few sentences: facts, numbers, lists and pictures go on a terminal, with ${OPEN_TERMINAL_TOOL}.`,
     inputSchema: z.strictObject({
       text: z.string().trim().min(1).max(8_000).describe("What to say. Markdown works, a little of it, but no tables"),
       session: z.string().min(1).optional().describe("The id of the session it is about, which they can then open from the message"),
-      files: z.array(z.string().min(1)).max(20).optional().describe("What that session made, to go with the message: a result it handed over, by name, or a file or folder in its own, by path. Your user sees it here and can save it; a folder with an index.html is a web page they open from here"),
+      files: z.array(z.string().min(1)).max(20).optional().describe("What goes with the message. With session, what that one made: a result it handed over, by name, or a file or folder in its own, by path. Without, the path of a file you made or were given. Your user sees it here and can save it; a folder with an index.html is a web page they open from here"),
     }),
     async do({ text, session: id, files: names = [] }: { readonly text: string; readonly session?: string; readonly files?: ReadonlyArray<string> }): Promise<ToolResultData> {
       try {
         const about = id === undefined ? undefined : await sessionCalled(id, run);
-        if (!about && names.length) throw new NotSent("say in session which one the files are from");
         const shown = toBeShown(text);
         if (shown) throw new NotSent(`${shown} belongs on a terminal, where your user sees it properly. Open one with ${OPEN_TERMINAL_TOOL}, and say in your message only what it comes to.`);
         const dead = await deadAddresses(text);
         if (dead.length) throw new NotSent(`nothing answers at ${dead.join(" or ")}, so your user would open nothing. ${INSTEAD_OF_DEAD}`);
-        const files = about && names.length ? await filesOf(about, names, run, runId).catch(notSent) : [];
+        const files = !names.length ? [] : await (about ? filesOf(about, names, run, runId) : ownFiles(names, run, runId, conversationId)).catch(notSent);
         run.word.tell();
         const asks = about?.approvals.map(({ id, reason }) => ({ id, ...(reason ? { reason } : {}) })) ?? [];
         // What it may allow itself, and nothing has a use for, isn't theirs to be asked.
         const untrusted = (about?.untrusted ?? []).filter(({ reserved, wanted }) => reserved || wanted).map(({ key, kind, title, detail, source }) => ({ key, kind, title, detail, source }));
-        const sent: SentMessage = { ...(about ? { session: linkTo(about) } : {}), ...(files.length ? { files } : {}), ...(asks.length ? { asks } : {}), ...(untrusted.length ? { untrusted } : {}) };
+        const sent: SentMessage = { ...(about ? { session: linkTo(about) } : {}), ...(files.length ? { files, ...(about ? {} : { keptIn: conversationId }) } : {}), ...(asks.length ? { asks } : {}), ...(untrusted.length ? { untrusted } : {}) };
         const along = [
           ...files.map(({ name }) => name),
           ...(asks.length ? ["what the session waits for, with buttons to answer it"] : []),

@@ -114,6 +114,16 @@ export function describe(tool: ToolItem, settled = false): Line {
       const detail = shown.width && shown.height ? `${shown.width}×${shown.height}` : undefined;
       return { verb: pick("Looking at", "Looked at", "Look at"), target: text(input.path), ...(detail ? { detail } : {}) };
     }
+    case "look_at_picture":
+      return { verb: pick("Looking at", "Looked at", "Look at"), target: text(input.picture), ...(text(input.question) ? { detail: text(input.question) } : {}) };
+    case "make_picture":
+      return { verb: pick("Making", "Made", "Make"), target: "a picture", detail: text(input.prompt) };
+    case "make_video":
+      return { verb: pick("Making", "Made", "Make"), target: "a video", detail: text(input.prompt) };
+    case "make_speech":
+      return { verb: pick("Reading aloud", "Read aloud", "Read aloud"), target: `“${text(input.text)}”` };
+    case "transcribe":
+      return { verb: pick("Listening to", "Listened to", "Listen to"), target: text(input.path) };
     case "find_servers":
       return { verb: pick("Looking for", "Looked for", "Look for"), target: "an MCP server", detail: text(input.query) };
     case "suggest_server":

@@ -9,6 +9,8 @@ export interface Shortcuts {
   readonly panel: () => void;
   readonly settings: () => void;
   readonly newSession: () => void;
+  /** ⌃⇧1 to ⌃⇧9: the first, the second… of the profiles. */
+  readonly profile: (index: number) => void;
   /** `?` outside any box: what the keys are. */
   readonly help: () => void;
   /** Escape with nothing open. Undefined when it has nothing to do. */
@@ -29,6 +31,12 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       const does = latest.current;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
+      // By the key itself: with shift down its character differs from one layout to the next.
+      const digit = event.ctrlKey && event.shiftKey && !event.metaKey && !event.altKey ? /^Digit([1-9])$/.exec(event.code)?.[1] : undefined;
+      if (digit) {
+        event.preventDefault();
+        return does.profile(Number(digit) - 1);
+      }
       const run =
         command && key === "k" ? does.palette
         : command && key === "b" ? does.sidebar

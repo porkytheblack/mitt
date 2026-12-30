@@ -9,6 +9,7 @@ import { grepTool, listTool } from "./search.js";
 import type { ThreadCommands } from "../background.js";
 import { bashOutputTool, bashTool, runChecksTool } from "./shell.js";
 import { viewImageTool, type ImageViewer } from "./vision.js";
+import { MAKING_TOOLS, abilityTools, type Studio } from "../../../src/tools/abilities.js";
 import { webTools } from "../../../src/tools/web/index.js";
 
 export { redacting, type AnyTool } from "../../../src/tools/result.js";
@@ -18,7 +19,7 @@ export function readOnlyTools(places: Places, redact: Redactor): AnyTool[] {
   return [readFileTool(places), listTool(places), grepTool(places)].map((tool: AnyTool) => redacting(tool, redact));
 }
 
-export const WRITE_TOOLS = new Set(["write_file", "edit_file", "bash", "bash_output", "run_checks", ...BROWSER_WRITE_TOOLS]);
+export const WRITE_TOOLS = new Set(["write_file", "edit_file", "bash", "bash_output", "run_checks", ...BROWSER_WRITE_TOOLS, ...MAKING_TOOLS]);
 
 export interface Toolbox {
   /** The project, which is all that is written, and where else the agent may read. */
@@ -31,12 +32,14 @@ export interface Toolbox {
   readonly current?: () => Promise<RunConfig>;
   /** With these, `bash` can start commands that keep running, and `bash_output` reads and stops them. */
   readonly background?: ThreadCommands;
+  /** With one, tools for what the person set a model for: making pictures, listening to a recording. */
+  readonly studio?: Studio;
   /** Groups of tools the kit in use leaves out. The ones for files are always there. */
   readonly off?: ReadonlyArray<ToolGroup>;
 }
 
 /** Every tool Mitt works with on the project itself, gated by its permission settings. */
-export function mittTools({ places, config, redact, viewer, current, background, off = [] }: Toolbox): AnyTool[] {
+export function mittTools({ places, config, redact, viewer, current, background, studio, off = [] }: Toolbox): AnyTool[] {
   const { ws } = places;
   const tools: AnyTool[] = [writeFileTool(ws, config), editFileTool(ws, config)];
   if (!off.includes("shell")) tools.push(bashTool(ws, config, current, background), ...(background ? [bashOutputTool(background)] : []));
@@ -47,5 +50,6 @@ export function mittTools({ places, config, redact, viewer, current, background,
   // asks first for any host the person hasn't listed, and a longer research
   // for what it costs.
   const web = off.includes("web") ? [] : webTools(config.web, current).map((tool) => redacting(tool, redact));
-  return [...readOnlyTools(places, redact), ...seeing, ...web, ...tools.map((tool) => redacting(tool, redact))];
+  const others = studio ? abilityTools(studio).map((tool) => redacting(tool, redact)) : [];
+  return [...readOnlyTools(places, redact), ...seeing, ...web, ...others, ...tools.map((tool) => redacting(tool, redact))];
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FromIt, PartnerThread } from "./partner";
+import { keptIn } from "./profile";
 
 /*
  * How many of the agent's messages the person hasn't seen, in each of their
@@ -7,7 +8,7 @@ import type { FromIt, PartnerThread } from "./partner";
  * the page is followed as it goes; another one is read once after each turn.
  */
 
-const KEY = "mitt:partner-seen";
+const KEY = keptIn("mitt:partner-seen");
 /** The conversation there was before there could be several. Of that one only a number was kept. */
 const FIRST = "partner-thread";
 

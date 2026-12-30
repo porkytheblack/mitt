@@ -14,12 +14,14 @@ export interface Turn {
   readonly patience: Patience;
   /** The folder the agent works in, if it is on this computer. */
   readonly folder?: string | undefined;
+  /** A helper of the conversation's agent works with it: what the two say is over with its task. */
+  readonly helper?: boolean;
 }
 
 /** The model an agent works its turns with. While it can't be reached, the turn waits for it. */
-export async function agentModel(config: MittConfig, { id, provider, model, thinking, info }: SessionModel, { conversationId, patience, folder }: Turn): Promise<ModelAdapter> {
+export async function agentModel(config: MittConfig, { id, provider, model, thinking, info }: Pick<SessionModel, "id" | "provider" | "model" | "thinking" | "info">, { conversationId, patience, folder, helper = false }: Turn): Promise<ModelAdapter> {
   if (provider === CLAUDE_CODE) {
-    return ClaudeCodeModel.open(config, { model, thinking, patience, cwd: folder ?? scratchDir(conversationId), session: claudeSession(conversationId) });
+    return ClaudeCodeModel.open(config, { model, thinking, patience, cwd: folder ?? scratchDir(conversationId), session: helper ? undefined : claudeSession(conversationId) });
   }
   return new PatientModel(mittModel(config, undefined, { model: id, thinking, info }), patience);
 }

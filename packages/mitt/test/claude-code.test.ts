@@ -24,14 +24,17 @@ await writeFile(join(process.env.MITT_HOME, "models", "openrouter-reference.json
 
 const { Glove } = await import("glove-core");
 const { defineSubagent } = await import("glove-foundry");
+const { needsEyes } = await import("../src/models/abilities.js");
 const { agentModel } = await import("../src/models/agent-model.js");
 const { modelCatalogue, modelOf } = await import("../src/models/catalogue.js");
 const { CLAUDE_CODE_HELP, claudeCodeEnv, claudeCodeState, findClaudeCode } = await import("../src/models/claude-code/here.js");
 const { inItsOwnClaudeCode, understood, useClaudeCode } = await import("../src/models/claude-code/model.js");
 const { chooseModel, mittModel, thinkingLevels } = await import("../src/models/index.js");
+const { looking } = await import("../src/models/media/sight.js");
 const { Patience } = await import("../src/models/patience.js");
 const { priceUsage } = await import("../src/models/cost.js");
 const { cachedInInput, sessionModel } = await import("../src/models/session.js");
+const { knownTiers } = await import("../src/models/tiers.js");
 const { troubleOf } = await import("../src/models/trouble.js");
 const { FileStore, transcriptFiles } = await import("../src/state/file-store.js");
 
@@ -247,6 +250,25 @@ describe("turns in Claude Code", { skip: claude ? false : "Claude Code isn't ins
     assert.equal(group?.problem, undefined);
     assert.ok(group!.models.some(({ id }) => id === "claude-code/sonnet"));
     assert.equal(asked.length, 0);
+  });
+
+  test("it looks at a picture for a main model that can't, and no other model of its own needs that", async (t) => {
+    const { config, asked, waits, conversationId } = await scene(t, (_asked, turn) => (turn === 1 ? { status: 529 } : { text: "A red square." }));
+    const person = { ...config, abilities: { vision: { model: "claude-code/sonnet" } } };
+    assert.equal(needsEyes(person, { id: "mimo/mimo-v2.6-pro", images: false }), true);
+    assert.equal(needsEyes(person, { id: "claude-code/opus" }), false);
+    const patience = new Patience((wait) => waits.push(wait), { now: Date.now, pause: async () => undefined, isConnected: async () => true });
+    const look = looking(person, conversationId, patience);
+    assert.equal(await look("Describe it.", "What is in this picture?", { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==" } }), "A red square.");
+    assert.match(asked.at(-1)!.messages, /"type":"image"/);
+    assert.ok(waits.length >= 1, "it is waited for as any model is");
+  });
+
+  test("a tier can be one of its models, for as long as the person is signed in", async () => {
+    const tiers = { light: { model: "claude-code/haiku" }, strong: { model: "claude-code/opus" } };
+    const configOf = async (name: string, loggedIn: boolean) => ({ ...configFor(await pretend(name, JSON.stringify({ loggedIn }), loggedIn ? 0 : 1)), tiers });
+    assert.deepEqual((await knownTiers(await configOf("tiers-in", true))).map(({ name, model }) => [name, model]), [["light", "claude-code/haiku"], ["strong", "claude-code/opus"]]);
+    assert.deepEqual(await knownTiers(await configOf("tiers-out", false)), []);
   });
 
   test("one question needs no agent, has no tools and thinks little when it should be quick", async (t) => {
