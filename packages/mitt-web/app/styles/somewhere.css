@@ -1,10 +1,10 @@
-/* Something handed over that isn't a file: the places it is at, each a way
-   there, over what there is to know of it. */
+/* Something handed over that isn't a file: under its name the places it is
+   at, each a way there, over what there is to know of it. */
 
 .somewhere {
   display: grid;
   gap: 2px;
-  padding: 7px 7px 0;
+  padding: 0 7px 7px;
 }
 
 .somewhere ul {
@@ -139,7 +139,7 @@ a.somewhere-place:hover > .icon:last-child {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 8px 5px 2px;
+  padding: 6px 5px 2px;
 }
 
 .whole .somewhere {

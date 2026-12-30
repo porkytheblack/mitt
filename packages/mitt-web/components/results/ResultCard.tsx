@@ -29,8 +29,10 @@ export function PageLink({ sessionId, output, wide = false }: { sessionId: strin
 
 /**
  * Something handed over, in the thread where that happened: what it looks
- * like, what it is, and the way to open or save it. One that was handed over
- * again since folds to its line, so the latest is the one that shows.
+ * like, what it is, and the way to open or save it. One that isn't a file has
+ * nothing to look at, so its name comes first, and then the ways there. One
+ * that was handed over again since folds to its line, so the latest is the
+ * one that shows.
  */
 export function ResultCard({ output, latest = output.version, fresh = false }: { output: Output; latest?: number; fresh?: boolean }) {
   const results = useContext(SessionResults);
@@ -39,7 +41,6 @@ export function ResultCard({ output, latest = output.version, fresh = false }: {
   const isSomewhere = output.kind === "place";
   return (
     <article className="result" data-look={lookOf(output)} data-replaced={replaced ? "" : undefined} data-fresh={fresh ? "" : undefined} aria-label={`Handed over: ${titleOf(output)}`}>
-      {results && !replaced && isSomewhere ? <Somewhere sessionId={results.sessionId} output={output} onCarryOn={results.carryOn && (() => results.carryOn!(results.sessionId, output))} /> : null}
       {results && !replaced && canPreview(output) ? <Preview sessionId={results.sessionId} output={output} /> : null}
       <div className="result-foot">
         <button type="button" className="result-name" onClick={() => results?.open(output.id)} disabled={!results} title="Open">
@@ -63,6 +64,7 @@ export function ResultCard({ output, latest = output.version, fresh = false }: {
         ) : null}
       </div>
       {output.note && !replaced ? <p className="result-note">{output.note}</p> : null}
+      {results && !replaced && isSomewhere ? <Somewhere sessionId={results.sessionId} output={output} onCarryOn={results.carryOn && (() => results.carryOn!(results.sessionId, output))} /> : null}
     </article>
   );
 }
