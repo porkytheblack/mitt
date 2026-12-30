@@ -1,5 +1,6 @@
 "use client";
 
+import { FIRST_PROFILE, profileHere } from "./profile";
 import { createContext, useCallback, useEffect, useMemo, useState } from "react";
 import type { IconName, TileKind } from "@/components/ui/Icon";
 import { api } from "./api";
@@ -207,8 +208,8 @@ export const SessionResults = createContext<ShownResults | null>(null);
  * Where a web page that was handed over runs: an address of its own, so its
  * scripts work and still reach nothing of Mitt's (gate.mjs).
  */
-export const pageUrl = (sessionId: string, { id, version }: Pick<Output, "id" | "version">, { protocol, port }: Pick<Location, "protocol" | "port"> = window.location): string =>
-  `${protocol}//v${version}-${id}.${sessionId}.localhost${port ? `:${port}` : ""}/`;
+export const pageUrl = (sessionId: string, { id, version }: Pick<Output, "id" | "version">, { protocol, port }: Pick<Location, "protocol" | "port"> = window.location, here = profileHere()): string =>
+  `${protocol}//v${version}-${id}.${sessionId}${here === FIRST_PROFILE ? "" : `.p-${here}`}.localhost${port ? `:${port}` : ""}/`;
 
 /** Where a result's bytes are. A named version never changes, so the browser keeps it. */
 export const resultUrl = (sessionId: string, { id, version }: Pick<Output, "id" | "version">, download = false): string => api.resultUrl(sessionId, id, version, download);

@@ -24,8 +24,16 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
     case "run_checks":
       return { kind: "check", icon: "check" };
     case "view_image":
+    case "look_at_picture":
+    case "make_picture":
     case "browser_screenshot":
       return { kind: "image", icon: "image" };
+    case "make_video":
+      return { kind: "image", icon: "film" };
+    case "make_speech":
+      return { kind: "image", icon: "sound" };
+    case "transcribe":
+      return { kind: "read", icon: "mic" };
     case "find_servers":
     case "suggest_server":
       return { kind: "plug", icon: "plug" };
@@ -44,6 +52,8 @@ export function tileOf(name: string): { kind: TileKind; icon: IconName } {
       return { kind: "agent", icon: "subagent" };
     case "send_message":
       return { kind: "mitt", icon: "pencil" };
+    case "message_agent":
+    case "look_in_on_agent":
     case "mitt_start":
     case "mitt_send":
     case "mitt_answer":

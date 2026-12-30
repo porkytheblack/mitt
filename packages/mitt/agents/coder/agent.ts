@@ -5,6 +5,7 @@ import { demoOf } from "../../src/models/demo.js";
 import { agentModel } from "../../src/models/agent-model.js";
 import { inItsOwnClaudeCode, useClaudeCode } from "../../src/models/claude-code/model.js";
 import { DEFAULT_COMPACT_AT, contextBudget, mittModel } from "../../src/models/index.js";
+import { withEyes } from "../../src/models/media/sight.js";
 import { PatientModel } from "../../src/models/patience.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { agentsComputer } from "../../src/project/computer.js";
@@ -23,13 +24,14 @@ import { mittRun } from "./run.js";
 import { deliverTool } from "./tools/deliver.js";
 import { WRITE_TOOLS, mittTools, redacting } from "./tools/index.js";
 import type { ImageViewer } from "./tools/vision.js";
+import { abilityGuide } from "../../src/tools/abilities.js";
 import { serverTools } from "../../src/tools/servers.js";
 
 /** Mitt's own tools for a run, each saying what it changes. `current`: the config as the person's settings make it now. */
 const ownTools = async (run: RunContext, viewer?: ImageViewer) => {
   const { places, config, kit, redact, live } = run;
-  const background = (await run.background())?.commands;
-  return mittTools({ places, config, redact, viewer, background, off: kit.kit.off, current: async () => (await live.get()).config })
+  const [background, studio] = await Promise.all([run.background(), run.studio()]);
+  return mittTools({ places, config, redact, viewer, background: background?.commands, studio, off: kit.kit.off, current: async () => (await live.get()).config })
     .map((tool) => observing(run.stoppable.tool(tool), run));
 };
 
@@ -56,7 +58,9 @@ export default defineAgent({
     }
     const session = await sessionModel(run.config, await run.live.get(), ctx.controls.signal);
     meterConversation(ctx.conversationId, { model: session.id, cachedInInput: cachedInInput(session.provider) });
-    return agentModel(run.config, session, { conversationId: ctx.conversationId, patience, folder: run.ws.computer === agentsComputer ? run.ws.root : undefined });
+    const model = await agentModel(run.config, session, { conversationId: ctx.conversationId, patience, folder: run.ws.computer === agentsComputer ? run.ws.root : undefined });
+    const eyes = await run.eyes();
+    return eyes ? withEyes(model, eyes) : model;
   },
   systemPrompt: async (_agent, ctx) => {
     const run = await runContext(ctx);
@@ -74,6 +78,8 @@ export default defineAgent({
       suggests: Boolean(run.host.servers),
       explorer: hasExplorer(catalogue),
       delivers: Boolean(await run.results()),
+      abilities: abilityGuide(await run.studio(), { makes: mode !== "plan" }),
+      eyes: Boolean(await run.eyes()),
     });
   },
   tools: async (_agent, ctx) => {

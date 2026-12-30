@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import type { EventHub } from "./hub";
 import { anythingOpen } from "./motion";
+import { IN_PROFILE } from "./profile";
 
 // A page stays open for days, and Mitt is updated under it. It goes on as it
 // was then, on its old code, until it is loaded again: by itself while nobody
@@ -22,7 +23,7 @@ export interface Held {
 }
 
 /** Whether loading the page again takes nothing from the person. In the settings something may be half filled in. */
-export const mayReload = ({ hidden, open, files, path }: Held): boolean => hidden && !open && files === 0 && !path.startsWith("/settings");
+export const mayReload = ({ hidden, open, files, path }: Held): boolean => hidden && !open && files === 0 && !/^\/settings(?:\/|$)/.test(path.replace(IN_PROFILE, ""));
 
 let boxes = 0;
 /** Keeps the page from loading again by itself while a box has files in it. */

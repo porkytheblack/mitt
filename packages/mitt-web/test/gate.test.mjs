@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { daemonIn, isForPage, pageFile, passOn, refusal, running } from "../gate.mjs";
+import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, pageFile, pageProfile, passOn, refusal, running } from "../gate.mjs";
 
 /** A server for one test, and its port. */
 async function serving(t, answer) {
@@ -210,4 +210,25 @@ test("a page isn't called after another computer without the way to it", () => {
   const { status, stderr } = spawnSync(process.execPath, [fileURLToPath(new URL("../server.mjs", import.meta.url)), "--remote", "farm"], { encoding: "utf8", timeout: 30_000 });
   assert.equal(status, 2);
   assert.match(stderr, /--daemon-home/);
+});
+
+test("a request names the profile whose daemon it is for", () => {
+  for (const [url, profile, path] of [
+    ["/api/mitt", FIRST_PROFILE, "/"],
+    ["/api/mitt/daemon", FIRST_PROFILE, "/daemon"],
+    ["/api/p/work/mitt/daemon/app/profiles.list", "work", "/daemon/app/profiles.list"],
+    ["/api/p/my-shop-2/mitt", "my-shop-2", "/"],
+  ])
+    assert.deepEqual(forDaemon(url), { profile, path }, url);
+  for (const url of ["/", "/mitt", "/api/web", "/api/mittens", "/api/p/work", "/api/p/work/other", "/api/p/../mitt/daemon", "/api/p/%2e%2e/mitt/daemon", "/api/p/Work/mitt", "/api/p/-work/mitt", "/api/p/work/../../mitt", `/api/p/${"a".repeat(33)}/mitt`]) assert.equal(forDaemon(url), undefined, url);
+});
+
+test("a page that a session of another profile made says whose it is", () => {
+  const asked = (host) => ({ headers: { host }, url: "/" });
+  const thread = "0b0f6f7e-31c7-4ce6-9e07-1c1b2f8f1a11";
+  assert.equal(pageProfile(asked(`v2-ab.${thread}.localhost:4151`), 4151), FIRST_PROFILE);
+  assert.equal(pageProfile(asked(`v2-ab.${thread}.p-work.localhost:4151`), 4151), "work");
+  assert.equal(pageFile(asked(`v2-ab.${thread}.p-work.localhost:4151`), 4151), pageFile(asked(`v2-ab.${thread}.localhost:4151`), 4151));
+  assert.equal(pageFile(asked(`v2-ab.${thread}.p-Work.localhost:4151`), 4151), undefined);
+  assert.equal(pageFile(asked(`v2-ab.${thread}.work.localhost:4151`), 4151), undefined);
 });

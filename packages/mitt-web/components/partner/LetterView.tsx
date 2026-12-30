@@ -2,6 +2,7 @@
 
 import { useMemo, type ComponentType } from "react";
 import type { Letter } from "@/lib/partner";
+import type { ProfileView } from "@/lib/profiles";
 import { SessionResults, type Output } from "@/lib/results";
 import type { LetterTrust as Trust } from "@/lib/trust";
 import type { Approval, ListedSession } from "@/lib/types";
@@ -12,6 +13,7 @@ import type { Decision } from "../dock/AskCard";
 import { Arrive, Smooth } from "../motion";
 import { ResultCard } from "../results/ResultCard";
 import { SuggestedServerCard } from "../servers/SuggestedServer";
+import { Between } from "./Between";
 import { LetterQuestion } from "./LetterQuestion";
 import { LetterTrust } from "./LetterTrust";
 import { SessionCard } from "./SessionCard";
@@ -58,9 +60,10 @@ export function LetterView({
   asks,
   onAnswer,
   trust,
+  profiles,
   onAgain,
   ...sessions
-}: { /** Has work that was cut off go on. */ onAgain: () => void; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
+}: { /** What the profiles of the agents it writes with look like. */ profiles: ReadonlyArray<ProfileView> | undefined; /** Has work that was cut off go on. */ onAgain: () => void; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
   switch (letter.kind) {
     case "said":
       return (
@@ -76,6 +79,8 @@ export function LetterView({
           <Terminal url={letter.url} />
         </Smooth>
       );
+    case "between":
+      return <Between letter={letter} profile={profiles?.find(({ id }) => id === letter.other.profile)} />;
     case "server":
       return <SuggestedServerCard suggested={letter.suggested} />;
     case "sent": {
@@ -85,7 +90,7 @@ export function LetterView({
           <div className="reply" data-fresh={live ? "" : undefined}>
             <Markdown text={text} />
           </div>
-          {session && files.length ? <Files sessionId={session.id} files={files} fresh={live} onOpen={onFile} /> : null}
+          {letter.keptIn && files.length ? <Files sessionId={letter.keptIn} files={files} fresh={live} onOpen={onFile} /> : null}
           {letter.asks.map(({ id, reason }) => (
             <LetterQuestion key={id} approval={asks.get(id)} reason={reason} onAnswer={onAnswer} />
           ))}

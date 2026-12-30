@@ -12,7 +12,8 @@ import type { PartnerContext } from "../agents/partner/run-context.js";
 import { preferencesTool } from "../agents/partner/tools/preferences.js";
 import { partnerWebTools } from "../agents/partner/tools/web.js";
 import { instantAt, shownIn } from "../src/partner/clock.js";
-import { openingOf } from "../src/partner/conversations.js";
+import { begunBy, openingOf } from "../src/partner/conversations.js";
+import { heardAs } from "../src/partner/others.js";
 import { memoryOf } from "../src/partner/memory.js";
 import { preferencesOf } from "../src/partner/preferences.js";
 import { knownServices } from "../src/partner/services.js";
@@ -48,7 +49,7 @@ describe("times as the person says them", () => {
 describe("what the person's agent goes by", () => {
   test("is Mitt, with a brief at eight, until they say otherwise", () => {
     const { timeZone, ...rest } = preferencesOf({ name: "Mitt", settings: {} });
-    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true, initiative: "act", answers: true });
+    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true, initiative: "act", answers: true, others: true });
     assert.equal(timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -58,7 +59,7 @@ describe("what the person's agent goes by", () => {
     await api.call("partner.set", { brief: "07:15", briefOn: false });
     const { threads, ...now } = await api.call<{ threads: object[] }>("partner.get");
     assert.equal(threads.length, 1);
-    assert.deepEqual(now, { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true });
+    assert.deepEqual(now, { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true, others: true });
     const { person, brief } = await api.call<{ person?: string; brief: string }>("partner.set", { person: null, brief: null });
     assert.deepEqual([person, brief], [undefined, "08:00"]);
     assert.deepEqual(api.told, Array(3).fill(`partner ${PREFERENCES_SOURCE}`));
@@ -113,6 +114,15 @@ describe("the person's conversations with it", () => {
     assert.equal(openingOf([news, theirs(mittNote("brief", "It is time.")), { sender: "agent", text: "Hello" }]), undefined);
     assert.equal(openingOf([news, theirs(`Which is best?\n\n${file}`)]), "Which is best?");
     assert.equal(openingOf([theirs(`${file}\n<attachment name="shade.glb" path="/tmp/shade.glb" bytes="3" />`)]), "lamps.txt, shade.glb");
+  });
+
+  test("go by whom they are from where only another profile's agent wrote", () => {
+    const heard = heardAs({ profile: "work", in: 'Work & "play"', name: "Ada", answerTo: "c", count: 1 }, "Is it done?");
+    const asNews = (text: string) => theirs(`<events note="Delivered by external systems.">\n<event id="e" source="mitt:agent">\n${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;")}\n</event>\n</events>`);
+    assert.equal(openingOf([asNews(heard)]), undefined);
+    assert.equal(begunBy([asNews(heard)]), 'From Ada in Work & "play"');
+    assert.equal(begunBy([theirs(asNews(heard).text.slice(1))]), undefined, "what a person writes isn't from an agent");
+    assert.equal(begunBy([]), undefined);
   });
 
   test("the brief comes in the one they are in", async () => {

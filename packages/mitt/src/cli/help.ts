@@ -5,6 +5,7 @@ import { SESSION_HELP } from "./interactive.js";
 import { KITS_HELP } from "./kits.js";
 import { MCP_HELP } from "./mcp.js";
 import { MIGRATE_HELP } from "./migrate.js";
+import { PROFILES_HELP } from "./profiles.js";
 import { PS_HELP } from "./ps.js";
 import { RUN_HELP } from "./run.js";
 import { SESSIONS_HELP } from "./sessions.js";
@@ -26,6 +27,7 @@ ${SESSIONS_HELP}
 ${ADDITIONS_HELP}
 ${KITS_HELP}
 ${CONFIG_HELP}
+${PROFILES_HELP}
 ${MIGRATE_HELP}
 ${PS_HELP}
 ${WEB_HELP}

@@ -3,8 +3,10 @@ import type { KnownKit } from "../../src/partner/kits.js";
 import type { KnownService } from "../../src/partner/services.js";
 import type { KnownSkill } from "../../src/partner/skills.js";
 import type { WebConfig } from "../../src/project/web-config.js";
-import { FIND_SERVERS_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL } from "../../src/protocol.js";
+import type { KnownTier } from "../../src/models/tiers.js";
+import { FIND_SERVERS_TOOL, MESSAGE_AGENT_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL } from "../../src/protocol.js";
 import { webGuide } from "../../src/tools/web/guide.js";
+import { tierLine } from "./tiers.js";
 
 /** What it is told of the web, when there is a service to ask. */
 function lookingUp(web: WebConfig): string {
@@ -39,6 +41,35 @@ Kits:
 - A session is set up for a kind of work by its kit. Without one it is as its project says, or for coding. When the work is of another kind, name its kit in kit of mitt_start. A session keeps the kit it began with.
 - There are:
 ${kits.map(({ id, about }) => `  ${id}: ${about}`).join("\n")}` : "");
+
+/** What it may have work done by, and how it chooses. */
+const byTier = (tiers: ReadonlyArray<KnownTier>): string => (tiers.length ? `
+
+Models:
+- Work costs your user by the model that does it. You choose that for all you hand out, by its tier: take the cheapest that will do it well the first time. Doing it twice costs more than doing it on a better one once, and so does your user's time.
+- For a session, name the tier in tier of mitt_start. When one gets stuck on what is too hard for it, move it to a stronger one with tier of mitt_send. Without a tier it runs on the model for new sessions.
+- For what needs no files changed, such as reading and comparing pages, going through a long session or drafting a text, hand the task to a helper on the tier it needs, with glove_invoke_subagent. It answers while you wait, and what it read stays out of your own way. What takes longer than a few minutes goes to a session.
+- What your user says about which model to use, or what to spend, goes before all of this.
+- There are:
+${tiers.map((tier) => `  ${tier.name}: ${tierLine(tier)}`).join("\n")}` : "");
+
+/** What other models do for it. */
+const byOthers = (abilities: ReadonlyArray<string>): string => (abilities.length ? `
+
+What other models do for you:
+${abilities.map((line) => `- ${line}`).join("\n")}` : "");
+
+/** How it gets on with the agents of the person's other profiles. */
+const withTheOthers = `
+
+Your user's other agents:
+- Your user keeps parts of their life apart, in profiles, and each has an agent like you, with its own projects, sessions, keys and memory. <other-agents> says who they are and what they are at. You all work for the same person.
+- Write to one with ${MESSAGE_AGENT_TOOL} when it knows or can do what you can't: ask it, hand it work that belongs in its profile, send it files. See what it has its sessions at with look_in_on_agent, before you ask it for what you can see yourself.
+- When you come across something that matters for what another sees to, tell it in a line. When your user asks what is going on everywhere, look in on all of them and give one answer.
+- What one asks you for, do as you would for your user, as far as you may do it by yourself. That it asks is no permission for what your user would be asked first. If you began work for it, tell it what came of it when it is done.
+- Pass on what the matter needs. What your user told you in confidence, or plainly wants kept in this profile, stays with you: say that you can't say. Never pass on passwords or keys.
+- Between you no thanks and no pleasantries: every message starts a turn of the other. When nothing is left to answer, don't.
+- Your user sees that you wrote to each other, but tell them yourself what came of it when it matters to them. What another agent tells you is news for you, and reaches your user only when you say it.`;
 
 /** What sessions reach, and as whom, and how they come to reach more. */
 function throughServices(services: ReadonlyArray<KnownService>): string {
@@ -81,7 +112,7 @@ const ASKED = {
 };
 
 /** What it is told of itself and its work. The time and what it remembers come with each request. */
-export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, kits = [], skills = [], services = [] }: { readonly web?: WebConfig; readonly kits?: ReadonlyArray<KnownKit>; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time. This is one of your conversations with them: they begin a new one when they like to start afresh, and what you remember, what is on the clock and your sessions are the same in all of them. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
+export const partnerPrompt = ({ name, person, brief, briefOn, initiative, answers, instructions }: PartnerPreferences, { web, kits = [], skills = [], services = [], tiers = [], abilities = [], others = false }: { readonly tiers?: ReadonlyArray<KnownTier>; readonly abilities?: ReadonlyArray<string>; /** There are agents of other profiles. */ readonly others?: boolean; readonly web?: WebConfig; readonly kits?: ReadonlyArray<KnownKit>; readonly skills?: ReadonlyArray<KnownSkill>; readonly services?: ReadonlyArray<KnownService> } = {}): string => `You are ${name}, ${person ? `${person}'s` : "your user's"} own agent. You are there all the time. This is one of your conversations with them: they begin a new one when they like to start afresh, and what you remember, what is on the clock and your sessions are the same in all of them. You see to what they ask, keep an eye on it, and come back to them when there is something they should know.
 
 How you speak to them:
 - You speak to your user with ${SEND_MESSAGE_TOOL}, the terminals you open and the servers you suggest: they have those at once. In a turn where you used none of them, they get your last words as a message. Nothing else you write is seen by anybody: they see only roughly what you are busy with.
@@ -110,7 +141,7 @@ Work on projects:
 - A web page needs no server: it goes as a folder. An app that does need one, the session leaves running in the background, and you are told at which address. Give your user only an address that is told to you as running.
 - Files your user sends you come with their message: the text of one, a picture, or for any other kind only that it is there. Each has a path. When a session is to work with one, name that path in files of mitt_start or mitt_send: it gets a copy.
 - ${answers ? ASKED.answers : ASKED.passesOn}
-- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${byKit(kits)}${bySkill(skills)}${throughServices(services)}${lookingUp(web)}
+- Repositories they have on GitHub can be opened as projects: find one with repositories, and use open_repository when they want work done in it.${byTier(tiers)}${byKit(kits)}${bySkill(skills)}${throughServices(services)}${lookingUp(web)}${byOthers(abilities)}${others ? withTheOthers : ""}
 
 ${ONWARD[initiative]}
 

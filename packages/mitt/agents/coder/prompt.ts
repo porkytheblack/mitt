@@ -35,6 +35,10 @@ export interface PromptPlaces {
   readonly delivers?: boolean;
   /** In a sandbox: the branch the session works on. */
   readonly branch?: string;
+  /** What other models do for this one, a line each (see src/tools/abilities.ts). */
+  readonly abilities?: ReadonlyArray<string>;
+  /** Another model looks at pictures for this one, which can't. */
+  readonly eyes?: boolean;
 }
 
 /**
@@ -42,7 +46,7 @@ export interface PromptPlaces {
  * of any work. It isn't told of what isn't there: images it can't look at,
  * the explorer, or somewhere to hand things over.
  */
-const base = ({ kit, explorer = true, delivers = false, suggests = false }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
+const base = ({ kit, explorer = true, delivers = false, suggests = false, eyes = false }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
 
 ${kit.role}` : ""}
 
@@ -56,7 +60,7 @@ Before you act on a request:
 
 In any work:
 - Change files with edit_file (exact text replacement) or write_file (whole files). Read a file before you edit it.${kit?.off.includes("vision") ? "" : `
-- You can see. view_image shows you an image file on your next step.`}
+- ${eyes ? "view_image shows an image file to the model that sees for you: you have what it saw on your next step." : "You can see. view_image shows you an image file on your next step."}`}
 - Do what was asked, completely, and no more.
 - ${sandboxed ? "Commit your work on the branch you are on: in sensible steps, with messages like the project's own. Don't switch branches, push, or rewrite commits that were there before yours." : "Never commit, push, create branches or rewrite git history unless the user asks."}
 - If a command or edit is refused, don't route around it with another command. Say what you needed and why.${suggests ? `
@@ -160,6 +164,7 @@ export async function mittPrompt(ws: Workspace, config: MittConfig, mode: Mode, 
   return [
     base(places, ws.sandboxed),
     askingTheWeb(config.web, kit?.off ?? []),
+    places.abilities?.length ? `What other models do for you:\n${places.abilities.map((line) => `- ${line}`).join("\n")}` : undefined,
     ws.sandboxed ? inSandbox(places) : undefined,
     mode === "plan" ? PLAN : mode === "auto" ? AUTO : undefined,
     `<environment>\n${environment}\n</environment>`,
