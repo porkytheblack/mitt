@@ -359,7 +359,7 @@ describe("what is expected", () => {
     const refused = async (expects: unknown, why: RegExp) => assert.rejects(expect(expects), why);
     await refused({ name: "a" }, /must be a list/);
     await refused([{ kind: "file" }], /expects\[0\]: "name" must be/);
-    await refused([{ name: "a", kind: "picture" }], /"kind" must be "file" or "json"/);
+    await refused([{ name: "a", kind: "picture" }], /"kind" must be "file", "json" or "place"/);
     await refused([{ name: "a", kind: "file" }, { name: "A", kind: "json" }], /names "A" twice/);
     await refused([{ name: "a", kind: "json", match: ["*.json"] }], /are for files/);
     await refused([{ name: "a", kind: "file", schema: {} }], /is for JSON/);
@@ -370,6 +370,90 @@ describe("what is expected", () => {
     await refused([{ name: "a", kind: "json", schema: { $ref: "#" } }], /refers to itself without end/);
     await refused([{ name: "a", kind: "json", schema: { description: "x".repeat(70_000) } }], /at most 64 KB/);
     assert.deepEqual((await list()).expects, []);
+  });
+});
+
+describe("something that is somewhere", () => {
+  const site = { what: "site", url: "https://lamps.example" };
+  const code = { what: "repository", url: "https://git.example/acme/lamps.git", branch: "main", commit: "0123abc", unpushed: 0 };
+  const at = (...places: ReadonlyArray<Record<string, unknown>>) => ({ where: { places } });
+
+  test("is kept with where it is and what to know of it, and read as a file too", async () => {
+    const where = { places: [site, code, { what: "folder", folder: "/work/lamps/", uncommitted: 2 }], facts: { " deploy ": "npm run deploy", "settings it needs": "MAIL_FROM" }, carryOn: " The form is in contact.html. " };
+    const { output } = await deliver({ where, title: "The lamp shop" });
+    const kept = {
+      places: [{ what: "site", url: "https://lamps.example/" }, { what: "repository", url: "https://git.example/acme/lamps.git", branch: "main", commit: "0123abc" }, { what: "folder", folder: "/work/lamps", uncommitted: 2 }],
+      facts: { deploy: "npm run deploy", "settings it needs": "MAIL_FROM" },
+      carryOn: "The form is in contact.html.",
+    };
+    assert.deepEqual([output.kind, output.name, output.title, output.mediaType, output.value], ["place", "lamps.example", "The lamp shop", "application/json", undefined]);
+    assert.deepEqual(output.where, kept);
+    assert.deepEqual((events[0]!.data as { output: Output }).output.where, kept);
+    assert.deepEqual((await list()).outputs[0]!.where, kept);
+    const served = await read(output);
+    assert.equal(served.name, "lamps.example.json");
+    assert.deepEqual(JSON.parse(served.content), kept);
+  });
+
+  test("goes by its first place, and is the same result while it is there", async () => {
+    const names = [];
+    for (const place of [{ what: "site", url: "https://lamps.example/shop/" }, code, { what: "pull-request", url: "https://git.example/acme/lamps/pull/12" }, { what: "folder", folder: "/work/lamps" }]) names.push((await deliver(at(place))).output.name);
+    assert.deepEqual(names, ["lamps.example/shop", "acme/lamps", "acme/lamps/pull/12", "lamps"]);
+    const again = await deliver(at({ ...code, commit: "4567def" }));
+    assert.deepEqual([again.output.name, again.output.version], ["acme/lamps", 2]);
+    const moved = await deliver({ ...at({ what: "site", url: "https://new.lamps.example" }), name: "lamps.example/shop" });
+    assert.deepEqual([moved.output.version, moved.output.where!.places[0]!.url], [2, "https://new.lamps.example/"]);
+    // What it was before is still there to be read.
+    assert.equal(JSON.parse((await read(moved.output, 1)).content).places[0].url, "https://lamps.example/shop/");
+  });
+
+  test("can be asked for, by what has to be there", async () => {
+    await expect([{ name: "shop", kind: "place", what: "site" }, { name: "code", kind: "place", what: "repository" }, { name: "plan", kind: "file" }]);
+    assert.deepEqual(await refusal({ ...at(code), expected: "shop" }), ["shop", "one of its places must be a site, and it has a repository"]);
+    assert.deepEqual(await refusal({ ...(await file("a.html")), expected: "shop" }), ["shop", "it must be a place, where something is, not a file"]);
+    assert.deepEqual(await refusal({ ...at(site), expected: "plan" }), ["plan", "it must be a file, not a place"]);
+    // It could be either, and nobody said which.
+    assert.deepEqual((await deliver({ ...at({ what: "site", url: "https://old.lamps.example" }, code), name: "all of it" })).unsure, ["shop", "code"]);
+    assert.deepEqual((({ output }) => [output.name, output.meets])(await deliver(at(site))), ["shop", "shop"]);
+    // Only the code is still wanted.
+    const { output, expects } = await deliver(at(code, site));
+    assert.deepEqual([output.name, output.meets, expects.map(({ met }) => met)], ["code", "code", [true, true, false]]);
+    // Asked for something else, it is still there, but not what is wanted.
+    assert.deepEqual((await expect([{ name: "shop", kind: "place", what: "package" }])).map(({ met }) => met), [false]);
+    assert.equal((await list()).outputs.find(({ name }) => name === "shop")!.meets, undefined);
+  });
+
+  test("any place will do where nothing is said of it", async () => {
+    await expect([{ name: "result", kind: "place" }]);
+    assert.equal((await deliver({ ...at(site), name: "the shop" })).output.meets, "result");
+    for (const [wrong, why] of [[{ what: "house" }, /"what" must be one of site/], [{ match: ["*"] }, /aren't for a place/], [{ schema: {} }, /aren't for a place/]] as const) {
+      await assert.rejects(expect([{ name: "a", kind: "place", ...wrong }]), why);
+    }
+    await assert.rejects(expect([{ name: "a", kind: "file", what: "site" }]), /"what" is for a place/);
+  });
+
+  test("is refused when nobody else could get there, or it says too much", async () => {
+    const refused = async (where: unknown, why: RegExp) => assert.rejects(deliver({ where }), why);
+    const url = async (address: unknown, why: RegExp) => refused(at({ what: "site", url: address }).where, why);
+    for (const host of ["localhost:3000", "app.localhost", "127.0.0.1:8080", "127.1", "0.0.0.0:80", "[::1]:3000", "[::ffff:127.0.0.1]", "2130706433"]) await url(`http://${host}/`, /leads whoever opens it to their own computer/);
+    await url("https://me:secret@lamps.example", /has a name or a password in it/);
+    for (const address of ["lamps.example", "javascript:alert(1)", "file:///etc/hosts", "ftp://lamps.example", "https://", 3, ""]) await url(address, /must be (a whole address|an address)/);
+    await url(`https://lamps.example/${"a".repeat(2_000)}`, /at most 2000 characters/);
+    await refused([], /"where" must be an object/);
+    await refused({ places: [] }, /"where\.places" must be a list of 1 to 12/);
+    await refused({ places: [site], secret: 1 }, /"where" has no "secret"/);
+    await refused({ places: [{ ...site, password: "x" }] }, /"where\.places\[0\]" has no "password"/);
+    await refused({ places: [{ what: "site" }] }, /either a "url" or a "folder"/);
+    await refused({ places: [{ ...site, folder: "/work" }] }, /either a "url" or a "folder"/);
+    await refused({ places: [{ what: "folder", url: site.url }] }, /takes "folder", not "url"/);
+    await refused({ places: [{ what: "folder", folder: "lamps" }] }, /must be an absolute path/);
+    await refused({ places: [{ what: "shop", url: site.url }] }, /must be one of site, repository/);
+    await refused({ places: [{ ...code, commit: "HEAD" }] }, /must be a commit's hash/);
+    await refused({ places: [site, { ...site, label: "again" }] }, /names https:\/\/lamps\.example\/ twice/);
+    await refused({ places: [site], facts: { host: 3 } }, /"where\.facts\.host" must be text/);
+    await refused({ places: [site], facts: { host: " " } }, /is empty\. Leave it out/);
+    await refused({ places: [site], facts: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`fact ${index}`, "x".repeat(900)])) }, /at most 8 KB/);
+    assert.deepEqual(await kept(), []);
   });
 });
 

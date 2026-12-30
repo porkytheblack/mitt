@@ -11,8 +11,9 @@ import { relativeName, sameName } from "../../names.js";
 import type { DaemonEvent, ServedFile } from "../../plugin.js";
 import type { Delivery } from "./delivery.js";
 import { goesBy, meeting, misfit, type Asked, type Expectation, type ExpectationView } from "./expectations.js";
-import { brief, type Output } from "./output.js";
+import { brief, type Kind, type Output } from "./output.js";
 import { fileAt, layOut, pageAmong } from "./page.js";
+import { nameOfPlace, spotOf, type Whereabouts } from "./place.js";
 import { zipOf } from "./zip.js";
 
 /** Something was handed over. Data: `{ threadId, output }`. */
@@ -33,7 +34,7 @@ interface Version {
   readonly order: number;
   readonly runId: string;
   readonly callUid?: string;
-  readonly kind: Output["kind"];
+  readonly kind: Kind;
   readonly mediaType: string;
   readonly bytes: number;
   readonly size?: Output["size"];
@@ -45,7 +46,7 @@ interface Version {
 }
 
 interface Result extends Pick<Output, "id" | "name" | "title" | "note" | "meets" | "source"> {
-  /** The path it came from: the same file handed over again is the same result. */
+  /** The path or address it came from: the same one handed over again is the same result. */
   readonly from?: string;
   /** Oldest first. */
   readonly versions: ReadonlyArray<Version>;
@@ -140,13 +141,14 @@ export class Results {
       const goods = await goodsOf(delivery, expects);
       const name = nameOf(delivery, goods, index.results, expects);
       const before = index.results.find((result) => sameName(result.name, name));
-      const { expectation, unsure } = meeting(expects, { kind: goods.kind, name, said: delivery.expected, before: before?.meets });
-      const problem = expectation && misfit(expectation, { name, kind: goods.kind, value: goods.value });
+      const candidate = { name, kind: goods.kind, value: goods.value, where: goods.where };
+      const { expectation, unsure } = meeting(expects, candidate, { said: delivery.expected, before: before?.meets });
+      const problem = expectation && misfit(expectation, candidate);
       if (problem) return { refused: { expected: expectation.name, problem } };
 
       const id = before?.id ?? randomBytes(6).toString("hex");
       const version = (before ? latest(before).version : 0) + 1;
-      const file = `${id}/${version}${/\.[A-Za-z0-9]{1,16}$/.exec(name)?.[0] ?? (goods.kind === "json" ? ".json" : "")}`;
+      const file = `${id}/${version}${goods.kind === "file" ? /\.[A-Za-z0-9]{1,16}$/.exec(name)?.[0] ?? "" : ".json"}`;
       const target = join(this.home, threadId, file);
       const draft = await this.drafts.make((path) => goods.write(path, signal));
       const about = await describe(draft.path, name, goods);
@@ -191,7 +193,7 @@ export class Results {
     const { result, kept } = await this.kept(threadId, id, version);
     return {
       path: join(this.home, threadId, kept.file),
-      name: kept.kind === "json" && !/\.json$/i.test(result.name) ? `${result.name}.json` : result.name,
+      name: kept.kind !== "file" && !/\.json$/i.test(result.name) ? `${result.name}.json` : result.name,
       mediaType: kept.mediaType,
       lasting: version !== undefined,
     };
@@ -219,7 +221,7 @@ export class Results {
   private async outputOf(threadId: string, result: Result, history = false): Promise<Output> {
     const { id, name, title, note, meets, source, versions } = result;
     const { version, at, runId, callUid, kind, mediaType, bytes, size, entries, page } = latest(result);
-    const value = kind === "json" && bytes <= INLINE_BYTES ? await this.valueOf(threadId, latest(result)) : undefined;
+    const written = kind !== "file" && bytes <= INLINE_BYTES ? await this.writtenIn(threadId, latest(result)) : undefined;
     return {
       id,
       name,
@@ -231,7 +233,7 @@ export class Results {
       ...both("size", size),
       ...both("entries", entries),
       ...both("page", page),
-      ...both("value", value),
+      ...(kind === "place" ? both("where", written as Whereabouts | undefined) : both("value", written)),
       version,
       ...(history ? { versions: versions.map((one) => ({ version: one.version, at: one.at, bytes: one.bytes, runId: one.runId })).reverse() } : {}),
       at,
@@ -242,7 +244,8 @@ export class Results {
     };
   }
 
-  private async valueOf(threadId: string, { file }: Version): Promise<unknown> {
+  /** What a version that isn't a file says: its value, or where it is. */
+  private async writtenIn(threadId: string, { file }: Version): Promise<unknown> {
     const text = await readFile(join(this.home, threadId, file), "utf8").catch(() => undefined);
     return text === undefined ? undefined : JSON.parse(text);
   }
@@ -252,8 +255,9 @@ export class Results {
     const expectation = result.meets === undefined ? undefined : named(asked, result.meets);
     if (!expectation) return result;
     const { kind } = latest(result);
-    const value = kind === "json" ? await this.valueOf(threadId, latest(result)) : undefined;
-    return misfit(expectation, { name: result.name, kind, value }) ? { ...result, meets: undefined } : { ...result, meets: expectation.name };
+    const written = kind === "file" ? undefined : await this.writtenIn(threadId, latest(result));
+    const is = kind === "place" ? { where: written as Whereabouts | undefined } : { value: written };
+    return misfit(expectation, { name: result.name, kind, ...is }) ? { ...result, meets: undefined } : { ...result, meets: expectation.name };
   }
 
   private tellExpected(threadId: string, before: Index, after: Index, runId?: string): void {
@@ -319,10 +323,12 @@ function shown(view: ExpectationView & Asked): ExpectationView {
 // ── What is handed over ──────────────────────────────────────────────────────
 
 interface Goods {
-  readonly kind: Output["kind"];
+  readonly kind: Kind;
   /** A JSON result's. */
   readonly value?: unknown;
-  /** The path it is from, for something that is on disk. */
+  /** Of something that is somewhere. */
+  readonly where?: Whereabouts;
+  /** The path it is from, for something that is on disk; the first of its places, for something that is somewhere. */
   readonly from?: string;
   /** What its name should end in, so it opens as what it is wherever it is saved. */
   readonly ending: string;
@@ -334,7 +340,8 @@ interface Goods {
 }
 
 async function goodsOf(delivery: Delivery, expects: ReadonlyArray<Asked>): Promise<Goods> {
-  const { file, files, folder, text } = delivery;
+  const { file, files, folder, text, where } = delivery;
+  if (where) return { kind: "place", where, from: spotOf(where.places[0]!), ending: "", write: (path) => writeFile(path, JSON.stringify(where, null, 2), { mode: 0o600 }) };
   if (files) {
     return {
       kind: "file",
@@ -396,7 +403,14 @@ function parse(text: string, name: string): unknown {
 const tooLarge = () => new InvalidRequestError(`A JSON value may be at most ${MAX_VALUE_BYTES / 1024 / 1024} MB. Hand it over as a file.`);
 
 /** What the result is called: what was said, else what is expected, else the file's own name. */
-function nameOf({ name, expected, source }: Delivery, { kind, from, ending, entries }: Goods, results: ReadonlyArray<Result>, expects: ReadonlyArray<Asked>): string {
+function nameOf({ name, expected, source }: Delivery, { kind, from, ending, entries, where }: Goods, results: ReadonlyArray<Result>, expects: ReadonlyArray<ExpectationView & Asked>): string {
+  if (where) {
+    if (name !== undefined) return relativeName(name);
+    // The same place again is what it was; then it is what is still wanted, if that is one thing.
+    const known = named(expects, expected ?? "") ?? results.find((result) => result.from === from && latest(result).kind === kind);
+    const wanted = expects.filter((one) => !one.met && !misfit(one, { name: "", kind, where }));
+    return known?.name ?? (wanted.length === 1 ? wanted[0]!.name : relativeName(nameOfPlace(where.places[0]!)));
+  }
   if (kind === "json") {
     const wanted = expects.filter((one) => one.kind === "json");
     const given = name ?? named(wanted, expected ?? "")?.name ?? (from ? wanted.find((one) => goesBy(from, one.name))?.name : undefined) ?? (wanted.length === 1 ? wanted[0]!.name : undefined);
@@ -432,7 +446,7 @@ function nameFrom(path: string, ending: string, free: (name: string) => boolean)
 /** What a copy is, looked at rather than believed. */
 async function describe(path: string, name: string, { kind, entries }: Goods): Promise<Pick<Version, "mediaType" | "bytes" | "size" | "entries">> {
   const { size: bytes } = await stat(path);
-  if (kind === "json") return { mediaType: "application/json", bytes };
+  if (kind !== "file") return { mediaType: "application/json", bytes };
   if (entries !== undefined) return { mediaType: "application/zip", bytes, entries };
   const head = await readHead(path);
   const { width, height } = sniffImage(head) ?? {};

@@ -1,9 +1,10 @@
 import { isAbsolute } from "node:path";
 import { InvalidRequestError } from "../../errors.js";
 import { paramsOf, threadIdOf } from "../../params.js";
+import { readWhereabouts, type Whereabouts } from "./place.js";
 import type { ZipEntry } from "./zip.js";
 
-/** What a run hands over. One of `file`, `files`, `text` and `value` is what it is; the rest says what about it. */
+/** What a run hands over. One of `file`, `files`, `text`, `value` and `where` is what it is; the rest says what about it. */
 export interface Delivery {
   readonly threadId: string;
   readonly runId: string;
@@ -26,13 +27,15 @@ export interface Delivery {
   readonly text?: string;
   /** Any JSON. */
   readonly value?: unknown;
+  /** Something that is somewhere. The daemon takes the caller's word for it: it asks at none of the places. */
+  readonly where?: Whereabouts;
 }
 
 const MAX_LINE = 200;
 const MAX_NOTE = 1_000;
 const MAX_NAME = 400;
 const MAX_ENTRIES = 20_000;
-const WAYS = ["file", "files", "text", "value"] as const;
+const WAYS = ["file", "files", "text", "value", "where"] as const;
 
 export function readDelivery(params: unknown): Delivery {
   const given = paramsOf("outputs.deliver", params);
@@ -72,6 +75,7 @@ export function readDelivery(params: unknown): Delivery {
     ...(given.files !== undefined ? { files: entriesOf(given.files), folder } : {}),
     ...(given.text !== undefined ? { text: given.text as string } : {}),
     ...(given.value !== undefined ? { value: given.value } : {}),
+    ...(given.where !== undefined ? { where: readWhereabouts(given.where, "where") } : {}),
   };
 }
 

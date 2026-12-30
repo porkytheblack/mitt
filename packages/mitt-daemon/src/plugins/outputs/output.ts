@@ -1,10 +1,15 @@
+import type { Whereabouts } from "./place.js";
+
+/** A file (a folder is one, as a zip), a JSON value, or something that is somewhere, such as a site. */
+export type Kind = "file" | "json" | "place";
+
 /** Something a thread handed back. */
 export interface Output {
   /** The same for every version. */
   readonly id: string;
   /** One of its kind in the thread: "lamp.glb", "renders/front.png", "stats". */
   readonly name: string;
-  readonly kind: "file" | "json";
+  readonly kind: Kind;
   /** What it is, in a few words. */
   readonly title?: string;
   /** One line whoever gets it should know. */
@@ -19,6 +24,8 @@ export interface Output {
   readonly page?: string;
   /** A JSON value of up to 64 KB. A larger one is read as a file. */
   readonly value?: unknown;
+  /** Something that is somewhere: where, and what to know of it. */
+  readonly where?: Whereabouts;
   /** 1, and one more each time the same name is handed over again. */
   readonly version: number;
   /** Newest first, in a list. */

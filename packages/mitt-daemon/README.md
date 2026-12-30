@@ -233,16 +233,32 @@ Neither is done while a turn is under way there. Clients hear of both as `thread
 | `files` | finds files and folders by part of their name, as someone types it; only reads names | `search {root, query, limit?}` |
 | `git` | a workspace's branch and uncommitted files; only reads (no index lock, no fsmonitor or diff programs) | `status {root}` |
 | `repositories` | repositories of a host such as GitHub: choosing one to work in, which is copied here when it isn't yet, and handing a thread's branch back, with a pull request. See [Repositories](#repositories) | `hosts`, `list {host?, search?}`, `open {host?, id}`, `giveUp {host?, id}`, `state {threadId}`, `push {threadId}`, `draft {threadId}`, `propose {threadId, title, body?, draft?}` |
-| `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips and JSON values, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the files `file?threadId&id[&version]` and `page?threadId&id[&version][&path]` |
+| `outputs` | what threads hand over, kept apart from what they did on the way: files, folders as zips, JSON values, and where something is that is no file, every version of each; and what each is asked for | `list {threadId}`, `expect {threadId, expects}`, `deliver {…}` (runs call it); the files `file?threadId&id[&version]` and `page?threadId&id[&version][&path]` |
 | `uploads` | files people give a thread, up to 1 GB each, in a folder of its own outside the project | `list {threadId}`; the upload `put?threadId&name` |
 | `commands` | commands threads leave running beside their turns: a dev server, a watcher. See [Commands that go on](#commands-that-go-on) | `list {threadId?}`, `start {threadId, command, description?}`, `read {threadId, id, waitMs?}`, `tail {threadId, id}`, `stop {threadId, id?, by?}`, `told {threadId, ids}` |
 | `calls` | stops one call of a turn, such as a command that hangs, while the turn goes on | `stop {threadId, callUid}`, `stopped {threadId, callUid}` (runs wait on it) |
 
 `files.search` answers `{ matches: [{ path, kind: "file" | "folder" }], truncated? }`, paths relative to `root` and the best match first: the name before the folders it is in, the start before the middle, letters merely in order last. It finds what git tracks or would track; where git has nothing to say, a walk that leaves out `node_modules`, `.git` and build output. An empty query answers the files changed last, then the folders at the top. `limit` is 20 unless given, at most 100; `truncated` says more matched, or that the folder holds more than was looked at.
 
-`outputs.list` answers `{ outputs, expects }`, newest first. An output has an `id`, a `name`, a `kind` (`file` or `json`), its `mediaType`, `bytes` and `version`, and a JSON value of up to 64 KB as `value`. Each version is a copy, so a later edit in the project doesn't change what was handed over. The same name handed over again is the next version.
+`outputs.list` answers `{ outputs, expects }`, newest first. An output has an `id`, a `name`, a `kind` (`file`, `json` or `place`), its `mediaType`, `bytes` and `version`, and a JSON value of up to 64 KB as `value`. Each version is a copy, so a later edit in the project doesn't change what was handed over. The same name handed over again is the next version.
 
 A folder with an HTML page at its top (`index.html`, or the only one there) has that page's name as `page`. `outputs.page` answers with one of its files, by `path`, and with the page itself without one. These pages run scripts: a client that shows them serves them from an origin that isn't its own.
+
+Something that is no file but is somewhere, such as a site that is live, is a `place`, with `where`:
+
+```jsonc
+{
+  "places": [ // 1 to 12, the one that matters most first; each has a "url" or a "folder"
+    { "what": "site", "url": "https://lamps.example/", "label": "production" },
+    { "what": "repository", "url": "https://git.example/acme/lamps", "branch": "main", "commit": "0123abc" },
+    { "what": "folder", "folder": "/work/lamps", "uncommitted": 2, "unpushed": 1 }
+  ],
+  "facts": { "deploy": "npm run deploy", "settings it needs": "MAIL_FROM" },
+  "carryOn": "The form is in contact.html."
+}
+```
+
+`what` is `site`, `repository`, `pull-request`, `release`, `package`, `document`, `folder` or `other`. All of it holds at most 8 KB. An address is `http` or `https`, without a name or password in it, and never one that leads to the reader's own computer (`localhost`). The daemon asks at none of them whether anything is there: that is for the app to see to before it hands them over.
 
 `expects` is what a thread is asked for. Each is held to as it is handed over:
 
@@ -250,7 +266,8 @@ A folder with an HTML page at its top (`index.html`, or the only one there) has 
 [
   { "name": "model", "kind": "file", "match": ["*.glb"], "description": "the lamp, in metres" },
   { "name": "views", "kind": "file", "match": ["*.png"], "atLeast": 3, "required": false },
-  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } }
+  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } },
+  { "name": "shop", "kind": "place", "what": "site" }
 ]
 ```
 

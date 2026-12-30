@@ -179,6 +179,13 @@ function notPublic(address: string): string | undefined {
 
 // ── Hosts ──────────────────────────────────────────────────────────────────
 
+/** Whether a host as a URL has it means whichever computer asks for it, so an address there leads nobody else to the same thing. */
+export function isWhoeverAsks(hostname: string): boolean {
+  const host = bareHost(hostname);
+  if (isLoopbackHost(host) || host.endsWith(".localhost")) return true;
+  return isIP(host) !== 0 && ["loopback", "unspecified"].includes(classifyAddress(host));
+}
+
 /** A URL's hostname as hosts are compared here: IPv6 without brackets, no trailing dot. */
 export function bareHost(hostname: string): string {
   return hostname.replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "");

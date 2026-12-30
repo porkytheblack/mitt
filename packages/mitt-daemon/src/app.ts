@@ -1,7 +1,8 @@
+import type { Readable } from "node:stream";
 import type { AgentInstance, FoundryApproval, FoundryEvent } from "glove-foundry";
 import type { ApprovalNote } from "./driving/index.js";
 import type { Migration } from "./migrations/store.js";
-import type { TrustItem } from "./plugin.js";
+import type { FileQuery, ServedFile, TrustItem } from "./plugin.js";
 import type { Settings } from "./settings.js";
 import type { AgentNews, StandingAgent, StandingChange, StandingState } from "./standing-agents.js";
 import type { Thread } from "./threads.js";
@@ -89,8 +90,14 @@ export interface AppCall {
   readonly signal: AbortSignal;
   /** A project the daemon hosts, by its instance id. */
   instance(id: string): Promise<ProjectInstance>;
+  /** Every project the daemon hosts. */
+  instances(): Promise<ReadonlyArray<ProjectInstance>>;
   /** A thread of that project: its conversation id and the settings clients keep on it. */
   thread(instanceId: string, threadId: string): Promise<{ readonly id: string; readonly settings: Settings }>;
+  /** A project's threads, newest first. */
+  threads(instanceId: string): Promise<ReadonlyArray<Thread>>;
+  /** A thread by its id alone, and the project it is in. */
+  find(threadId: string): Promise<{ readonly instance: ProjectInstance; readonly thread: Thread }>;
   /**
    * Changes a project's settings. `changes` is given the current ones and
    * returns what to merge in (`null` removes a key). Changes to one project
@@ -114,6 +121,10 @@ export interface AppCall {
   };
   /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
   plugin<T = unknown>(method: string, params: unknown): Promise<T>;
+  /** The file one of the plugins serves for a query, such as `outputs.file`. */
+  file(method: string, query: FileQuery): Promise<ServedFile>;
+  /** Hands a plugin a file, such as `uploads.put`. */
+  upload<T = unknown>(method: string, query: FileQuery, body: Readable): Promise<T>;
 }
 
 /** A project as the daemon hosts it: the app's agent instance for that root. */

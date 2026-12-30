@@ -1,13 +1,15 @@
 import { InvalidRequestError } from "../../errors.js";
 import { sameName } from "../../names.js";
 import { fitsGlob } from "./glob.js";
+import type { Kind } from "./output.js";
+import { WHATS, type What, type Whereabouts } from "./place.js";
 import { problemsOf, schemaProblem, type JsonObject } from "./schema.js";
 
 /** Something whoever asked wants back from a thread. */
 export interface Expectation {
   /** What it goes by, one of its kind in the thread: "model", "report", "stats". */
   readonly name: string;
-  readonly kind: "file" | "json";
+  readonly kind: Kind;
   readonly description?: string;
   /** Whether the work isn't done without it. Default true. */
   readonly required?: boolean;
@@ -17,6 +19,8 @@ export interface Expectation {
   readonly atLeast?: number;
   /** JSON: a JSON Schema the value must meet. */
   readonly schema?: JsonObject;
+  /** A place: what has to be there, such as "site". Without it, any will do. */
+  readonly what?: What;
 }
 
 export interface ExpectationView extends Expectation {
@@ -56,12 +60,15 @@ function readOne(value: unknown, index: number): Expectation {
   const given = value as Readonly<Record<string, unknown>>;
   const name = typeof given.name === "string" ? given.name.trim() : "";
   if (!name || name.length > MAX_NAME) throw wrong(`"name" must be 1 to ${MAX_NAME} characters`);
-  const { kind, description, required, match, atLeast, schema } = given;
-  if (kind !== "file" && kind !== "json") throw wrong('"kind" must be "file" or "json"');
+  const { kind, description, required, match, atLeast, schema, what } = given;
+  if (kind !== "file" && kind !== "json" && kind !== "place") throw wrong('"kind" must be "file", "json" or "place"');
   if (description !== undefined && (typeof description !== "string" || description.length > MAX_DESCRIPTION)) throw wrong(`"description" must be at most ${MAX_DESCRIPTION} characters`);
   if (required !== undefined && typeof required !== "boolean") throw wrong('"required" must be true or false');
   if (kind === "json" && (match !== undefined || atLeast !== undefined)) throw wrong('"match" and "atLeast" are for files; for JSON, "schema" says what it must be');
   if (kind === "file" && schema !== undefined) throw wrong('"schema" is for JSON; for a file, "match" says what it is called');
+  if (kind === "place" && [match, atLeast, schema].some((value) => value !== undefined)) throw wrong('"match", "atLeast" and "schema" aren\'t for a place; "what" says what has to be there');
+  if (kind !== "place" && what !== undefined) throw wrong('"what" is for a place');
+  if (what !== undefined && !WHATS.includes(what as What)) throw wrong(`"what" must be one of ${WHATS.join(", ")}`);
   if (match !== undefined && !(Array.isArray(match) && match.length > 0 && match.length <= MAX_GLOBS && match.every((glob) => typeof glob === "string" && glob.trim() && glob.length <= MAX_NAME))) {
     throw wrong(`"match" must be a list of 1 to ${MAX_GLOBS} patterns, such as ["*.glb"]`);
   }
@@ -78,22 +85,33 @@ function readOne(value: unknown, index: number): Expectation {
     ...(match ? { match: (match as string[]).map((glob) => glob.trim()) } : {}),
     ...(atLeast !== undefined && atLeast > 1 ? { atLeast } : {}),
     ...(schema ? { schema: schema as JsonObject } : {}),
+    ...(what ? { what: what as What } : {}),
   };
 }
 
 /** What a result is, as far as an expectation cares. */
 export interface Candidate {
   readonly name: string;
-  readonly kind: "file" | "json";
+  readonly kind: Kind;
   /** A JSON result's value. */
   readonly value?: unknown;
+  /** Where something is that is somewhere. */
+  readonly where?: Whereabouts;
 }
+
+/** What a result of the wrong kind has to be instead. */
+const mustBe: Record<Kind, (kind: Kind) => string> = {
+  file: (kind) => `it must be a file, not a ${kind === "json" ? "value" : "place"}`,
+  json: () => "it must be JSON: its value, or a .json file",
+  place: (kind) => `it must be a place, where something is, not a ${kind === "json" ? "value" : "file"}`,
+};
 
 /** Why a result isn't what is expected, or undefined when it is. */
 export function misfit(expectation: Expectation, result: Candidate): string | undefined {
-  const { kind, match, schema } = expectation;
-  if (kind !== result.kind) return kind === "json" ? "it must be JSON: its value, or a .json file" : "it must be a file, not a value";
-  if (match && !allows(expectation, result.name)) return `it must be called ${match.join(" or ")}, not ${result.name}`;
+  const { kind, match, schema, what } = expectation;
+  if (kind !== result.kind) return mustBe[kind](result.kind);
+  if (match && !allows(expectation, result)) return `it must be called ${match.join(" or ")}, not ${result.name}`;
+  if (what && !allows(expectation, result)) return `one of its places must be a ${what}, and it has ${result.where?.places.map((place) => `a ${place.what}`).join(", ") ?? "none"}`;
   const problems = schema ? problemsOf(result.value, schema) : [];
   return problems.length ? problems.join("; ") : undefined;
 }
@@ -101,8 +119,9 @@ export function misfit(expectation: Expectation, result: Candidate): string | un
 const withoutEnding = (name: string) => name.slice(name.lastIndexOf("/") + 1).replace(/(?!^)\.[^.]+$/, "");
 /** Whether a result goes by the expectation's own name: `report.pdf` for "report". */
 export const goesBy = (name: string, expected: string): boolean => sameName(name, expected) || sameName(withoutEnding(name), expected);
-/** Whether its patterns let a file have this name. Without any, every name will do. */
-const allows = ({ match }: Expectation, name: string): boolean => !match || match.some((glob) => fitsGlob(name, glob));
+/** Whether a file may have this name, or something be at these places. An expectation that doesn't say takes every one. */
+const allows = ({ match, what }: Expectation, { name, where }: Candidate): boolean =>
+  (!match || match.some((glob) => fitsGlob(name, glob))) && (!what || (where?.places.some((place) => place.what === what) ?? false));
 
 export interface Meeting {
   /** The expected result it is, if it is one. */
@@ -113,14 +132,16 @@ export interface Meeting {
 
 /**
  * Which expected result something is: the one it is said to be, the one it
- * was before, the one that has its name, or the one its name fits and
- * nothing else does. A name that fits several says nothing, unless only one
- * of them is still wanted.
+ * was before, the one that has its name, or the one it fits (a file by its
+ * name, something else by where it is) and nothing else does. What fits
+ * several says nothing, unless only one of them is still wanted.
  */
 export function meeting(
   expects: ReadonlyArray<ExpectationView & Asked>,
-  { kind, name, said, before }: { readonly kind: Candidate["kind"]; readonly name: string; readonly said?: string; readonly before?: string },
+  candidate: Candidate,
+  { said, before }: { readonly said?: string; readonly before?: string } = {},
 ): Meeting {
+  const { kind, name } = candidate;
   if (said !== undefined) {
     const expectation = expects.find((one) => sameName(one.name, said));
     // With nothing expected at all, there is nothing to have got wrong.
@@ -128,10 +149,10 @@ export function meeting(
     return expectation ? { expectation } : {};
   }
   // `lamp.stl` beside an expected "lamp" that must be a .glb is something else, and welcome.
-  const possible = expects.filter((one) => one.kind === kind && allows(one, name));
+  const possible = expects.filter((one) => one.kind === kind && allows(one, candidate));
   const own = possible.find((one) => before !== undefined && sameName(one.name, before)) ?? possible.find((one) => goesBy(name, one.name));
   if (own) return { expectation: own };
-  const fitting = possible.filter((one) => one.match);
+  const fitting = possible.filter((one) => one.match || kind === "place");
   const wanted = fitting.filter((one) => !one.met);
   const [only, ...others] = wanted.length ? wanted : fitting;
   if (!only) return {};

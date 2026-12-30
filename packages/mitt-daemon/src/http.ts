@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Readable } from "node:stream";
 import type { FoundryRuntime, FoundryServer } from "glove-foundry";
 import type { FoundryTerminals } from "glove-foundry/terminals";
 import type { AppCall, AppMethod } from "./app.js";
@@ -158,10 +159,13 @@ function daemonRoutes(services: Services): Route[] {
       const call: AppCall = {
         signal,
         instance: (id) => instances.get(id),
+        instances: () => instances.list(),
         thread: async (instanceId, threadId) => {
           const thread = await threads.thread(await instances.get(instanceId), threadId);
           return { id: thread.id, settings: thread.settings };
         },
+        threads: async (instanceId) => threads.list(await instances.get(instanceId)),
+        find: (threadId) => threads.find(threadId),
         configure: async (instanceId, changes) => instances.reconfigure(await instances.get(instanceId), changes),
         refreshSummary: async (instanceId) => {
           if (instanceId === undefined) await instances.refreshSummaries();
@@ -175,6 +179,8 @@ function daemonRoutes(services: Services): Route[] {
           tell: (id, news, threadId) => standing.tell(id, news, threadId),
         },
         plugin: async <T>(name: string, params: unknown) => (await plugins.call(name, params, signal)) as T,
+        file: (name, query) => plugins.file(name, query, signal),
+        upload: async <T>(name: string, query: FileQuery, body: Readable) => (await plugins.upload(name, query, body, signal)) as T,
       };
       return { result: await handle((await bodyOf(request, callBytes)).params, call) };
     }),
