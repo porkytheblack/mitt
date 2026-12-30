@@ -1,6 +1,7 @@
 import { readdirSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { configRoot } from "../state/profile.js";
 import { globalConfigPath, type Decision, type MittConfig, type RunConfig } from "./config.js";
 import { exists, inside, realOfNearest, realOrSelf } from "./paths.js";
 import { MAX_PATTERN, isCatchAll, literalLength, matchesPattern } from "./patterns.js";
@@ -32,12 +33,13 @@ export function isSecretName(name: string): boolean {
 function secretRoots(): string[] {
   const home = homedir();
   const roots = [
-    dirname(globalConfigPath()),
+    // Every profile's, whichever this is: each has its own keys.
+    configRoot(),
     join(home, ".ssh"), join(home, ".aws"), join(home, ".gnupg"), join(home, ".kube"), join(home, ".docker"),
     join(home, ".config", "gh"), join(home, ".config", "gcloud"), join(home, ".azure"),
     join(home, ".netrc"), join(home, ".npmrc"), join(home, ".pypirc"), join(home, ".git-credentials"),
     // Mitt under its old name: scripts/from-leather.mjs copies that config, and leaves it there with its keys.
-    join(dirname(dirname(globalConfigPath())), "leather"),
+    join(dirname(configRoot()), "leather"),
   ];
   return [...new Set(roots.flatMap((root) => [root, realOrSelf(root)]))];
 }
@@ -441,7 +443,7 @@ export function touchesUserConfig(command: string, open: ReadonlyArray<string> =
   const file = globalConfigPath();
   // `..` can lead back out of a folder, so then every mention counts.
   const line = command.includes("..") ? command : open.reduce(withoutFolder, command);
-  return [file, dirname(file), join(".config", "mitt"), join("mitt", "config.json")].some((marker) => line.includes(marker));
+  return [file, configRoot(), join(".config", "mitt"), join("mitt", "config.json")].some((marker) => line.includes(marker));
 }
 
 /** A line without its mentions of a folder and what is in it, spelled out whole or from `~`. */

@@ -73,6 +73,25 @@ export const PICTURES_HOST = "pictures.mitt.invalid";
 export const PREFERENCES_SOURCE = "mitt:preferences";
 
 /**
+ * What the person's own agent hears from the one of another profile: the
+ * event's source, and the tag around the words in the transcript, which says
+ * whose they are, `<from-agent profile="work" in="Work" name="Nova">…`.
+ */
+export const AGENT_SOURCE = "mitt:agent";
+export const FROM_AGENT_TAG = "from-agent";
+/** The tool by which it writes to one. Clients show both to the person, who can follow what their agents say to each other. */
+export const MESSAGE_AGENT_TOOL = "message_agent";
+
+/** What `message_agent` answers with, once the other has the message. */
+export interface MessagedAgent {
+  /** The profile's id and name, and what its agent is called. */
+  readonly profile: string;
+  readonly in: string;
+  readonly name: string;
+  readonly files?: ReadonlyArray<string>;
+}
+
+/**
  * Where an event comes from that asks the person's own agent for the morning
  * brief: the clock rang in another conversation than the one they are in.
  */
@@ -95,8 +114,10 @@ export interface SuggestedServer {
 export interface SentMessage {
   /** The session it is about, for a link to it. */
   readonly session?: { readonly projectId: string; readonly id: string; readonly title?: string };
-  /** What that session made and the person gets with the message: its results, as they were then. */
+  /** What that session made and the person gets with the message: its results, as they were then. Without a session, what the agent made itself. */
   readonly files?: ReadonlyArray<Output>;
+  /** The thread the daemon keeps those files with, when it is the agent's own and no session's. */
+  readonly keptIn?: string;
   /** What that session waited for then, for the person to allow or deny with the message. */
   readonly asks?: ReadonlyArray<SentQuestion>;
   /** What the session worked without then, as nobody had allowed it, for the person to allow with the message. */

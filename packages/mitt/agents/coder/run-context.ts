@@ -1,6 +1,11 @@
 import type { AgentEvent } from "glove-core";
 import { settingsOf, type ThreadWorkspace } from "mitt-daemon";
-import { browserOn, type RunConfig } from "../../src/project/config.js";
+import { needsEyes } from "../../src/models/abilities.js";
+import { demoOf } from "../../src/models/demo.js";
+import { eyesFor, type Eyes } from "../../src/models/media/sight.js";
+import type { SessionChoice } from "../../src/models/choice.js";
+import { sessionChoiceOf, sessionModel } from "../../src/models/session.js";
+import { browserOn, readUserConfig, type RunConfig } from "../../src/project/config.js";
 import { HookRunner, loadHooks } from "../../src/project/hooks.js";
 import type { KitChoice } from "../../src/project/kits/find.js";
 import { loadProject } from "../../src/project/load.js";
@@ -24,6 +29,8 @@ import type { Mode } from "./prompt.js";
 import { RunResults } from "./results.js";
 import { Sandbox } from "./sandbox.js";
 import { StoppableCalls } from "./stoppable.js";
+import { sessionStudio } from "./studio.js";
+import type { Studio } from "../../src/tools/abilities.js";
 import type { AnyTool } from "../../src/tools/result.js";
 import { mcpTools, type McpTools } from "./tools/mcp.js";
 import { ImageViewer } from "./tools/vision.js";
@@ -80,6 +87,10 @@ export interface RunContext {
   readonly stoppable: StoppableCalls;
   /** The browser tools, on the session's browser in the daemon; undefined without a daemon that runs browsers, or where the kit has no use for one. */
   browser(): Promise<BrowserTools | undefined>;
+  /** The model that looks at pictures for the session's; undefined when that one sees, or the person set none. */
+  eyes(): Promise<Eyes | undefined>;
+  /** Where the tools for what the main model can't do get files and leave them. */
+  studio(): Promise<Studio>;
   /** What the session hands over; undefined without a daemon that keeps it. */
   results(): Promise<RunResults | undefined>;
   /** Lets go of what the run opened. */
@@ -157,13 +168,18 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       const tools = () => (mcp ??= mcpTools({ servers: catalogue.mcp, trusted, live, mode, redact, host, emit }));
       let browser: Promise<BrowserTools | undefined> | undefined;
       let results: Promise<RunResults | undefined> | undefined;
+      let eyes: Promise<Eyes | undefined> | undefined;
+      let studio: Promise<Studio> | undefined;
+      const places = new Places(ws, [scratch, uploads, ...(config.skillFolders ?? [])]);
+      const lookers = () => (eyes ??= eyesIfNeeded(config, sessionChoiceOf(session), ctx));
+      const handing = () => (results ??= host.results(ctx.conversationId).then((thread) => thread && new RunResults(sandbox?.results(thread) ?? thread)));
       const viewer = new ImageViewer((bytes, mediaType) => keepImage(ctx.conversationId, bytes, mediaType));
       let background: Promise<Background | undefined> | undefined;
       return {
         ws, config, kit, mode, live, waiting, redact, catalogue, trusted, host, hooks, emit, scratch, uploads,
         ...(sandbox && typeof given?.detail?.branch === "string" ? { branch: given.detail.branch } : {}),
         bringUploads: async (signal) => sandbox?.bringUploads(signal),
-        places: new Places(ws, [scratch, uploads, ...(config.skillFolders ?? [])]),
+        places,
         viewer,
         background: () => (background ??= host.commands(ctx.conversationId).then((commands) => commands && new Background(commands))),
         stoppable: new StoppableCalls((callUid, signal) => host.callStopped(ctx.conversationId, callUid, signal)),
@@ -185,7 +201,11 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
             browsers ? browserTools({ browsers, allow: config.web?.allow ?? [], viewer, redact }) : undefined,
           ));
         },
-        results: () => (results ??= host.results(ctx.conversationId).then((thread) => thread && new RunResults(sandbox?.results(thread) ?? thread))),
+        eyes: lookers,
+        studio: () => (studio ??= Promise.all([lookers(), handing()]).then(([own, delivered]) => sessionStudio({
+          places, config, scratch, eyes: own, delivers: delivered !== undefined, current: readUserConfig, keep: (bytes, type) => viewer.keep(bytes, type),
+        }))),
+        results: handing,
         close: async () => {
           waiting.stop();
           await (await background)?.close();
@@ -199,6 +219,13 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
     runs.set(ctx.runId, found);
   }
   return found;
+}
+
+/** Eyes for a session whose model has none. A scripted one needs none. */
+async function eyesIfNeeded(config: RunConfig, choice: SessionChoice, { conversationId, request }: Assembly): Promise<Eyes | undefined> {
+  if (!config.abilities?.vision || demoOf(request.context)) return undefined;
+  const session = await sessionModel(config, choice).catch(() => undefined);
+  return session && needsEyes(config, session.info) ? eyesFor(config, conversationId) : undefined;
 }
 
 function emitOf(ctx: Assembly): Emit {

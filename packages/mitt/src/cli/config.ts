@@ -3,7 +3,8 @@ import { modelCatalogue, type ModelInfo, type ProviderModels } from "../models/c
 import { formatCost, type SessionUsage } from "../models/cost.js";
 import { thinkingLevels } from "../models/index.js";
 import { Thinking, readUserConfig } from "../project/config.js";
-import { configView, updateUserConfig, type ConfigView } from "../project/user-config.js";
+import { configView, updateUserConfig, type ConfigView, type ProviderView } from "../project/user-config.js";
+import { ROLES_HELP, abilityCommand, printAbilities, printTiers, tierCommand } from "./model-roles.js";
 import { bold, dim, green, print, red } from "./terminal.js";
 
 export const CONFIG_HELP = `  mitt config               your config: the model, thinking, and which keys are set
@@ -11,6 +12,7 @@ export const CONFIG_HELP = `  mitt config               your config: the model, 
                                the model new sessions use
   mitt config thinking <auto|off|low|medium|high>
                                how much it thinks, where the model takes it
+${ROLES_HELP}
   mitt config key <provider>
                                set a provider's key: typed hidden, or piped on stdin
   mitt config endpoint <provider> <url|default>
@@ -74,6 +76,8 @@ function printView(view: ConfigView): void {
     const endpoint = provider.baseURL ? ` · ${provider.baseURL}` : "";
     print(`    ${provider.id.padEnd(11)} ${key}${dim(endpoint)}\n`);
   }
+  printTiers(view);
+  printAbilities(view);
   const { settings } = view.auto;
   print(`  ${bold("Auto mode")}  ${settings.profile}, ${Math.round(settings.confidence * 100)}% sure${settings.maxRisk < 1 ? `, risk up to ${Math.round(settings.maxRisk * 100)}%` : ""}${Object.keys(settings.ask).length ? `, always asks: ${Object.keys(settings.ask).join(", ")}` : ""} ${dim("(mitt config auto)")}\n`);
 }
@@ -175,10 +179,19 @@ async function readSecret(prompt: string): Promise<string> {
   });
 }
 
+/** Those with models that chat. */
 const provider = (id: string | undefined): string => {
   if (!id || !providers[id]) throw new Error(`Name a provider: ${Object.keys(providers).join(", ")}.`);
   return id;
 };
+
+/** Any, the ones of pictures and sound among them. */
+async function anyProvider(id: string | undefined): Promise<ProviderView> {
+  const { providers: all } = await configView();
+  const found = all.find((one) => one.id === id);
+  if (!found) throw new Error(`Name a provider: ${all.map((one) => one.id).join(", ")}.`);
+  return found;
+}
 
 /** `mitt config …`: changes ~/.config/mitt/config.json directly; no daemon needed. */
 export async function configCommand(args: ReadonlyArray<string>): Promise<number> {
@@ -202,29 +215,33 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
       return 0;
     }
     case "key": {
-      const id = provider(first);
-      const def = providers[id]!;
-      if (def.requiresApiKey === false) throw new Error(`${def.name} needs no key.`);
-      const field = def.format === "bedrock" ? "accessKeyId" : "apiKey";
-      const key = await readSecret(`${def.name} ${field} (hidden): `);
+      const { id, name, keyField: field } = await anyProvider(first);
+      if (!field) throw new Error(`${name} needs no key.`);
+      const key = await readSecret(`${name} ${field} (hidden): `);
       if (!key) throw new Error("No key given; nothing changed.");
       await updateUserConfig({ provider: { id, [field]: key } });
-      print(`${def.name} key set\n`);
+      print(`${name} key set\n`);
       return 0;
     }
     case "endpoint": {
-      const id = provider(first);
+      const { id, name, defaultBaseURL } = await anyProvider(first);
       if (!second) throw new Error("mitt config endpoint <provider> <url|default>");
       await updateUserConfig({ provider: { id, baseURL: second === "default" ? null : second } });
-      print(`${providers[id]!.name}: ${second === "default" ? `the default endpoint (${providers[id]!.baseURL || "none"})` : second}\n`);
+      print(`${name}: ${second === "default" ? `the default endpoint (${defaultBaseURL || "none"})` : second}\n`);
       return 0;
     }
+    case "tier":
+    case "tiers":
+      return tierCommand(args.slice(1));
+    case "ability":
+    case "abilities":
+      return abilityCommand(args.slice(1));
     case "auto":
       return autoCommand(args.slice(1));
     case "remove": {
-      const id = provider(first);
+      const { id, name } = await anyProvider(first);
       await updateUserConfig({ provider: { id, remove: true } });
-      print(`${providers[id]!.name} removed from your config\n`);
+      print(`${name} removed from your config\n`);
       return 0;
     }
     default:

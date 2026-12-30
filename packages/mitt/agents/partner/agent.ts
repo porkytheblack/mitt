@@ -2,11 +2,14 @@ import { frameworkBlock } from "glove-core";
 import { composeAgent, defineAgent } from "glove-foundry";
 import { partnerDemo } from "../../src/models/demo.js";
 import { mittModel } from "../../src/models/index.js";
+import { withEyes } from "../../src/models/media/sight.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { shownIn } from "../../src/partner/clock.js";
 import { preferencesIn } from "../../src/partner/preferences.js";
 import { readUserConfig } from "../../src/project/config.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
+import { abilityGuide } from "../../src/tools/abilities.js";
+import { helpers } from "./helpers.js";
 import { eventFormatter, prepareEvent } from "./news.js";
 import personal from "./personal.memory.js";
 import { partnerPrompt } from "./prompt.js";
@@ -15,6 +18,7 @@ import { partnerRun } from "./run.js";
 import { SCHEDULE_TOOLS, partnerSchedules } from "./schedules.js";
 import { TERMINAL_TOOLS } from "./terminals.js";
 import { partnerTools } from "./tools/index.js";
+import { othersNow } from "./tools/others.js";
 
 /** Its conversations may go on for months, and every message carries what came before: that is summed up sooner than a session's. */
 const COMPACT_AT = 60_000;
@@ -39,13 +43,16 @@ export default defineAgent({
     if (demo) return mittModel(config, demo);
     const { id, provider, thinking, info } = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
     meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
-    return mittModel(config, undefined, { model: id, thinking, info });
+    const model = mittModel(config, undefined, { model: id, thinking, info });
+    const { eyes } = (await partnerContext(ctx)).studio;
+    return eyes ? withEyes(model, eyes) : model;
   },
   systemPrompt: async (_agent, ctx) => {
-    const { config, kits, skills, services } = await partnerContext(ctx);
-    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services });
+    const { config, kits, skills, services, tiers, studio, others } = await partnerContext(ctx);
+    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services, tiers, abilities: abilityGuide(studio), others: others.length > 0 });
   },
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx),
+  subagents: async (_agent, ctx) => helpers(await partnerContext(ctx), ctx.conversationId, ctx.request.context),
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),
@@ -55,9 +62,13 @@ export default defineAgent({
   run: partnerRun,
   prepareEvent,
   eventFormatter,
-  contextProviders: (_agent, { agentInstance }) => {
-    const { timeZone } = preferencesIn(agentInstance);
-    return [{ provider: () => frameworkBlock("now", shownIn(timeZone, new Date()), { "time-zone": timeZone }), delivery: "request" as const, key: "now" }];
+  contextProviders: async (_agent, ctx) => {
+    const { timeZone } = preferencesIn(ctx.agentInstance);
+    const { others } = await partnerContext(ctx);
+    return [
+      { provider: () => frameworkBlock("now", shownIn(timeZone, new Date()), { "time-zone": timeZone }), delivery: "request" as const, key: "now" },
+      ...(others.length ? [{ provider: () => frameworkBlock("other-agents", othersNow(others)), delivery: "request" as const, key: "other-agents" }] : []),
+    ];
   },
   // It hands long work over, and copying a large repository is the longest it waits for.
   runTimeoutMs: 60 * 60_000,

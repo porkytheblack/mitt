@@ -1,7 +1,8 @@
 import type { Settings, StandingChange, StandingState } from "mitt-daemon";
 import { settingsOf } from "mitt-daemon/client";
 import { z } from "zod";
-import { sessionChoiceOf, type SessionChoice } from "../models/session.js";
+import type { SessionChoice } from "../models/choice.js";
+import { sessionChoiceOf } from "../models/session.js";
 import { Thinking } from "../project/config.js";
 import { APP_NAME } from "../protocol.js";
 import { isTimeZone, zoneHere } from "./clock.js";
@@ -27,6 +28,8 @@ export interface PartnerPreferences extends SessionChoice {
   readonly initiative: Initiative;
   /** Whether it answers what its sessions ask when that is plainly what the person wants. Otherwise all of it goes to them. */
   readonly answers: boolean;
+  /** Whether it and the agents of the person's other profiles know of each other, and talk. */
+  readonly others: boolean;
   /** How the person wants it to work, in their words. */
   readonly instructions?: string;
 }
@@ -48,6 +51,7 @@ export const PreferencesChange = AskedChange.extend({
   thinking: Thinking.nullable().optional(),
   initiative: Initiative.nullable().optional(),
   answers: z.boolean().nullable().optional(),
+  others: z.boolean().nullable().optional(),
   instructions: words(4_000).nullable().optional(),
 });
 export type PreferencesChange = z.infer<typeof PreferencesChange>;
@@ -66,6 +70,7 @@ export function preferencesOf({ name, settings }: Pick<StandingState, "name" | "
     briefOn: settings.briefOn !== false,
     initiative: Initiative.safeParse(settings.initiative).data ?? "act",
     answers: settings.answers !== false,
+    others: settings.others !== false,
     ...(instructions ? { instructions } : {}),
     ...sessionChoiceOf(settings),
   };

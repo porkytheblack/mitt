@@ -48,7 +48,7 @@ describe("times as the person says them", () => {
 describe("what the person's agent goes by", () => {
   test("is Mitt, with a brief at eight, until they say otherwise", () => {
     const { timeZone, ...rest } = preferencesOf({ name: "Mitt", settings: {} });
-    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true, initiative: "act", answers: true });
+    assert.deepEqual(rest, { name: "Mitt", brief: "08:00", briefOn: true, initiative: "act", answers: true, others: true });
     assert.equal(timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
   });
 
@@ -58,7 +58,7 @@ describe("what the person's agent goes by", () => {
     await api.call("partner.set", { brief: "07:15", briefOn: false });
     const { threads, ...now } = await api.call<{ threads: object[] }>("partner.get");
     assert.equal(threads.length, 1);
-    assert.deepEqual(now, { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true });
+    assert.deepEqual(now, { threadId: "partner-thread", running: false, name: "Ada", person: "Sam", timeZone: "Europe/Rome", brief: "07:15", briefOn: false, initiative: "act", answers: true, others: true });
     const { person, brief } = await api.call<{ person?: string; brief: string }>("partner.set", { person: null, brief: null });
     assert.deepEqual([person, brief], [undefined, "08:00"]);
     assert.deepEqual(api.told, Array(3).fill(`partner ${PREFERENCES_SOURCE}`));

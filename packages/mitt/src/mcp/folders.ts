@@ -5,7 +5,7 @@ import type { FileToHandIn } from "../client/hand-in.js";
 import { expandHome, inside, realOfNearest } from "../project/paths.js";
 import { SYSTEM_SCRATCH, isProtectedPath, isSecretPath } from "../project/permissions.js";
 import { repositoryRoot } from "../project/root.js";
-import { mittHome } from "../state/paths.js";
+import { dataRoot } from "../state/profile.js";
 
 /** Whether a folder is the person's whole home folder, or holds it. */
 const holdsHome = (folder: string): boolean => inside(realOfNearest(homedir()), folder);
@@ -90,6 +90,6 @@ export class Folders {
 
   /** Those of them a path is in. Mitt's own files are in none, wherever they are kept. */
   private holding(real: string): string[] {
-    return inside(real, realOfNearest(mittHome())) ? [] : [...this.own, ...this.scratch].filter((folder) => inside(real, folder));
+    return inside(real, realOfNearest(dataRoot())) ? [] : [...this.own, ...this.scratch].filter((folder) => inside(real, folder));
   }
 }

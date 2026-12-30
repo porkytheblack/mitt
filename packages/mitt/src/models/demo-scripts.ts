@@ -1,4 +1,4 @@
-import { NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
+import { MESSAGE_AGENT_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
 import type { DemoStep, DemoTurn } from "./demo-model.js";
 
 // Scripted stand-ins for a model, chosen with MITT_DEMO_SCRIPT. The tests
@@ -217,11 +217,15 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
   return steps[called.length] ?? say(`Results: ${results.join(" | ")}`);
 }
 
+/** The files a message came with, by their paths. */
+const filesIn = (text: string): string[] => [...text.matchAll(/<attachment [^>]*\bpath="([^"]+)"/g)].map(([, path]) => path!);
+
 /**
  * The person's own agent. It does what they say in so many words: gives work
  * to a session, with the files that came with it, sends them what one made,
  * looks things up, puts before them what they describe and servers to add,
- * reminds them, changes what it goes by. It answers what a session asks when it may, asks the person
+ * reminds them, changes what it goes by, asks the agents of other profiles and
+ * answers theirs. It answers what a session asks when it may, asks the person
  * the rest, and has nothing for a brief.
  */
 function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
@@ -239,7 +243,23 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
         call("mitt_start", { project: root, message, ...(/ in its own folder:/.test(text) ? { workspace: "project" } : {}) }),
       ];
     }
-    const files = [...text.matchAll(/<attachment [^>]*\bpath="([^"]+)"/g)].map(([, path]) => path!);
+    // To the agent of another profile, and what one answers another with.
+    const ask = /^ask (\w+): (.+)/is.exec(text);
+    if (ask) return [call(MESSAGE_AGENT_TOOL, { agent: ask[1], message: ask[2]!.replace(/\s*<attachment .*/s, ""), ...(filesIn(text).length ? { files: filesIn(text) } : {}) }), send(`I asked ${ask[1]}.`)];
+    const look = /^look in on (\w+)/i.exec(text)?.[1];
+    if (look) return [call("look_in_on_agent", { agent: look }), send(/Its latest sessions:[^]*?\\*"[\w-]+\\*": \\*"([^"\\]+)/.exec(lastResult)?.[1] ?? "It has none.")];
+    const heard = /<from-agent profile="([^"]+)" in="([^"]+)" name="([^"]+)" conversation="([^"]+)">\n([^]*?)\n<\/from-agent>\n(.*)/.exec(text);
+    if (heard) {
+      const [, , where, name, conversation, words = "", rest = ""] = heard;
+      if (/^Echo/.test(words) && /answer with/.test(rest)) return [call(MESSAGE_AGENT_TOOL, { agent: where, conversation, message: words })];
+      if (/^What/.test(words)) return [call(MESSAGE_AGENT_TOOL, { agent: where, conversation, message: `It is ${words.length} letters.${filesIn(text).length ? ` I have ${filesIn(text).join(", ")}.` : ""}` })];
+      return [send(`${name}, in ${where}, says: ${words}`)];
+    }
+    const onTier = /^on the (\w+) tier: (.+)/is.exec(text);
+    if (onTier) return [call("mitt_start", { message: onTier[2], tier: onTier[1] }), send("On it.")];
+    const helper = /^have the (\w+) helper (.+)/is.exec(text);
+    if (helper) return [call("glove_invoke_subagent", { name: `helper-${helper[1]}`, prompt: helper[2] }), send(`It said: ${/"data":"((?:[^"\\]|\\.)*)"/.exec(lastResult)?.[1] ?? lastResult}`)];
+    const files = filesIn(text);
     if (/^pass this on/i.test(text)) return [send("On it."), call("mitt_start", { message: "Look at these files.", files })];
     const wanted = /^send me (\S+)/i.exec(text)?.[1];
     // The latest session is named first.

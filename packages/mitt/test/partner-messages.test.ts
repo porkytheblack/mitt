@@ -35,7 +35,7 @@ function sending(untrusted?: ThreadState["untrusted"]) {
     },
   };
   const run = { daemon, untold: true } as unknown as PartnerContext;
-  const tool = sendMessageTool(run, "run-1");
+  const tool = sendMessageTool(run, "run-1", "c1");
   const send = async (text: string, files: string[] = []) => {
     const { status, message, data } = await tool.do({ text, session: "s1", files }, undefined as never, undefined as never);
     return { status, message, data: data as SentMessage | null };
