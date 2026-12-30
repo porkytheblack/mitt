@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ModelChoice } from "@/lib/choices";
-import { THINKING_LABEL, bareModel, priceText, shortTokens, useModelLists, windowShare } from "@/lib/models";
+import { THINKING_LABEL, modelNamed, priceText, shortTokens, useModelLists, windowShare } from "@/lib/models";
 import { useDirection } from "@/lib/motion";
 import type { ModelInfo, Thinking } from "@/lib/types";
 import { Segmented } from "../motion";
@@ -49,6 +49,7 @@ export function ModelList({
   current,
   fallback,
   following = false,
+  from,
   onChoose,
 }: {
   /** `provider/model` in use now. */
@@ -57,11 +58,14 @@ export function ModelList({
   fallback?: string | undefined;
   /** The default is what's in use. */
   following?: boolean;
+  /** The provider whose models are shown first, instead of everyone's. */
+  from?: string | undefined;
   /** `null` follows the default. */
   onChoose: (model: string | null) => Promise<void>;
 }) {
   const { lists, error, refreshing, refresh } = useModelLists(true);
   const [query, setQuery] = useState("");
+  const [only, setOnly] = useState(from);
   const [active, setActive] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -70,15 +74,17 @@ export function ModelList({
   const groups = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     return (lists ?? [])
+      .filter(({ provider }) => !only || provider === only)
       .map((group) => ({ ...group, models: group.models.filter((model) => matches(model, words, group.name)) }))
       .filter((group) => group.models.length || (!words.length && group.problem));
-  }, [lists, query]);
-  const rows = useMemo(() => [...(fallback && !query ? [FOLLOW] : []), ...groups.flatMap((group) => group.models.map((model) => model.id))], [groups, fallback, query]);
+  }, [lists, query, only]);
+  const follows = fallback !== undefined && !query && !only;
+  const rows = useMemo(() => [...(follows ? [FOLLOW] : []), ...groups.flatMap((group) => group.models.map((model) => model.id))], [groups, follows]);
 
   // The highlight starts on the model in use, and stays on a row the search keeps.
   useEffect(() => {
-    setActive((was) => (was && rows.includes(was) ? was : following && fallback ? FOLLOW : current && rows.includes(current) ? current : rows[0]));
-  }, [rows, current, following, fallback]);
+    setActive((was) => (was && rows.includes(was) ? was : following && follows ? FOLLOW : current && rows.includes(current) ? current : rows[0]));
+  }, [rows, current, following, follows]);
   useEffect(() => {
     list.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -154,6 +160,15 @@ export function ModelList({
           <Icon name="refresh" />
         </button>
       </div>
+      {lists && lists.length > 1 ? (
+        <div className="model-from" role="group" aria-label="Whose models">
+          {[{ provider: undefined, name: "All" }, ...lists].map(({ provider, name }) => (
+            <button key={name} type="button" className="chip" aria-pressed={provider === only} onClick={() => setOnly(provider)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {failure ? (
         <p className="problem" role="alert">
           {failure}
@@ -162,10 +177,10 @@ export function ModelList({
       {!lists && !error ? <p className="tray-text">Reading the providers&apos; lists…</p> : null}
       {error ? <p className="problem">Couldn&apos;t read the lists: {error}</p> : null}
       <ul className="model-list" id="model-list" role="listbox" aria-label="Models" ref={list}>
-        {fallback && !query ? row(FOLLOW, "Your default", following, undefined, bareModel(fallback)) : null}
+        {follows ? row(FOLLOW, "Your default", following, undefined, modelNamed(fallback, lists)) : null}
         {groups.map((group) => (
           <li key={group.provider} role="presentation">
-            <div className="palette-group">{group.name}</div>
+            {only ? null : <div className="palette-group">{group.name}</div>}
             {group.problem && !group.models.length ? <p className="tray-text">{group.problem}</p> : null}
             <ul role="presentation">{group.models.map((model) => row(model.id, model.name ?? model.model, !following && model.id === current, model))}</ul>
           </li>

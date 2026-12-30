@@ -30,6 +30,13 @@ export function priceText(pricing: ModelPricing): string {
 /** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
 export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
 
+/** A model by its id alone. Claude Code's own names, such as `opus`, say too little without whose they are. */
+export const modelText = (id: string | undefined): string | undefined => (id?.startsWith("claude-code/") ? `Claude Code · ${bareModel(id)}` : bareModel(id));
+
+/** A model by the name its provider gives it, once the lists are read. */
+export const modelNamed = (id: string | undefined, lists: ReadonlyArray<ProviderModels> | undefined): string | undefined =>
+  lists?.flatMap(({ models }) => models).find((model) => model.id === id)?.name ?? modelText(id);
+
 /**
  * Where a context window sits between 8k and 2M tokens, on a log scale, as a
  * share of the gauge: a 1M window and a 200k one look different at a glance.

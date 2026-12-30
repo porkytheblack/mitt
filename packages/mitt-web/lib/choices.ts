@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "./api";
 import { kitOfSession, kitSettingOf, KIT_SETTING, useKits, type KitView } from "./kits";
-import { bareModel, useSessionInfo } from "./models";
+import { modelText, useSessionInfo } from "./models";
 import type { Place } from "./routes";
 import { choiceOf, type Start } from "./start";
 import {
@@ -108,7 +108,7 @@ export function useModelChoice(
   );
   return {
     model,
-    name: bareModel(model) ?? modelOf(project),
+    name: modelText(model) ?? modelOf(project),
     problem: (sessionId ? info?.modelProblem : config?.problem) ?? summary?.modelProblem,
     thinking: (sessionId ? info?.thinking : undefined) ?? ownThinking ?? config?.thinking ?? "auto",
     following: own === undefined,

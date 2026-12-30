@@ -20,6 +20,15 @@
   opacity: 0.5;
 }
 
+.provider > .pill {
+  min-height: 26px;
+}
+
+/* One without a menu keeps its place, so that the buttons line up. */
+.provider > :is(.pill, .button):last-child {
+  margin-right: 44px;
+}
+
 .pill-press {
   min-height: 26px;
   padding: 0 11px 0 8px;
@@ -474,6 +483,17 @@ button.thing-main:hover .set-label {
 
 .add-line .button {
   flex-shrink: 0;
+}
+
+/* No room for whether a key is set beside what can be done with it, and the button says it is. */
+@media (max-width: 520px) {
+  .provider > .pill:has(+ .button) {
+    display: none;
+  }
+
+  .provider > :is(.pill, .button):last-child {
+    margin-right: 0;
+  }
 }
 
 @media (max-width: 820px) {

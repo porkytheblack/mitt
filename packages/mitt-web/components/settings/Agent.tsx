@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { bareModel } from "@/lib/models";
+import { modelNamed, useModelLists } from "@/lib/models";
 import type { Initiative, Partner, PartnerChange, PartnerView, Remembered } from "@/lib/partner";
 import { THINKING_LEVELS, type ConfigView } from "@/lib/types";
 import { Segmented, Swap, Unfold, type Segment } from "../motion";
@@ -122,6 +122,7 @@ function About({ view, config, running, onChange }: { view: PartnerView; config:
   const { busy, problem, run } = useSaving();
   const save = (change: PartnerChange) => void run(() => onChange(change));
   const tray = useTray("agent-model");
+  const { lists } = useModelLists(true);
   const zones = useMemo(() => [...new Set([timeZone, ...Intl.supportedValuesOf("timeZone")])].sort(), [timeZone]);
   return (
     <>
@@ -161,7 +162,7 @@ function About({ view, config, running, onChange }: { view: PartnerView; config:
         </Unfold>
       </Group>
       <Group title="What it thinks with">
-        <Line label={bareModel(model ?? config?.chosen) ?? "No model yet"} about={model ? `from ${model.slice(0, model.indexOf("/"))}, for this agent only` : "The same as new sessions."}>
+        <Line label={modelNamed(model ?? config?.chosen, lists) ?? "No model yet"} about={model ? `from ${lists?.find(({ provider }) => model.startsWith(`${provider}/`))?.name ?? model.slice(0, model.indexOf("/"))}, for this agent only` : "The same as new sessions."}>
           <button type="button" className="button small" data-tray="agent-model" onClick={(event) => tray.show(event.currentTarget)}>
             Change
           </button>

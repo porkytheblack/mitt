@@ -138,6 +138,19 @@
   margin-bottom: 8px;
 }
 
+/* Whose models: one long list would leave the shorter ones below its end. */
+.model-from {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+
+.model-from .chip {
+  height: 28px;
+  padding: 0 11px;
+}
+
 .icon-button[data-busy] .icon {
   animation: spin 0.9s linear infinite paused;
 }
