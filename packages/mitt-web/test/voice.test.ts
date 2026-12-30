@@ -41,6 +41,12 @@ test("the person can talk while it talks: only `clear` is an interruption", () =
   assert.deepEqual(words(talkOf([{ t: "clear" }], both)), ["it: The report is in. ✂", "you: uh huh…"]);
 });
 
+test("word from the agent stands before what the voice is making of it", () => {
+  const told: FromCall[] = [{ t: "ready" }, { t: "speech", turnId: 1, text: "I'll ask." }, { t: "speech_end", turnId: 1 }, { t: "speech", turnId: 2, text: "It says that" }, { t: "mitt", phase: "told", text: "Ordered." }, { t: "speech", turnId: 2, text: " it's ordered." }];
+  assert.deepEqual(words(talkOf(told)), ["it: I'll ask.", "mitt: Ordered.", "it: It says that it's ordered.…"]);
+  assert.deepEqual(words(talkOf([...told, { t: "speech_end", turnId: 2 }, { t: "mitt", phase: "told", text: "Shipped." }])).at(-1), "mitt: Shipped.");
+});
+
 test("it knows what is open with the agent behind it, and which tools are at work", () => {
   let talk = talkOf([{ t: "ready" }, { t: "tool", name: "ask_mitt", phase: "start" }, { t: "mitt", phase: "asked", text: "Find the invoice" }, { t: "tool", name: "web_search", phase: "start" }]);
   assert.deepEqual([talk.asked, talk.tools], [true, ["web_search"]]);

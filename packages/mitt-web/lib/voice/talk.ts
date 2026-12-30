@@ -78,8 +78,13 @@ export function hear(talk: Talk, message: FromCall, id: () => string): Talk {
     case "tool":
       if (message.name === "ask_mitt" || message.name === "hang_up") return talk;
       return { ...talk, tools: message.phase === "start" ? [...talk.tools, message.name] : without(talk.tools, message.name) };
-    case "mitt":
-      return message.phase === "asked" ? { ...talk, asked: true } : { ...talk, asked: false, captions: captioned(captions, { key: id(), who: "mitt", text: message.text }) };
+    case "mitt": {
+      if (message.phase === "asked") return { ...talk, asked: true };
+      const word: Caption = { key: id(), who: "mitt", text: message.text };
+      // It is told once the voice is saying it, and stands before what the voice makes of it.
+      const saying = captions.findLastIndex(({ who, open }) => who === "it" && open);
+      return { ...talk, asked: false, captions: saying < 0 ? captioned(captions, word) : captions.toSpliced(saying, 0, word).slice(-KEPT) };
+    }
     case "error":
       return { ...talk, trouble: message.message };
   }
