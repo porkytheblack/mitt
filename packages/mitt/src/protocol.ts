@@ -89,6 +89,13 @@ export const DEAD_LINK_NOTE = "dead-link";
 export const UNANSWERED_NOTE = "unanswered";
 /** Glove's tool that opens a terminal: something for the person to look at, choose from or fill in. Its result's `renderData.terminal` says where the daemon has it. */
 export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
+/**
+ * Where a picture on one is said to be, `https://<host>/<conversation>/<name>`:
+ * a host that never exists, for the picture is in the daemon, which got it
+ * before it was shown. Clients ask the daemon for it (`pictures.kept`) and
+ * load nothing from anywhere else.
+ */
+export const PICTURES_HOST = "pictures.mitt.invalid";
 /** The source of the event that tells it that what it goes by has changed. */
 export const PREFERENCES_SOURCE = "mitt:preferences";
 

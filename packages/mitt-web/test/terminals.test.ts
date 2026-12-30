@@ -81,3 +81,15 @@ test("one that isn't on the page any more is followed no longer, however often t
     assert.equal(listeners.size, 0);
   }
 });
+
+test("its pictures come from the daemon, and nothing else on it is touched", async () => {
+  const shown = open(1, "Two of them");
+  terminal = { ...shown, document: { ...shown.document, tabs: [{ id: "a", label: "A", content: "See https://a.example/b.png", images: [{ url: "https://pictures.mitt.invalid/conv-1/0a.png", alt: "Fig" }] }] } } as unknown as TerminalObject;
+  const client = createTerminalClient({ url: URL_OF, fetch: terminalFetch(hub) });
+  const leave = client.subscribe(() => undefined);
+  await settle();
+  const [tab] = client.getSnapshot().tabs;
+  assert.deepEqual(tab!.images, [{ url: "http://page/api/mitt/daemon/files/pictures.kept?threadId=conv-1&name=0a.png", alt: "Fig" }]);
+  assert.equal(tab!.content, "See https://a.example/b.png");
+  leave();
+});

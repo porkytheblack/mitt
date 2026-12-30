@@ -21,7 +21,10 @@ export function parseTable(text: string): string[][] {
       if (character !== '"') cell += character;
       else if (text[at + 1] === '"') cell += text[++at];
       else quoted = false;
-    } else if (character === '"' && !cell) quoted = true;
+    } else if (character === '"' && !cell.trim()) {
+      cell = "";
+      quoted = true;
+    }
     else if (character === separator) endCell();
     else if (character === "\n") endRow();
     else if (character !== "\r") cell += character;

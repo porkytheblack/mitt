@@ -5,7 +5,8 @@
   "description": "Mitt in the browser: a thin client of Mitt's daemon, which starts it.",
   "type": "module",
   "exports": {
-    "./server": "./server.mjs"
+    "./server": "./server.mjs",
+    "./charts": "./lib/chart/read.ts"
   },
   "scripts": {
     "dev": "node server.mjs --dev",

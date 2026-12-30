@@ -1,0 +1,39 @@
+{
+  "title": "Research & data",
+  "description": "Finds and reads papers, plans studies, analyses data, makes figures and charts, and writes it up as a report or a paper with real references",
+  "icon": "flask",
+  "color": "teal",
+  "role": "ROLE.md",
+  "starters": [
+    "What does the research say about how much sleep adults need?",
+    "Look at this data and tell me what stands out",
+    "Make a figure of these results that I can put in a paper",
+    "Plan a study: how many people do I need, and how do I analyse it?",
+    "Write these results up as a paper",
+    "Check the references and the statistics in my draft"
+  ],
+  "tools": { "off": ["checks", "lsp"] },
+  "defaults": {
+    "permission": {
+      "bash": {
+        "node ${KIT_ROOT}/skills/literature/papers.mjs *": "allow",
+        "node ${KIT_ROOT}/skills/data-analysis/profile.mjs *": "allow",
+        "node ${KIT_ROOT}/skills/scientific-writing/check-paper.mjs *": "allow"
+      }
+    },
+    "web": {
+      "allow": [
+        "api.openalex.org", "api.crossref.org", "doi.org", "arxiv.org", "export.arxiv.org", "www.biorxiv.org", "www.medrxiv.org",
+        "pubmed.ncbi.nlm.nih.gov", "pmc.ncbi.nlm.nih.gov", "eutils.ncbi.nlm.nih.gov", "europepmc.org"
+      ]
+    }
+  },
+  "needs": [
+    { "command": "node", "for": "finding papers, checking references and looking through data", "optional": false },
+    { "command": "python3", "for": "statistics and figures", "optional": true, "install": "https://www.python.org/downloads/" },
+    { "command": "uv", "for": "getting the Python packages an analysis needs, without installing them for good", "optional": true, "install": "https://docs.astral.sh/uv/getting-started/installation/" },
+    { "command": "pandoc", "for": "making Word, PDF and web pages with formatted references", "optional": true, "install": "https://pandoc.org/installing.html" },
+    { "command": "pdftotext", "for": "reading papers that are only there as PDF", "optional": true, "install": "https://poppler.freedesktop.org" },
+    { "command": "Rscript", "for": "analyses in R", "optional": true, "install": "https://cran.r-project.org" }
+  ]
+}

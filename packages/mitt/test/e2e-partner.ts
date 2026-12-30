@@ -190,6 +190,31 @@ try {
     assert.equal((await sent()).length, before + 1);
   });
 
+  await check("a picture on it is got before it is opened, and the person has it from the daemon", async () => {
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    let asked = 0;
+    const site = createServer((_request, response) => void (asked++, response.writeHead(200, { "content-type": "image/png" }).end(png))).listen(0, "127.0.0.1");
+    cleanups.push(() => site.close());
+    await configure({ web: { allow: ["localhost"] } });
+    const address = `http://localhost:${(site.address() as AddressInfo).port}/porto.png`;
+    const chart = "```chart\ntype: bar\nCity, Rent\nPorto, 900\n```";
+    const run = await say(`let me choose: ${JSON.stringify({ title: "Porto", tabs: [{ id: "a", label: "Porto", content: chart, images: [{ url: address, alt: "Porto" }, { url: "https://a.example/made-up.png" }] }] })}`);
+    await run.wait({ timeoutMs: 40_000 });
+    const { url } = await opened();
+    const get = (path: string) => fetch(`${daemon.url}${path}`, { headers: { authorization: `Bearer ${daemon.token}`, accept: "application/vnd.glove.terminal+json" } });
+    const { document } = (await (await get(url)).json()) as { document: { tabs: [{ content: string; images: Array<{ url: string; alt: string }> }] } };
+    const [{ content, images }] = document.tabs;
+    assert.equal(content, chart);
+    assert.equal(images.length, 1, "one it never came across isn't asked for");
+    const { host: at, pathname } = new URL(images[0]!.url);
+    const [conversation, name] = pathname.slice(1).split("/");
+    assert.deepEqual([at, conversation, images[0]!.alt, asked], ["pictures.mitt.invalid", threadId, "Porto", 1]);
+    const picture = await get(`/daemon/files/pictures.kept?${new URLSearchParams({ threadId, name: name! })}`);
+    assert.deepEqual([picture.headers.get("content-type"), Buffer.from(await picture.arrayBuffer()).equals(png)], ["image/png", true]);
+    assert.equal((await get(`/daemon/files/pictures.kept?${new URLSearchParams({ threadId, name: "../../foundry.json" })}`)).status, 400);
+    await configure();
+  });
+
   await check("it gives no work in a folder that the person hasn't opened", async () => {
     await after(1, () => say(`in ${project}: Publish the numbers.`));
     await idle();

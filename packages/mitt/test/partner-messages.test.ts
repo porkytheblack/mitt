@@ -110,3 +110,17 @@ test("the person waits from what they say until there is something they will see
   await hears[0]!("tool_use_result", { tool_name: OPEN_TERMINAL_TOOL, result: { status: "success" } });
   assert.deepEqual([word.untold, word.owed], [false, false]);
 });
+
+test("what is to be looked at doesn't go as a message", async () => {
+  const { send } = sending();
+  for (const [text, what] of [
+    ["| City | Rent |\n| --- | --- |\n| Porto | 900 |", "a table"],
+    ["So:\n```chart\na,b\n1,2\n```", "a chart"],
+    ["Look: ![Porto](https://a.example/porto.jpg)", "a picture"],
+  ] as const) {
+    const { status, message } = await send(text);
+    assert.equal(status, "error");
+    assert.match(message!, new RegExp(`^It wasn't sent: ${what} belongs on a terminal.*glove_terminal_open`));
+  }
+  for (const text of ["It is a | b.\n\n---\n\nThen c.", "Write `![x](https://a.example/b.png)` there.", "```md\n| a | b |\n|---|---|\n```"]) assert.equal((await send(text)).status, "success", text);
+});

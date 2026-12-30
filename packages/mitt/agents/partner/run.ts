@@ -7,7 +7,7 @@ import { DEAD_LINK_NOTE, UNANSWERED_NOTE, mittNote } from "../../src/protocol.js
 import { INSTEAD_OF_DEAD, deadAddresses } from "./addresses.js";
 import { BRIEF, isBriefHere } from "./brief.js";
 import { contextOf, forgetRun, type PartnerContext } from "./run-context.js";
-import { isTap } from "./terminals.js";
+import { isTap, showMore } from "./terminals.js";
 
 /**
  * One turn: begun by the person, by the clock, or by news of a session. What
@@ -23,6 +23,7 @@ export async function partnerRun(agent: IGloveRunnable, ctx: AgentHandlerContext
   word.follow(agent);
   if (isFromPerson(ctx)) word.hear(true);
   const sendBack = (kind: string, why: string) => lastWords(ctx.defaultRun(mittNote(kind, why), { from: "host" }));
+  showMore(agent, { run, runId: ctx.runId, conversationId: ctx.conversationId });
   try {
     let result = await begin(run, ctx);
     const dead = word.untold ? await deadAddresses(result ?? "") : [];

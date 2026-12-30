@@ -1,5 +1,6 @@
 import { FileFoundryDataAdapter, defineApplication } from "glove-foundry";
 import { terminalAddress } from "mitt-daemon/client";
+import { PICTURES_HOST } from "./src/protocol.js";
 import { statePath } from "./src/state/paths.js";
 
 /**
@@ -17,5 +18,6 @@ export default defineApplication({
   // before the run suspends. A later answer still resumes the run.
   approvals: { waitMs: 30 * 60_000 },
   // What the person's own agent opens for them to choose from or fill in. The daemon serves it, and clients draw it.
-  terminals: { url: terminalAddress },
+  // Its pictures come from the daemon too (agents/partner/pictures.ts), so that looking at one tells no other site.
+  terminals: { url: terminalAddress, pictures: [PICTURES_HOST] },
 });

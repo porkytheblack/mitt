@@ -235,6 +235,8 @@ export const api = {
     const { result } = await call<{ result: Upload }>(`/daemon/files/uploads.put?${query}`, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } });
     return result;
   },
+  /** Where the page has a picture on something the person's own agent opened: `picture` is its conversation and its name. */
+  pictureUrl: (threadId: string, name: string) => `${BASE}/daemon/files/pictures.kept?${new URLSearchParams({ threadId, name })}`,
   resultUrl: (sessionId: string, id: string, version: number, download = false) =>
     `${BASE}/daemon/files/outputs.file?${new URLSearchParams({ threadId: sessionId, id, version: String(version), ...(download ? { download: "1" } : {}) })}`,
   projects: () => call<Project[]>("/daemon/instances"),

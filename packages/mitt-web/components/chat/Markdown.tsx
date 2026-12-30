@@ -1,8 +1,10 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { readChart } from "@/lib/chart/read";
+import { ChartView } from "./Chart";
 import { CodeBlock } from "./Code";
 
 interface HastNode {
@@ -46,6 +48,18 @@ function textOf(node: HastNode): string {
   return (node.children ?? []).map(textOf).join("");
 }
 
+/** What an agent wrote as a chart: drawn once it can be read, and until then, or if it never can, as it was written. */
+function Charted({ text }: { text: string }) {
+  const chart = useMemo(() => {
+    try {
+      return readChart(text);
+    } catch {
+      return undefined;
+    }
+  }, [text]);
+  return chart ? <ChartView chart={chart} /> : <CodeBlock code={text} language="chart" />;
+}
+
 const components: Components = {
   pre({ node }) {
     const code = (node as HastNode | undefined)?.children?.find((child) => child.tagName === "code");
@@ -55,7 +69,9 @@ const components: Components = {
       .map(String)
       .find((name) => name.startsWith("language-"))
       ?.slice("language-".length);
-    return <CodeBlock code={textOf(code).replace(/\n$/, "")} {...(language ? { language } : {})} />;
+    const text = textOf(code).replace(/\n$/, "");
+    if (language === "chart") return <Charted text={text} />;
+    return <CodeBlock code={text} {...(language ? { language } : {})} />;
   },
   a({ href, children }) {
     return (
