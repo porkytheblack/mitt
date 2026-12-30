@@ -22,7 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import next from "next";
-import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, PAGE_HEADERS, pageFile, pageProfile, passOn, refusal, running } from "./gate.mjs";
+import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, joinOn, lineFor, lineRefusal, PAGE_HEADERS, pageFile, pageProfile, passOn, refusal, running, turnDown } from "./gate.mjs";
 
 const HOST = "127.0.0.1";
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -77,6 +77,20 @@ async function toDaemon(req, res, profile, path, marked) {
   }
 }
 
+/** The same for a connection that stays open both ways. */
+async function toLine(req, socket, head, { profile, path }) {
+  const refused = lineRefusal(req, port);
+  if (refused) return turnDown(socket, 403, refused);
+  try {
+    const home = homeOf(profile);
+    const target = home && (await daemonIn(home));
+    if (!target) return turnDown(socket, 502, unreachable());
+    await joinOn(req, socket, head, target, path);
+  } catch (error) {
+    if (!socket.destroyed) turnDown(socket, 502, unreachable(error));
+  }
+}
+
 /** A web page a session handed over, at its own address. */
 function toPage(req, res) {
   const path = req.method === "GET" || req.method === "HEAD" ? pageFile(req, port) : undefined;
@@ -105,6 +119,10 @@ const server = createServer((req, res) => {
 // A large file on its way to another computer's daemon takes as long as the line needs.
 server.requestTimeout = 0;
 server.on("upgrade", (req, socket, head) => {
+  // Whoever is at the other end may go away at any time.
+  socket.on("error", () => {});
+  const asked = lineFor(req.url ?? "/");
+  if (asked) return void toLine(req, socket, head, asked);
   if (upgrade) upgrade(req, socket, head);
   else socket.destroy();
 });

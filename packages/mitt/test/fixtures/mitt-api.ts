@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -90,12 +91,14 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
         conversations.push(threadId);
         return standing(id);
       },
+      begin: async () => `conversation_${randomUUID()}`,
       tell: async (id, news, threadId = standing(id).threadId) => void told.push(news.source === SERVER_SOURCE ? sayNews(threadId === `${id}-thread` ? id : threadId, news) : `${id} ${news.source}`),
     },
     threads: async () => [],
     find: async (threadId) => Promise.reject(new NotFoundError(`No thread ${threadId}.`)),
     file: async (method) => Promise.reject(new NotFoundError(`No ${method}.`)),
     upload: async (method) => Promise.reject(new NotFoundError(`No ${method}.`)),
+    emit: ({ type }) => void told.push(type),
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
   };

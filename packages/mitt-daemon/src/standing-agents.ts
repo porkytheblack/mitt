@@ -57,7 +57,12 @@ export interface AgentNews {
   readonly source: string;
   readonly content: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
+  /** It is worth no turn of its own: with none under way, it joins the next one, whatever begins that. */
+  readonly canWait?: boolean;
 }
+
+/** The same as the runtime takes it: an event, and whether it begins a turn when none is under way. */
+export const asEvent = ({ canWait, ...event }: AgentNews) => [event, { whenIdle: canWait ? "defer" : "wake" }] as const;
 
 /** The thread it has from the start. */
 const firstOf = (id: string): string => `${id}-thread`;
@@ -160,7 +165,12 @@ export class StandingAgents {
   async tell(id: string, news: AgentNews, threadId?: string): Promise<void> {
     const agent = this.known(id);
     const conversationId = threadId === undefined ? (await this.stateOf(agent)).threadId : await this.owned(agent, threadId);
-    await this.runtime.emitEvent({ agentId: id, conversationId }, news, { whenIdle: "wake" });
+    await this.runtime.emitEvent({ agentId: id, conversationId }, ...asEvent(news));
+  }
+
+  /** A new thread of its, which it doesn't go to. */
+  async begin(id: string): Promise<string> {
+    return (await this.runtime.createConversation(this.known(id).id)).id;
   }
 
   private async has({ id }: StandingAgent, threadId: string): Promise<boolean> {

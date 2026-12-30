@@ -1,8 +1,9 @@
 import type { Readable } from "node:stream";
 import type { AgentInstance, FoundryApproval, FoundryEvent } from "glove-foundry";
+import type { AppLine, EndedLine } from "./app-line.js";
 import type { ApprovalNote } from "./driving/index.js";
 import type { Migration } from "./migrations/store.js";
-import type { FileQuery, ServedFile, TrustItem } from "./plugin.js";
+import type { DaemonEvent, FileQuery, ServedFile, TrustItem } from "./plugin.js";
 import type { Settings } from "./settings.js";
 import type { AgentNews, StandingAgent, StandingChange, StandingState } from "./standing-agents.js";
 import type { Thread } from "./threads.js";
@@ -66,6 +67,13 @@ export interface DaemonApp {
    * params it won't take (HTTP 400) and NotFoundError for what isn't there (404).
    */
   readonly methods?: Readonly<Record<string, AppMethod>>;
+  /**
+   * Where something of the app's listens for clients that keep a connection
+   * open: one that asks to upgrade `GET /daemon/app/line<path>` is joined to
+   * it, or told why there is nothing to join any more. Throws NotFoundError
+   * for a path that leads nowhere.
+   */
+  line?(path: string): Promise<AppLine | EndedLine>;
 }
 
 export interface JoiningEvent {
@@ -118,7 +126,11 @@ export interface AppCall {
     open(id: string, threadId?: string): Promise<StandingState>;
     /** Tells an agent something, in the thread it is at unless another is named: it joins the turn under way, or starts one. */
     tell(id: string, news: AgentNews, threadId?: string): Promise<void>;
+    /** Makes a new thread for it, without going there, and answers with its id. */
+    begin(id: string): Promise<string>;
   };
+  /** Tells every client that something happened. */
+  emit(event: DaemonEvent): void;
   /** Calls a method of one of the daemon's plugins, such as `mcp.check`. */
   plugin<T = unknown>(method: string, params: unknown): Promise<T>;
   /** The file one of the plugins serves for a query, such as `outputs.file`. */

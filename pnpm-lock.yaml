@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  glove-voice>onnxruntime-web: '-'
+  glove-voice>@ricky0123/vad-web: '-'
+
 importers:
 
   .: {}
@@ -31,6 +35,9 @@ importers:
       effect:
         specifier: ^3.22.1
         version: 3.22.1
+      eventemitter3:
+        specifier: ^5.0.4
+        version: 5.0.4
       glove-classifier:
         specifier: ^1.1.2
         version: 1.1.2(glove-working-environment@0.8.1)(ws@8.19.0)
@@ -52,6 +59,12 @@ importers:
       glove-memory:
         specifier: ^2.5.1
         version: 2.5.1(ws@8.19.0)
+      glove-voice:
+        specifier: ^3.7.4
+        version: 3.7.4(ws@8.19.0)
+      glove-voice-s2s:
+        specifier: ^0.8.1
+        version: 0.8.1
       mitt-daemon:
         specifier: workspace:*
         version: link:../mitt-daemon
@@ -64,6 +77,9 @@ importers:
       tsx:
         specifier: ^4.21.0
         version: 4.21.0
+      ws:
+        specifier: ^8.19.0
+        version: 8.19.0
       zod:
         specifier: ^4.3.6
         version: 4.3.6
@@ -119,7 +135,7 @@ importers:
     dependencies:
       glove-react:
         specifier: ^4.5.0
-        version: 4.5.0(glove-terminals@0.1.0(ws@8.19.0))(react@19.2.4)(ws@8.19.0)
+        version: 4.5.0(glove-terminals@0.1.0(ws@8.19.0))(glove-voice@3.7.4(ws@8.19.0))(react@19.2.4)(ws@8.19.0)
       glove-terminals:
         specifier: ^0.1.0
         version: 0.1.0(ws@8.19.0)
@@ -1903,6 +1919,9 @@ packages:
 
   glove-voice-s2s@0.8.1:
     resolution: {integrity: sha512-GtLGkMU9HN7ECMlbF5XKoHUGmzNMh6NI0nO32vbEruzcdURDhIJ3ZghNioe+Xj9YEGl2gbiStlvZ28iVP+8YtQ==}
+
+  glove-voice@3.7.4:
+    resolution: {integrity: sha512-r+AvL98SKX1Js005OXZ9CU8vcwTJKde9vQNmxEQ+ewYuxMy27R+Vn+wz2WDiwNzca/hVQJi/OU55B7VZ6hAj0w==}
 
   glove-working-environment@0.8.1:
     resolution: {integrity: sha512-RMcgl/zL6S4NbiyNIYrXNA+rQqCw8hwDZKXUQReb1PQt5Le0Yx35QmslJchjy5VW4N5cAHdNOm1586e4BqK2Rg==}
@@ -4847,13 +4866,14 @@ snapshots:
       - glove-mcp
       - ws
 
-  glove-react@4.5.0(glove-terminals@0.1.0(ws@8.19.0))(react@19.2.4)(ws@8.19.0):
+  glove-react@4.5.0(glove-terminals@0.1.0(ws@8.19.0))(glove-voice@3.7.4(ws@8.19.0))(react@19.2.4)(ws@8.19.0):
     dependencies:
       glove-core: 4.13.0(ws@8.19.0)
       react: 19.2.4
       zod: 4.3.6
     optionalDependencies:
       glove-terminals: 0.1.0(ws@8.19.0)
+      glove-voice: 3.7.4(ws@8.19.0)
     transitivePeerDependencies:
       - aws-crt
       - ws
@@ -4909,6 +4929,14 @@ snapshots:
       - aws-crt
       - bufferutil
       - utf-8-validate
+
+  glove-voice@3.7.4(ws@8.19.0):
+    dependencies:
+      eventemitter3: 5.0.4
+      glove-core: 4.14.0(ws@8.19.0)
+    transitivePeerDependencies:
+      - aws-crt
+      - ws
 
   glove-working-environment@0.8.1:
     dependencies:

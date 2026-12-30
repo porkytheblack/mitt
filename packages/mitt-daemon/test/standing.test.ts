@@ -27,8 +27,13 @@ const app: DaemonApp = {
       return tell(instanceId, threadId, news);
     },
     "helper.tell": async (params, { standing }) => {
-      const { threadId, ...news } = params as { threadId?: string; id: string; source: string; content: string };
+      const { threadId, ...news } = params as { threadId?: string; id: string; source: string; content: string; canWait?: boolean };
       return standing.tell("helper", news, threadId);
+    },
+    "helper.begin": async (_params, { standing, emit }) => {
+      const id = await standing.begin("helper");
+      emit({ type: "fixture.begun", conversationId: id, data: { by: "the app" } });
+      return { id };
     },
     "helper.open": async (params, { standing }) => standing.open("helper", (params as { threadId?: string }).threadId),
   },
@@ -170,6 +175,31 @@ describe("the threads of an agent without a project", () => {
     assert.deepEqual(Object.fromEntries(where), { "news-here": threadId, "news-there": "helper-thread" });
     await until("both turns to end", async () => !(await helper()).running);
     await open("helper-thread");
+  });
+
+  test("the app begins one for itself, which the agent doesn't go to, and says so to the clients", async () => {
+    const { threadId } = await helper();
+    const { id } = await client.callApp<{ id: string }>("helper.begin");
+    assert.equal((await helper()).threadId, threadId);
+    await client.callApp("helper.tell", { id: "news-begun", source: "begun", content: "say hello", threadId: id });
+    await ran(id);
+    const [begun] = (await client.foundry.getEvents()).filter(({ type }) => type.endsWith("fixture.begun"));
+    assert.deepEqual(begun?.data, { conversationId: id, by: "the app" });
+  });
+
+  test("what can wait begins no turn, and is read with the next one", async () => {
+    const { id } = await client.callApp<{ id: string }>("helper.begin");
+    const isRead = async () => (await Effect.runPromise(daemon.runtime.data.listEvents!())).find(({ event }) => event.id === "news-waits")!.status === "acknowledged";
+    await client.callApp("helper.tell", { id: "news-waits", source: "waits", content: "it rained", threadId: id, canWait: true });
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    assert.deepEqual([await client.threadRuns(id), await isRead()], [[], false]);
+    const file = join(base, "go-on");
+    await client.foundry.send("helper", id, `hold ${file}`);
+    await until("it to run", async () => (await helper()).running);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await writeFile(file, "");
+    await until("it to be read", isRead);
+    assert.equal((await client.threadRuns(id)).length, 1);
   });
 
   test("news moves its time on, as a message does", async () => {

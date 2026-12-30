@@ -373,8 +373,23 @@ function partner(turn: DemoTurn): DemoStep {
   return steps[called.length] ?? say(lastResult.includes('"status":"error"') ? `It went wrong: ${lastResult.slice(0, 300)}` : "Done.");
 }
 
+/** The agent on a call. What isn't the person's own words reaches it as a note. */
+function voice({ text, called, lastResult }: DemoTurn): DemoStep {
+  const word = /<word-from-mitt>\n([^]*?)\n<\/word-from-mitt>/.exec(text)?.[1];
+  const asked = text.replace(/<note>[^]*?<\/note>|<word-from-mitt>[^]*/g, "").trim();
+  if (!asked && word) return say(`Mitt says: ${word}`);
+  if (!asked || /\bhas just called\b/.test(asked)) return say("Hi, it's me. What can I do for you?");
+  const task = /^ask mitt to (.+)/is.exec(asked)?.[1];
+  if (task) return called.length ? say("I've passed it on.") : { call: "ask_mitt", input: { message: task }, along: "Sure, I'm passing that on." };
+  if (/\b(sessions?|background)\b/i.test(asked)) return called.length ? say(/nothing has been/i.test(lastResult) ? "Nothing is going on right now." : "There is some work going on.") : call("background_work", {});
+  if (/^look up (.+)/i.test(asked)) return called.length ? say("I found something.") : call("web_search", { query: asked.slice("look up ".length) });
+  if (/\b(bye|goodbye)\b/i.test(asked)) return called.length ? say("Bye!") : { call: "hang_up", input: {}, along: "Bye, talk to you soon!" };
+  if (/\bstory\b/i.test(asked)) return say("Once upon a time there was a glove that nobody wore. It lay in a drawer for years. One day it got up and walked away on its fingers. Nobody has seen it since. Some say that it lives by the sea.");
+  return say(`You said: ${asked}`);
+}
+
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, chores, shell, reply, look, deliver, shop, gallery, mistake, expect: expected, attached, outage, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, chores, shell, reply, look, deliver, shop, gallery, mistake, expect: expected, attached, outage, partner, voice,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

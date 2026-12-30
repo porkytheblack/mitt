@@ -5,14 +5,15 @@ import { GO_ON } from "../../src/again.js";
 import { Readings, isAgain, isPerson } from "../../src/events.js";
 import { tellState, type Listener } from "../../src/mcp/say.js";
 import { heardAs, type HeardFrom } from "../../src/partner/others.js";
-import { AGENT_SOURCE, PREFERENCES_SOURCE } from "../../src/protocol.js";
+import { AGENT_SOURCE, CALL_SOURCE, PREFERENCES_SOURCE } from "../../src/protocol.js";
+import { fromCallIn, isAskedOnCall, readAs } from "../../src/voice/report.js";
 import { contextOf, heardMore, hostDaemon, listenerOf, preferencesNow } from "./run-context.js";
 import { isTap } from "./terminals.js";
 
 /*
  * What reaches the agent besides the message that began its turn: how the
  * sessions it gave work get on, what the agents of the person's other profiles
- * write to it, what the person says meanwhile, and that they changed what it
+ * write to it, what the person says meanwhile, here or on a call, and that they changed what it
  * goes by. Foundry has each made ready as the turn takes it.
  */
 
@@ -50,6 +51,10 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     const from = event.metadata as unknown as HeardFrom;
     await heardMore(false, from.count);
     return { say: heardAs(from, String(event.content)) };
+  }
+  if (event.source === CALL_SOURCE) {
+    await heardMore(isAskedOnCall(event));
+    return { say: readAs(fromCallIn(event.metadata), String(event.content)) };
   }
   await heardMore(isPerson(event) || isAgain(event));
   return readings.say(event, isAgain(event) ? GO_ON : event.content);

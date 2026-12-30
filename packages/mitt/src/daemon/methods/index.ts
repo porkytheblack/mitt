@@ -11,6 +11,7 @@ import { resultsMethods } from "./results.js";
 import { sessionMethods } from "./session.js";
 import { setupMethods } from "./setup.js";
 import { suggestionMethods } from "./suggestions.js";
+import { voiceMethods } from "./voice.js";
 
 /** Mitt's own API, for its clients: `POST /daemon/app/<name>`. */
 export const mittMethods: Readonly<Record<string, AppMethod>> = {
@@ -26,4 +27,5 @@ export const mittMethods: Readonly<Record<string, AppMethod>> = {
   ...remotesMethods,
   ...partnerMethods,
   ...profilesMethods,
+  ...voiceMethods,
 };

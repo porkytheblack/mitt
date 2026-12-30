@@ -23,6 +23,8 @@ export interface MediaRequest {
   readonly method?: "GET" | "POST" | "PUT";
   readonly json?: object;
   readonly form?: FormData;
+  /** The header that takes the key, at an address where it isn't the provider's usual one. */
+  readonly keyIn?: string;
   readonly timeoutMs?: number;
   /** Left out for an address the provider gave: only its own API gets the key. */
   readonly withoutKey?: boolean;
@@ -41,7 +43,7 @@ const keyHeader = ({ provider, apiKey }: AbilityModel): Record<string, string> =
 };
 
 /** Sends it, and answers with a response that is one of success. */
-export async function send(model: AbilityModel, { url, method, json, form, timeoutMs = TIMEOUT_MS, withoutKey }: MediaRequest, { signal, fetch: ask = fetch }: Asking): Promise<Response> {
+export async function send(model: AbilityModel, { url, method, json, form, keyIn, timeoutMs = TIMEOUT_MS, withoutKey }: MediaRequest, { signal, fetch: ask = fetch }: Asking): Promise<Response> {
   const name = providerName(model.provider);
   const timeout = AbortSignal.timeout(timeoutMs);
   const body = form ?? (json && JSON.stringify(json));
@@ -49,7 +51,7 @@ export async function send(model: AbilityModel, { url, method, json, form, timeo
   try {
     response = await ask(url, {
       method: method ?? (body ? "POST" : "GET"),
-      headers: { "user-agent": USER_AGENT, ...(json ? { "content-type": "application/json" } : {}), ...(withoutKey ? {} : keyHeader(model)) },
+      headers: { "user-agent": USER_AGENT, ...(json ? { "content-type": "application/json" } : {}), ...(withoutKey ? {} : keyIn && model.apiKey ? { [keyIn]: model.apiKey } : keyHeader(model)) },
       ...(body ? { body } : {}),
       // Followed, a redirect would carry the key to wherever it points.
       redirect: withoutKey ? "follow" : "manual",

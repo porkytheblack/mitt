@@ -3,7 +3,7 @@
 // browser never sees the token, and nobody but the page gets through.
 
 import { readFile } from "node:fs/promises";
-import { request as httpRequest } from "node:http";
+import { STATUS_CODES, request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { join } from "node:path";
 import { pipeline } from "node:stream";
@@ -47,6 +47,19 @@ export function forDaemon(url) {
   const [, profile = FIRST_PROFILE, path] = /^\/api\/(?:p\/([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\/)?mitt(?=\/|$)(.*)$/s.exec(url) ?? [];
   return path === undefined ? undefined : { profile, path: path || "/" };
 }
+
+/**
+ * `…/mitt/voice/<id>`, a call the person has with their agent: the one address
+ * whose connection stays open both ways. What the daemon is asked for it, and
+ * undefined for any other.
+ */
+export function lineFor(url) {
+  const asked = forDaemon(url);
+  return asked && /^\/voice\/[\w-]{1,128}$/.test(asked.path) ? { profile: asked.profile, path: `/daemon/app/line${asked.path}` } : undefined;
+}
+
+/** Why a request may not have such a connection. Browsers always say which page asks for one, so here nothing else will do. */
+export const lineRefusal = (request, port) => refusal(request, port) ?? (request.headers.origin ? undefined : "Only Mitt's page may do this.");
 
 /** The profile there is from the start. The others' things are in `profiles/<id>/` beside its own. */
 export const FIRST_PROFILE = "default";
@@ -132,6 +145,14 @@ export function refusal({ method, headers }, port) {
   return undefined;
 }
 
+/** Whom a request for the daemon goes to, with its token added and what is this server's alone left out. */
+function forwarded(req, { url, token }, path, more = {}) {
+  const headers = { ...req.headers, authorization: `Bearer ${token}` };
+  for (const name of OWN_HEADERS) delete headers[name];
+  const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  return send({ ...urlToHttpOptions(url), path: url.pathname.replace(/\/+$/, "") + path, method: req.method, headers: { ...headers, ...more } });
+}
+
 /**
  * Passes a request on to the daemon and its answer back, both as they come.
  * Rejects when the daemon can't be reached, with nothing answered yet.
@@ -142,12 +163,10 @@ export function refusal({ method, headers }, port) {
  *
  * `marked` gives the headers the browser gets, from those the daemon sent.
  */
-export const passOn = (req, res, { url, token }, path, marked = inert) =>
+export const passOn = (req, res, daemon, path, marked = inert) =>
   new Promise((resolve, reject) => {
-    const headers = { ...req.headers, authorization: `Bearer ${token}` };
-    for (const name of OWN_HEADERS) delete headers[name];
-    const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-    const upstream = send({ ...urlToHttpOptions(url), path: url.pathname.replace(/\/+$/, "") + path, method: req.method, headers }, (answer) => {
+    const upstream = forwarded(req, daemon, path);
+    upstream.on("response", (answer) => {
       res.writeHead(answer.statusCode ?? 502, marked(answer.headers));
       // Broken off on one side, it ends on the other: the page sees that a stream stopped, and asks again.
       pipeline(answer, res, () => resolve());
@@ -165,3 +184,38 @@ export const passOn = (req, res, { url, token }, path, marked = inert) =>
     // Answered before all of a file was there: the browser still sends the rest, which goes nowhere.
     upstream.on("close", () => req.resume());
   });
+
+/**
+ * The same for a connection that stays open both ways. Once the daemon has
+ * taken it, bytes go to and fro as they come, until either side goes. Rejects
+ * when the daemon can't be reached or doesn't take it, with nothing answered.
+ */
+export const joinOn = (req, socket, head, daemon, path) =>
+  new Promise((resolve, reject) => {
+    const upstream = forwarded(req, daemon, path, { connection: "Upgrade", upgrade: req.headers.upgrade ?? "" });
+    upstream.on("error", reject);
+    upstream.on("response", (answer) => {
+      answer.resume();
+      reject(new Error(`The daemon answered ${answer.statusCode}.`));
+    });
+    upstream.on("upgrade", (answer, there, first) => {
+      const lines = Object.entries(answer.headers).filter(([name]) => name === "upgrade" || name.startsWith("sec-websocket-"));
+      socket.write(["HTTP/1.1 101 Switching Protocols", "connection: Upgrade", ...lines.map(([name, value]) => `${name}: ${value}`), "", ""].join("\r\n"));
+      if (first.length) socket.write(first);
+      if (head.length) there.write(head);
+      // Sound comes in small pieces, each wanted at once.
+      for (const end of [socket, there]) end.setNoDelay?.(true);
+      pipeline(socket, there, socket, () => resolve());
+    });
+    socket.on("close", () => {
+      resolve();
+      upstream.destroy();
+    });
+    upstream.end();
+  });
+
+/** Turns down such a request, in words, before it is one. */
+export function turnDown(socket, status, error) {
+  const body = JSON.stringify({ error });
+  socket.end(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\ncontent-type: application/json; charset=utf-8\r\ncontent-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`);
+}

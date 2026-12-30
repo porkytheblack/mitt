@@ -16,7 +16,8 @@ export interface DemoTurn {
 
 export type DemoStep =
   | { readonly say: string }
-  | { readonly call: string; readonly input: Record<string, unknown> };
+  /** `along`: what it says as it calls. */
+  | { readonly call: string; readonly input: Record<string, unknown>; readonly along?: string };
 
 /**
  * A stand-in for a real model, used when no API key is set. The dot and the
@@ -47,7 +48,7 @@ export class DemoModel implements ModelAdapter {
     });
     const message: Message = "say" in step
       ? { sender: "agent", text: step.say }
-      : { sender: "agent", text: "", tool_calls: [{ tool_name: step.call, input_args: step.input, id: `${step.call}-${Date.now()}` }] };
+      : { sender: "agent", text: step.along ?? "", tool_calls: [{ tool_name: step.call, input_args: step.input, id: `${step.call}-${Date.now()}` }] };
     await stream(message, notify);
     return { messages: [message], tokens_in: 1, tokens_out: 1 };
   }

@@ -9,7 +9,7 @@ import { listFolders } from "./folders.js";
 import type { RunHistory } from "./history/index.js";
 import type { Instances } from "./instances.js";
 import type { PluginHost } from "./plugin-host.js";
-import type { FileQuery, TurnStatus } from "./plugin.js";
+import type { DaemonEvent, FileQuery, TurnStatus } from "./plugin.js";
 import { receiveFile } from "./receive-file.js";
 import { ANSWERED, authorized, bodyOf, flagOf, isPath, optionalTextOf, paramsFor, queried, route, targetOf, textOf, type Handler, type Route } from "./routing.js";
 import { markHarmless, serveFile } from "./serve-file.js";
@@ -36,6 +36,7 @@ export interface Services {
   readonly driving: Driving;
   readonly standing: StandingAgents;
   readonly foundry: FoundryServer;
+  readonly emit: (event: DaemonEvent) => void;
   /** What the agents open for the person, in an app that has terminals. */
   readonly terminals?: FoundryTerminals;
   /** The largest body of a call, which may carry what a message does. Everything else is held to 1 MB. */
@@ -84,7 +85,7 @@ async function serve(request: IncomingMessage, response: ServerResponse, service
 }
 
 function daemonRoutes(services: Services): Route[] {
-  const { instances, threads, storage, turns, plugins, standing, callBytes } = services;
+  const { instances, threads, storage, turns, plugins, standing, callBytes, emit } = services;
   const file: Handler = async (request, { method }, signal, response) => {
     markHarmless(response);
     const asked = fileQuery(request);
@@ -177,7 +178,9 @@ function daemonRoutes(services: Services): Route[] {
           configure: (id, change) => standing.configure(id, change),
           open: (id, threadId) => standing.open(id, threadId),
           tell: (id, news, threadId) => standing.tell(id, news, threadId),
+          begin: (id) => standing.begin(id),
         },
+        emit,
         plugin: async <T>(name: string, params: unknown) => (await plugins.call(name, params, signal)) as T,
         file: (name, query) => plugins.file(name, query, signal),
         upload: async <T>(name: string, query: FileQuery, body: Readable) => (await plugins.upload(name, query, body, signal)) as T,

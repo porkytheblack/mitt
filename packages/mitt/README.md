@@ -724,6 +724,37 @@ You set it up under **Personal agent** in the settings on the web page:
 
 Each message and each brief costs what a small turn costs.
 
+### Talking with it
+
+You can also call it. The phone in the conversation begins a call that knows what you two wrote last. You need a key for one of three services, in the settings on the web page or in your config:
+
+| | What it does on a call |
+| --- | --- |
+| ElevenLabs | Scribe hears you and one of ElevenLabs' voices speaks. A quick model of yours thinks in between |
+| OpenAI | GPT-Live hears and speaks at the same time, and has a quick helper that thinks. It costs by the second, for as long as the call is open |
+| Google Gemini | Gemini Live hears, thinks and speaks in one |
+
+```json
+{
+  "providers": { "elevenlabs": { "apiKey": "…" } },
+  "voice": {
+    "use": "elevenlabs",
+    "voices": { "elevenlabs": "George" },
+    "model": "gemini/gemini-3.6-flash"
+  }
+}
+```
+
+All of `"voice"` is optional. `use` says which service when several have a key. `voices` has a voice for each, by its name or id, and `speech` another speech model than the usual one. `model` is what thinks where the service only hears and speaks: by default your [tier](#tiers) `light`, or else a quick model that you have a key for. [Claude Code](#claude-code) takes too long to begin for that. A service is only asked at its own address: one behind a gateway of yours can't be used for calls.
+
+- **Who you talk with is quick, and does little itself.** It answers from what it knows of you, looks at what your sessions are at, and searches the web if you have a [service](#searching-and-research) for that. What takes work it passes on to your agent, and goes on talking. What you said yourself goes along, so your agent can tell it from what the voice made of it, and asks you when the two don't match.
+- **What comes back is told at the next pause**, and is in the conversation in any case. So are the questions that need your yes: nothing is ever allowed by voice.
+- **Speak over it** and it stops. It knows how far you heard it.
+- **You can leave the page.** The call waits half a minute for you to come back. It ends when you hang up or say goodbye, after three minutes without a word, and after half an hour. There is one call at a time.
+- **What was said stays in the conversation**, and your agent reads it with its next turn there. If you were cut off, or your last words had no answer, it looks at once whether something is still to be done.
+
+What the model of a call takes counts with your other costs. What a service takes for hearing and speaking doesn't: that is on its own bill.
+
 ## Profiles
 
 A profile is a Mitt of its own: its own agent with its own name and memory, its own projects and sessions, its own models, keys, kits, skills, services and permissions. Make one for work and one for home, and neither sees the other's things. You begin in one called Personal, which is where everything is that you had before.
@@ -903,7 +934,7 @@ Anything else has to pass on events as they come and files of any size: for ngin
 
 ## What it is made of
 
-Mitt is a Foundry application with two agent definitions, `agents/coder/agent.ts` for the projects and `agents/partner/agent.ts` for [your own agent](#an-agent-of-your-own), hosted by **mitt-daemon** (`packages/mitt-daemon`): one long-running process per user that runs the app's Foundry runtime and serves its API. The daemon knows nothing about Mitt or the work it does. It manages projects, threads and turns, and plugins do the rest:
+Mitt is a Foundry application with three agent definitions, `agents/coder/agent.ts` for the projects, `agents/partner/agent.ts` for [your own agent](#an-agent-of-your-own) and `agents/voice/agent.ts` for [calls](#talking-with-it) with it, hosted by **mitt-daemon** (`packages/mitt-daemon`): one long-running process per user that runs the app's Foundry runtime and serves its API. The daemon knows nothing about Mitt or the work it does. It manages projects, threads and turns, and plugins do the rest:
 
 | Mitt | Daemon | Foundry |
 | --- | --- | --- |
@@ -934,13 +965,15 @@ The coder sees them only through a small host interface (`agents/coder/host.ts`)
 
 The person's own agent is one of the daemon's **standing agents**: an instance without a project, with a thread for each conversation. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells the thread that gave a session work when it is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. In a turn that sent and opened nothing, its last words are its message, unless they are `(nothing)`. What you write is always answered: when a turn ends with nothing you would see, the agent is sent back once for an answer. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
 
+**Calls** are held by another standing agent, each in a thread and a run of its own, which Foundry's `voiceCall` leads. What differs between the services is in `src/voice/speech/`: each is a session of the same kind (an `S2SAdapter`), which says when somebody speaks, how much of a reply was heard and what was said, whether the service does or not. The page's sound comes over a WebSocket that the daemon hands on to a port of the run's, on this computer's loopback; it needs the token like everything else, and the page's server adds that. The two agents hear of each other through Foundry's events, which are kept until they are read: what is passed on is a message in your conversation, and what your agent sends there goes to the call as well. A call's log is a file that only grows. If the daemon stops during one, the run is begun again when it is back, finds the call broken off, and reports what was said.
+
 ### What clients can call
 
 Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`): `POST /daemon/app/<method>` with `{ "params": … }`, or `callApp` on the daemon's client. `projectId` is a project's instance id. Without it a method is about your own setup, everywhere, and nothing of any project is read. A bad parameter answers 400 and a missing thing 404, each with a message to show. The answers' types are in `src/setup/types.ts` and `src/project/user-config.ts`.
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, `tiers`, `abilities`, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays; the same goes for `tiers`, by name, and `abilities`, by id. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, `tiers`, `abilities`, auto mode, `browser`, `sandboxes`, `web`, `voice` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays; the same goes for `tiers`, by name, and `abilities`, by id. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
 | `models.forAbility { ability, provider }` | what one provider has for an [ability](#what-the-main-model-cant-do), with the voices where it says |
@@ -969,6 +1002,8 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `results.find { from }` | results by their session and name, `from: [{ session, result, version? }]`, and the project to go on in, when they say where their code is |
 | `results.handOn { threadId, from }` | gives a session such results, and answers with the texts to put beside the words of the message that tells it, as `beside` |
 | `results.earlier { threadId }` | what the other sessions of its project handed over, the latest first |
+| `voice.get`, `voice.voices { service, query? }` | whether you can [call](#talking-with-it) and with whom, or what is missing, and the call that is on; a service's voices, at most 50 of those that fit |
+| `voice.start { threadId }`, `voice.end { id }`, `voice.calls { threadId }` | begins a call from a conversation and answers where its line is, `/voice/<id>`, for a WebSocket at `/daemon/app/line/voice/<id>`; ends it; the calls of a conversation, with what was said |
 | `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
 
 No answer holds the value of a key, an `env` variable or a header, not even part of one: clients get their names, and whether a key is set. A command, argument or address that looks like it carries a key shows `[redacted]` in its place, and a server saved back that way keeps what it had. Only the trust list has a project's commands whole, because there you decide whether they run.
@@ -1006,6 +1041,8 @@ src/setup/               what extends Mitt, as clients see and change it: skills
                          MCP servers, permissions
 src/partner/             what your own agent goes by and remembers, the agents of your other profiles,
                          and times as you say them
+src/voice/               calls: the services and what hears, thinks and speaks with each (speech/), their voices,
+                         the log of a call, what your own agent is told of it
 src/profiles/            your profiles as files, and their daemons
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
@@ -1023,7 +1060,9 @@ agents/coder/            the definition: prompt, tools, explorer, auto mode, the
                          (joining.ts), files mentioned with @ (mentions.ts), what changed (changes.ts), the host
                          interface, MCP tools, hooks
 agents/partner/          your own agent: prompt, tools, schedules, memory, a turn (run.ts), what reaches it (news.ts),
-                         files from its sessions (files.ts)
+                         files from its sessions (files.ts), what a call is told (on-call.ts)
+agents/voice/            the one you talk with: prompt, tools, a call from beginning to end (run.ts), the page's line
+                         to it (room.ts), when it is over by itself (watch.ts)
 foundry.application.ts   the data adapter and approvals
 ```
 
@@ -1070,6 +1109,13 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 - hearing when the session needs the person and when it is over, also after a restart of the daemon
 - a server put before the person, by it and by sessions, that works once they have added it and signed in
 - reminders, also those that fell due while no daemon ran; what it keeps in mind; its name and the time of the brief
+
+`test/e2e-voice.ts` has calls held through stand-ins for the three services, from the page's line to the person's own agent and back:
+
+- the same call with each: talking, speaking over it, passing something on, hearing what came of it, saying goodbye
+- how it went being read with the next turn, at no cost of its own
+- a key that is refused said in words; a page that goes and comes back, or stays away; a call ended before it was open
+- a daemon that stops in the middle of one, which loses nothing of what was said
 
 `test/e2e-profiles.ts` has two profiles, each with a daemon:
 

@@ -3,7 +3,7 @@
  * demo-scripts.ts): with MITT_DEMO=1, and only then.
  */
 
-const isDemo = (): boolean => process.env.MITT_DEMO === "1";
+export const isDemo = (): boolean => process.env.MITT_DEMO === "1";
 
 /** The script a client's messages ask for in their context: the one it was itself given in its own, else MITT_DEMO_SCRIPT. */
 export function demoContext(own?: Readonly<Record<string, unknown>>): { demo?: string } {
@@ -16,6 +16,9 @@ export function demoOf(context?: Readonly<Record<string, unknown>>): string | un
   if (!isDemo()) return undefined;
   return typeof context?.demo === "string" ? context.demo : process.env.MITT_DEMO_SCRIPT || undefined;
 }
+
+/** The script of the agent on the phone, where a call leaves the thinking to Mitt. */
+export const voiceDemo = (): string | undefined => (isDemo() ? "voice" : undefined);
 
 /** The script of the person's own agent, which has one for all it is asked: the others are for sessions, those it starts too. */
 export const partnerDemo = (): string | undefined => (isDemo() ? "partner" : undefined);

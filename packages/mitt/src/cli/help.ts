@@ -65,6 +65,8 @@ Checks: "checks" in mitt.json; Mitt runs them when a turn changes files and send
   the agent back to fix failures ("verify": { "checks", "rounds" } or false).
 Web: "web": { "services": { exa, parallel, brave, tavily, x: { "apiKey" }, searxng: { "url" } },
   "search": the one web_search asks, "allow": [hosts] } in your config.
+Calls with your own agent: "voice": { "use": elevenlabs, openai or gemini, "voices": { service: voice },
+  "speech": { service: model }, "model" } in your config; the keys under "providers".
 Language servers: "lsp": { "servers": [...] } in your config, besides those installed.
 Auto mode: "auto": { "classifier", "decider", "confidence" } in your config; both
   models default to "model". Credentials, Mitt's config, anything outside the

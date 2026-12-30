@@ -7,7 +7,6 @@ import type { FoundryConfig } from "glove-foundry/config";
 import type { DaemonApp } from "./app.js";
 import { Driving } from "./driving/index.js";
 import { FileEventLog, RunHistory } from "./history/index.js";
-import { serveHands } from "./hands.js";
 import { createHandler } from "./http.js";
 import { Instances } from "./instances.js";
 import { takeLock } from "./lock.js";
@@ -19,6 +18,7 @@ import { daemonPaths, prepareHome, removeInfo, settleToken, writeInfo, type Daem
 import { Storage } from "./storage/index.js";
 import { Threads } from "./threads.js";
 import { Turns } from "./turns.js";
+import { serveLines } from "./upgrades.js";
 
 export interface DaemonOptions {
   /** The daemon's home directory: its token, data and plugin files. */
@@ -142,7 +142,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     const startedAt = new Date().toISOString();
     const server = createServer(
       createHandler(
-        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, storage, foundry, ...(application.terminals ? { terminals: runtime.terminals } : {}), callBytes: messageBytes, log, stop: () => void stop() },
+        { app: options.app.name, appMethods: options.app.methods ?? {}, startedAt, runtime, instances, threads, runs, turns, plugins, driving, standing, storage, foundry, emit, ...(application.terminals ? { terminals: runtime.terminals } : {}), callBytes: messageBytes, log, stop: () => void stop() },
         token,
       ),
     );
@@ -150,7 +150,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     server.requestTimeout = 0;
     const url = await listen(server, host, options.port ?? 0);
     cleanups.push(() => close(server));
-    const lines = serveHands(server, plugins, token);
+    const lines = serveLines(server, { plugins, app: options.app }, token);
     cleanups.push(() => lines.close());
     await writeInfo(paths, { pid: process.pid, url, app: options.app.name, startedAt });
     cleanups.push(() => removeInfo(paths));

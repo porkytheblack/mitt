@@ -12,3 +12,7 @@ ignoredOptionalDependencies:
   - "@anthropic-ai/claude-agent-sdk-linux-x64-musl"
   - "@anthropic-ai/claude-agent-sdk-win32-arm64"
   - "@anthropic-ai/claude-agent-sdk-win32-x64"
+# Of glove-voice, Mitt uses what talks to ElevenLabs. The model that hears speech in a browser stays out (130 MB).
+overrides:
+  "glove-voice>onnxruntime-web": "-"
+  "glove-voice>@ricky0123/vad-web": "-"

@@ -1,5 +1,6 @@
 export type * from "./plugin.js";
 export type { AppCall, AppMethod, ApprovalPlace, ProjectInstance, DaemonApp, JoiningEvent } from "./app.js";
+export type { AppLine, EndedLine } from "./app-line.js";
 export { startDaemon, type Daemon, type DaemonOptions } from "./daemon.js";
 export { THREAD_NEWS, type ApprovalNote, type ThreadNews, type ThreadState, type WaitingApproval, type WaitingTrust } from "./driving/index.js";
 export { InvalidRequestError, NotFoundError, ReservedError } from "./errors.js";
