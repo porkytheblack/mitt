@@ -25,9 +25,9 @@ export class Word {
     this.owed ||= fromPerson;
   }
 
-  /** The agent wrote something. */
-  write(text: string): void {
-    if (!tellsNothing(text)) this.owed = false;
+  /** The agent wrote something. Beside a call it is a word in passing, which doesn't reach them: they wait on. */
+  write(text: string, beside: boolean): void {
+    if (!beside && !tellsNothing(text)) this.owed = false;
   }
 
   /** Keeps count of what the agent writes, and of the terminals it opens: one that is open is in front of the person, as a message is. */
@@ -37,7 +37,10 @@ export class Word {
     agent.addSubscriber({
       record: async (type, data) => {
         if (type === "compaction_start" || type === "compaction_end") summing = type === "compaction_start";
-        if (!summing && (type === "model_response" || type === "model_response_complete")) this.write((data as { readonly text?: string }).text ?? "");
+        if (!summing && (type === "model_response" || type === "model_response_complete")) {
+          const { text = "", tool_calls: calls = [] } = data as { readonly text?: string; readonly tool_calls?: ReadonlyArray<unknown> };
+          this.write(text, calls.length > 0);
+        }
         const { tool_name: tool, result } = data as { readonly tool_name?: string; readonly result?: { readonly status?: string } };
         if (type === "tool_use_result" && tool === OPEN_TERMINAL_TOOL && result?.status === "success") this.tell();
       },

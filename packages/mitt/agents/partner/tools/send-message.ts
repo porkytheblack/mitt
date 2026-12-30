@@ -16,7 +16,7 @@ import type { AnyTool } from "./tool.js";
 export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
   return {
     name: SEND_MESSAGE_TOOL,
-    description: `Sends your user a message in this conversation. They have it at once. It is for a few sentences: facts, numbers, lists and pictures go on a terminal, with ${OPEN_TERMINAL_TOOL}.`,
+    description: `Sends your user a message in this conversation. They have it at once. What you write beside a call instead reaches nobody. It is for a few sentences: facts, numbers, lists and pictures go on a terminal, with ${OPEN_TERMINAL_TOOL}.`,
     inputSchema: z.strictObject({
       text: z.string().trim().min(1).max(8_000).describe("What to say. Markdown works, a little of it, but no tables"),
       session: z.string().min(1).optional().describe("The id of the session it is about, which they can then open from the message"),
