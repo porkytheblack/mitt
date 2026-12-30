@@ -16,6 +16,7 @@
 // The daemon starts this, one for all its projects; `mitt web` opens it.
 
 import { homedir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,7 +52,9 @@ const profiles = values.profiles ?? (values["daemon-home"] ? undefined : mittHom
 const homeOf = (profile) => (profile === FIRST_PROFILE ? daemonHome : profiles && join(profiles, "profiles", profile, "daemon"));
 const dev = values.dev ?? false;
 const { demo, remote } = values;
-const info = { ...(demo ? { demo } : {}), ...(remote ? { remote } : {}), ...(profiles ? { profiles: true } : {}) };
+/** Which build of the page this serves: a page of another one is from before an update. There is none while it is worked on. */
+const build = dev ? undefined : await readFile(join(dir, ".next", "BUILD_ID"), "utf8").then((id) => id.trim(), () => undefined);
+const info = { ...(demo ? { demo } : {}), ...(remote ? { remote } : {}), ...(profiles ? { profiles: true } : {}), ...(build ? { build } : {}) };
 let port = Number(values.port ?? 4151);
 
 function sendJson(res, status, body) {

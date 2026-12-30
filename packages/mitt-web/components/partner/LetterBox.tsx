@@ -4,6 +4,7 @@ import { useImperativeHandle, useRef, type KeyboardEvent, type Ref } from "react
 import type { Attachment } from "@/lib/attachments";
 import type { Unsent } from "@/lib/conversation";
 import { withBack } from "@/lib/drafts";
+import { actionIn, type PageAction } from "@/lib/suggestions";
 import { pastedFiles, useAttachments } from "@/lib/use-attachments";
 import { spotOf, useWriting, type Spot } from "@/lib/writing";
 import { AttachmentList } from "../dock/AttachmentList";
@@ -23,6 +24,8 @@ interface LetterBoxProps {
   readonly draft: string;
   readonly name: string;
   readonly busy: boolean;
+  /** What a `/name` does here, instead of being sent. */
+  readonly actions: ReadonlyArray<PageAction>;
   /** The daemon can take any file as it is. */
   readonly anyFile: boolean;
   readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
@@ -32,7 +35,7 @@ interface LetterBoxProps {
 }
 
 /** Where the person writes to their own agent: words and files, and nothing to set. */
-export function LetterBox({ ref, draft, name, busy, anyFile, onSend, onStop, onWriting }: LetterBoxProps) {
+export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, onStop, onWriting }: LetterBoxProps) {
   const { area, text, now, typed, write } = useWriting(draft);
   const attachments = useAttachments(anyFile);
   const files = useRef<HTMLInputElement>(null);
@@ -55,10 +58,12 @@ export function LetterBox({ ref, draft, name, busy, anyFile, onSend, onStop, onW
   }));
   const send = () => {
     if (!ready) return;
-    onSend(text, attachments.list);
+    const action = actionIn(text, actions);
     write("");
-    attachments.clear();
     onWriting(undefined);
+    if (action) return action.run();
+    onSend(text, attachments.list);
+    attachments.clear();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;

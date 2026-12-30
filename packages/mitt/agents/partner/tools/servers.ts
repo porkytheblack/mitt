@@ -16,6 +16,6 @@ export function partnerServerTools(run: PartnerContext, threadId: string): AnyTo
       return project.id;
     },
     // The card is something for them to look at, as a terminal is.
-    onSuggested: () => void (run.untold = false),
+    onSuggested: () => run.word.tell(),
   }).map((tool) => redacting(tool, redact));
 }

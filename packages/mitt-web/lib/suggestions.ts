@@ -20,6 +20,12 @@ export interface PageAction {
   readonly run: () => void;
 }
 
+/** What the page does for a message that is only a `/name`, written out in full. */
+export function actionIn(text: string, actions: ReadonlyArray<PageAction>): PageAction | undefined {
+  const name = /^\/([\w:-]+)$/.exec(text.trim())?.[1];
+  return name === undefined ? undefined : actions.find((action) => action.name === name);
+}
+
 export interface Suggestion {
   readonly id: string;
   readonly group: "Mitt" | "Commands" | "Skills" | "Agents" | "Files";

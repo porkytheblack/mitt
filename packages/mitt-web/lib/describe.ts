@@ -262,12 +262,21 @@ export function languageOf(path: string): string | undefined {
   return EXTENSIONS[name.split(".").pop()?.toLowerCase() ?? ""];
 }
 
+/** What Foundry and the daemon say of work that was cut off, and what that means to the person. */
+const CUT_OFF: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^Station lease expired/, "This computer slept while Mitt worked, which cut the work off."],
+  [/^The daemon stopped while this ran/, "Mitt was stopped while it worked, which cut the work off."],
+  [/^It ran past its time limit/, "This run reached its time limit and stopped."],
+];
+
 /** Why a run failed, in words: Station's timeout reads as the limit it is. */
 export function describeFailure(error: string | undefined): string {
   const timedOut = error?.match(/^Timed out after (\d+)ms/);
   if (timedOut) {
     const minutes = Math.round(Number(timedOut[1]) / 60_000);
-    return `This run reached its time limit (${minutes} minute${minutes === 1 ? "" : "s"}) and stopped. Ask Mitt to continue and it picks up from here.`;
+    return `This run reached its time limit (${minutes} minute${minutes === 1 ? "" : "s"}) and stopped.`;
   }
+  const known = CUT_OFF.find(([said]) => said.test(error ?? ""));
+  if (known) return known[1];
   return error ? `The run failed: ${error}` : "The run failed.";
 }

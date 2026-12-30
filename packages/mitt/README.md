@@ -103,6 +103,20 @@ Keys, endpoints, the server token and the computers under `"remotes"` may only b
 
 Prompt caching is on; the system prompt is kept stable across a session so it caches.
 
+### Claude Code
+
+If you have [Claude Code](https://claude.com/claude-code), Mitt can run on it: choose one of its models in the model picker, or name one in the config, such as `"model": "claude-code/sonnet"`. `claude-code/default` is the one Claude Code would pick itself.
+
+Mitt uses Claude Code as you are signed in to it on that computer, and has no sign-in, key or endpoint for it. If it says that Claude Code isn't signed in, run `claude` in a terminal and sign in there with `/login`. Anthropic's variables in the environment, such as `ANTHROPIC_API_KEY`, are not passed on to it. `"providers": { "claude-code": { "executable": "/path/to/claude" } }` names the program if Mitt doesn't find it.
+
+Claude Code only thinks: it works with Mitt's tools, under Mitt's permissions, and with none of its own tools, settings or MCP servers. Some things differ from other models:
+
+- It does a whole turn in one go, so a message you send meanwhile is read when the turn is through, not at its next step.
+- What it uses counts towards your Claude plan or account, so Mitt shows tokens and no cost.
+- Claude Code keeps its own copy of the conversation, as it does of yours. Deleting a session in Mitt leaves that copy.
+- Auto mode's reviewer asks the config's `"model"` too. `"auto": { "classifier": "claude-code/haiku" }` gives it a smaller one.
+- It can be a [tier](#tiers) and look at pictures for a [model that can't](#what-the-main-model-cant-do) as any other can, beside models from other providers. All your [profiles](#profiles) use the same sign-in.
+
 ### Changing the model, keys and endpoints
 
 You can edit the file by hand, or let Mitt do it. It keeps what it doesn't change as it was, refuses a change that would make the file invalid, and writes it readable only by you:
@@ -120,7 +134,7 @@ The web front has the same under Settings, at the bottom of the sessions list. A
 
 ### Model lists
 
-`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code says itself which models you have. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
 
 ```json
 {
@@ -134,7 +148,7 @@ Prices are US dollars per million tokens (`input`, `output`, and optionally `cac
 
 Each session can run on its own model and thinking level: `/model` and `/thinking` in the terminal, or the model chip under the message box on the web. Without a choice of its own a session follows the config's `"model"` and `"thinking"`. The choice is kept on the session in the daemon, and Mitt reads it at each run. The session's window, and so where it compacts, comes from its model's list entry.
 
-Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; other OpenAI-format providers `low` to `high` for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
+Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
 
 A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
 
@@ -152,7 +166,7 @@ Work isn't all worth the same model. Under `"tiers"` you say which models [your 
 }
 ```
 
-It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`.
+It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`. One it can't call, for want of a key or a sign-in, it isn't told of. A model of [Claude Code's](#claude-code) has no price by the token: the agent is told that it is on your plan, which has limits.
 
 ```sh
 mitt config tier                                            # those there are
@@ -194,6 +208,20 @@ A model that writes code well may not see, and most make no pictures, videos or 
 ### Cost
 
 After each turn the terminal prints the session's tokens and what they cost at list price; `/cost` breaks it down by model. The web shows it in the session's header, with the breakdown on hover. Mitt keeps a ledger in each session's transcript: requests, input read in full, input read from and written to the provider's cache, and output, by model. Compaction doesn't reset it. A model with no known price is counted but not priced, and named as such.
+
+### When the model can't be reached
+
+A turn waits for its model and tries again, after a second at first and then twice as long each time, up to a minute.
+
+| What is in the way | How long it tries |
+|---|---|
+| this computer has no network | until it has one, and then it goes on at once. A turn ends after four hours in any case |
+| the provider can't be found, though there is a network | about two hours |
+| the provider is busy (429, 503, 529) or fails (408 and other 5xx, a connection that is refused or breaks off) | ten times, about five minutes. A provider that says when to come back is asked again then, after five minutes at most |
+
+A wrong key, a refused request or an account without credit isn't tried again: you are told at once. After the computer slept for a moment, the waits begin again from a second, and a request that was on its way is sent anew. A longer sleep, of more than about 15 seconds, cuts a turn off.
+
+The web and the terminal say what a turn waits for. In the web you see when it tries next, and **Try now** doesn't wait for that. A turn that was cut off, since the provider went on failing, Mitt was stopped or the computer slept, says why at the end of the thread, also when you open it later. **Try again** has it go on from there, without doing again what is done. In the terminal, ask it to continue.
 
 ## Configure
 
@@ -897,7 +925,7 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 
 The coder sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
 
-The person's own agent is one of the daemon's **standing agents**: an instance without a project, with a thread for each conversation. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells the thread that gave a session work when it is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. In a turn that sent and opened nothing, its last words are its message, unless they are `(nothing)`. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
+The person's own agent is one of the daemon's **standing agents**: an instance without a project, with a thread for each conversation. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells the thread that gave a session work when it is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. In a turn that sent and opened nothing, its last words are its message, unless they are `(nothing)`. What you write is always answered: when a turn ends with nothing you would see, the agent is sent back once for an answer. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
 
 ### What clients can call
 

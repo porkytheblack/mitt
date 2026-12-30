@@ -20,5 +20,5 @@ export type { StandingState, StandingThread } from "../standing-agents.js";
 export type { Disk, StorageReport, StoredProject, StoredThread } from "../storage/index.js";
 export { daemonPaths, readInfo, type DaemonPaths } from "../state.js";
 export { terminalAddress } from "../terminal-address.js";
-export { findExecutable } from "../which.js";
+export { findExecutable, findProgram } from "../which.js";
 export { ensureDaemon, stopDaemon, type DaemonLaunch, type StoppedDaemon } from "./process.js";

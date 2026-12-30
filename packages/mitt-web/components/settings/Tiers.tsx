@@ -81,6 +81,10 @@ export function Tiers({ config, known, change }: { config: ConfigView; known: Re
   const [step, setStep] = useState<Step>("tier");
   const direction = useDirection(step, STEPS);
   const { busy, problem, setProblem, run } = useSaving();
+  const from = (model: string) => {
+    const id = model.slice(0, model.indexOf("/"));
+    return `from ${config.providers.find((provider) => provider.id === id)?.name ?? id}`;
+  };
   const names = [...Object.keys(usualTiers), ...tiers.map((tier) => tier.name).filter((one) => !(one in usualTiers))];
   const find = (which: string) => tiers.find((tier) => tier.name === which);
   const tier = find(name);
@@ -120,7 +124,7 @@ export function Tiers({ config, known, change }: { config: ConfigView; known: Re
                 {its ? (
                   <>
                     <span className="role-name">{info?.name ?? bareModel(its.model)}</span>
-                    <span className="role-price">{info?.pricing ? priceText(info.pricing) : `from ${its.model.slice(0, its.model.indexOf("/"))}`}</span>
+                    <span className="role-price">{info?.pricing ? priceText(info.pricing) : from(its.model)}</span>
                   </>
                 ) : (
                   "Choose a model"
@@ -161,7 +165,7 @@ export function Tiers({ config, known, change }: { config: ConfigView; known: Re
             <button type="button" className="choice model-now" onClick={() => setStep("models")}>
               <span className="choice-text">
                 <span className="choice-name">{model?.name ?? bareModel(tier.model)}</span>
-                {model ? <ModelFacts model={model} /> : <span className="choice-about">{tier.problem ?? `from ${tier.model.slice(0, tier.model.indexOf("/"))}`}</span>}
+                {model ? <ModelFacts model={model} /> : <span className="choice-about">{tier.problem ?? from(tier.model)}</span>}
               </span>
               <span className="model-change">Change</span>
               <Icon name="forward" />

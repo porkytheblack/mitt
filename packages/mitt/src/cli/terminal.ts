@@ -2,7 +2,7 @@ import { counted, plain, sizeOf, type WaitingApproval } from "mitt-daemon/client
 import type { MachineInfo, ThreadProgress } from "mitt-daemon/plugins/machines";
 import type { Output } from "mitt-daemon/plugins/outputs";
 import type { ToolEnd, ToolStart } from "../client/turn.js";
-import { SUGGEST_SERVER_TOOL, parseMcpToolName, type ChecksEvent, type ResultsEvent, type ReviewEvent, type SuggestedServer } from "../protocol.js";
+import { SUGGEST_SERVER_TOOL, parseMcpToolName, type ChecksEvent, type ModelTrouble, type ResultsEvent, type ReviewEvent, type SuggestedServer } from "../protocol.js";
 
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const paint = (code: string) => (text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text);
@@ -41,8 +41,19 @@ export function describeFailure(error: string | undefined): string {
   if (timedOut) {
     return `This run reached its time limit (${counted(Math.round(Number(timedOut[1]) / 60_000), "minute")}) and stopped. Ask Mitt to continue and it picks up from here.`;
   }
+  if (error?.startsWith("Station lease expired")) return "This computer slept while Mitt worked, which ended the run. Ask Mitt to continue and it picks up from here.";
   return error ?? "The run failed.";
 }
+
+const WAITS: Readonly<Record<ModelTrouble, string>> = {
+  offline: "this computer is offline; Mitt goes on once it has a network",
+  unreachable: "the model's provider can't be reached; trying again",
+  busy: "the model's provider is busy; trying again",
+  failing: "the model's provider isn't answering; trying again",
+};
+
+/** What a turn waits for when it can't reach its model. */
+export const describeWait = (trouble: ModelTrouble): string => WAITS[trouble];
 
 /** One line for a tool call: its name and the argument that says what it touches. */
 export function describeTool(name: string, input: unknown): string {

@@ -1,9 +1,14 @@
 import { useReadSkill } from "glove-core";
 import { defineAgent } from "glove-foundry";
+import { patienceOf } from "../../src/again.js";
 import { demoOf } from "../../src/models/demo.js";
+import { agentModel } from "../../src/models/agent-model.js";
+import { inItsOwnClaudeCode, useClaudeCode } from "../../src/models/claude-code/model.js";
 import { DEFAULT_COMPACT_AT, contextBudget, mittModel } from "../../src/models/index.js";
 import { withEyes } from "../../src/models/media/sight.js";
+import { PatientModel } from "../../src/models/patience.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
+import { agentsComputer } from "../../src/project/computer.js";
 import { lookForNeeds } from "../../src/project/kits/needs.js";
 import { mcpAllowed } from "../../src/project/plugins.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
@@ -46,13 +51,14 @@ export default defineAgent({
   model: async (_agent, ctx) => {
     const run = await runContext(ctx);
     const demo = demoOf(ctx.request.context);
+    const patience = patienceOf(ctx.runId, ctx.controls.emit);
     if (demo) {
       meterConversation(ctx.conversationId, { model: `demo/${demo}`, cachedInInput: true });
-      return mittModel(run.config, demo);
+      return new PatientModel(mittModel(run.config, demo), patience);
     }
     const session = await sessionModel(run.config, await run.live.get(), ctx.controls.signal);
     meterConversation(ctx.conversationId, { model: session.id, cachedInInput: cachedInInput(session.provider) });
-    const model = mittModel(run.config, undefined, { model: session.id, thinking: session.thinking, info: session.info });
+    const model = await agentModel(run.config, session, { conversationId: ctx.conversationId, patience, folder: run.ws.computer === agentsComputer ? run.ws.root : undefined });
     const eyes = await run.eyes();
     return eyes ? withEyes(model, eyes) : model;
   },
@@ -106,7 +112,7 @@ export default defineAgent({
     const own = (await ownTools(run)).filter((tool) => !writes.has(tool.name));
     const tools = guardedTools(own, run, ctx, ctx.controls.signal);
     const subagents = [...(hasExplorer(run.catalogue) ? [explorer(run.places, run.redact)] : []), ...pluginSubagents(run.catalogue, run.ws, tools)];
-    return subagents.map((subagent) => run.stoppable.subagent(subagent));
+    return subagents.map((subagent) => run.stoppable.subagent(inItsOwnClaudeCode(subagent)));
   },
   contextProviders: async (_agent, ctx) => {
     const { ws, results, background } = await runContext(ctx);
@@ -146,6 +152,7 @@ export default defineAgent({
     ctx.onCleanup(() => run.close());
     // view_image's images reach the next model call through the viewer.
     viewer.mount(agent);
+    useClaudeCode(agent);
     run.stoppable.watch(agent);
     // A server the person adds meanwhile brings its tools into the turn.
     const { signal, request } = ctx;

@@ -1,7 +1,7 @@
-import { providers } from "glove-core/models/providers";
 import { modelCatalogue, type ModelInfo, type ProviderModels } from "../models/catalogue.js";
 import { formatCost, type SessionUsage } from "../models/cost.js";
 import { thinkingLevels } from "../models/index.js";
+import { CLAUDE_CODE, providers } from "../models/providers.js";
 import { Thinking, readUserConfig } from "../project/config.js";
 import { configView, updateUserConfig, type ConfigView, type ProviderView } from "../project/user-config.js";
 import { ROLES_HELP, abilityCommand, printAbilities, printTiers, tierCommand } from "./model-roles.js";
@@ -64,6 +64,8 @@ export function usageLine(usage: SessionUsage): string {
   return `${formatTokens(usage.tokens)} tokens${cost ? ` · ${cost}${listed}` : ""}${unpriced}`;
 }
 
+const signInText = ({ state, help }: NonNullable<ProviderView["signIn"]>): string => (state === "ready" ? green("signed in") : dim(help ?? state));
+
 function printView(view: ConfigView): void {
   print(`${bold("Config")} ${dim(view.file)}\n`);
   print(`  model     ${view.model ?? dim("(not set)")}${view.chosen && view.chosen !== view.model ? dim(` → sessions use ${view.chosen}`) : ""}\n`);
@@ -72,7 +74,7 @@ function printView(view: ConfigView): void {
   print(`  kit       ${view.kit ?? dim("coding")}${dim(" (mitt kits)")}\n`);
   print(`  ${bold("Providers")}\n`);
   for (const provider of view.providers) {
-    const key = provider.keyField === null ? dim("no key needed") : provider.keySet ? green("key set") : dim("no key");
+    const key = provider.signIn ? signInText(provider.signIn) : provider.keyField === null ? dim("no key needed") : provider.keySet ? green("key set") : dim("no key");
     const endpoint = provider.baseURL ? ` · ${provider.baseURL}` : "";
     print(`    ${provider.id.padEnd(11)} ${key}${dim(endpoint)}\n`);
   }
@@ -216,6 +218,7 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
     }
     case "key": {
       const { id, name, keyField: field } = await anyProvider(first);
+      if (id === CLAUDE_CODE) throw new Error("Claude Code takes no key here: it is used as you are signed in to it. Run `claude` in a terminal to sign in.");
       if (!field) throw new Error(`${name} needs no key.`);
       const key = await readSecret(`${name} ${field} (hidden): `);
       if (!key) throw new Error("No key given; nothing changed.");
@@ -226,6 +229,7 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
     case "endpoint": {
       const { id, name, defaultBaseURL } = await anyProvider(first);
       if (!second) throw new Error("mitt config endpoint <provider> <url|default>");
+      if (id === CLAUDE_CODE) throw new Error("Claude Code has no endpoint to set: it is the program on this computer.");
       await updateUserConfig({ provider: { id, baseURL: second === "default" ? null : second } });
       print(`${name}: ${second === "default" ? `the default endpoint (${defaultBaseURL || "none"})` : second}\n`);
       return 0;

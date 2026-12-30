@@ -6,8 +6,9 @@ import type { EventHub } from "./hub";
 import type { RunMark } from "./placement";
 import { Reports } from "./reports";
 import type { Expectation } from "./results";
-import { applyEvents, fromTranscript, waitingLast, withApprovals, type Item, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
+import { applyEvents, fromTranscript, waitingLast, withApprovals, type Item, type NoteItem, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
 import { begun, cameLate, isOurs, joinedFrom, leftOver, refusedIn, settled, settledBy, withMessageOf, withUnread } from "./waiting";
+import { cutOff, waitAfter, type ModelWait } from "./waits";
 import { ACTIVE, MODE_SETTING, TERMINAL_EVENTS, type Approval, type ContentPart, type MittEvent, type ListedSession, type Mode, type Run, type Settings, type Transcript, type Usage, type Workplace } from "./types";
 
 /** Events handled the moment they arrive, not at the next frame: an approval the person allowed is answered at once. */
@@ -31,6 +32,8 @@ export interface ConversationState {
   readonly running: boolean;
   /** A tool call waits for the person. */
   readonly waiting: boolean;
+  /** The work waits for its model, which can't be reached. */
+  readonly wait?: ModelWait;
   /** How full the context was at the latest model request. */
   readonly tokenCount?: number;
   readonly usage?: Usage;
@@ -100,6 +103,9 @@ function endOf(outcome: MittEvent | Run): Pick<Run, "output" | "error"> & { read
   const { error, output } = outcome.data;
   return { status: outcome.type.slice("run.".length), output: parsed(output), ...(typeof error === "string" ? { error } : {}) };
 }
+
+/** Says that a run didn't get to its end. `again`: it can go on. */
+const failureOf = (runId: string, why: string | undefined, again: boolean): NoteItem => ({ kind: "note", key: `n:${runId}`, tone: "error", text: describeFailure(why), ...(again ? { again } : {}) });
 
 /** An event's output is an object, or one written as text. */
 function parsed(output: unknown): Run["output"] {
@@ -215,6 +221,9 @@ export class ConversationController {
         const followed = ACTIVE.has(run.status) ? undefined : this.followed.get(run.id);
         if (followed) await this.finish(followed, run);
       }
+      const cut = this.sending.size === 0 ? cutOff(mine) : undefined;
+      // One that hadn't read its message has nothing to go on with: what was written is in the composer again.
+      if (cut) this.notes = [failureOf(cut.id, cut.error, !cut.message || transcript.messages.some(({ sender, text }) => sender === "user" && text.includes(cut.message!)))];
       this.set({ ...this.stored(transcript, approvals), marks: this.reports.marks, loading: false, error: undefined });
       void this.loadRunEvents(mine);
       const active = mine.filter((run) => ACTIVE.has(run.status)).sort((a, b) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
@@ -358,13 +367,14 @@ export class ConversationController {
     this.pending = [];
     // Messages sent into the work stay below it until Mitt reads them;
     // what it does after that goes under them, as the transcript will have it.
-    let { items } = this.state;
+    let { items, wait } = this.state;
     let batch: MittEvent[] = [];
     const apply = () => {
       if (batch.length) items = applyEvents(items, batch);
       batch = [];
     };
     for (const event of events) {
+      wait = waitAfter(wait, event);
       if (event.type === "agent.event_received") items = joinedFrom(items, event.data);
       const now = settledBy(event);
       if (now) {
@@ -374,7 +384,7 @@ export class ConversationController {
       batch.push(event);
     }
     apply();
-    this.set({ items });
+    this.set({ items, wait });
     for (const call of this.allowances.among(items)) void this.decide(call, "approve");
   }
 
@@ -383,10 +393,11 @@ export class ConversationController {
     followed.stop();
     this.followed.delete(followed.runId);
     const { status, output, error } = endOf(outcome);
+    if (this.state.wait?.runId === followed.runId) this.set({ wait: undefined });
     if (status !== "completed") this.takeBack(followed, status === "cancelled");
     if (status === "failed" || status === "timeout") {
       const why = error || (await api.run(followed.runId).then((run) => run.error, () => undefined));
-      this.notes = [{ kind: "note", key: `n:${followed.runId}`, tone: "error", text: describeFailure(why) }];
+      this.notes = [failureOf(followed.runId, why, followed.hasRead || followed.late || !followed.userKey)];
     } else if (status === "cancelled") {
       this.notes = [{ kind: "note", key: `n:${followed.runId}`, tone: "quiet", text: "Stopped." }];
     } else if (output?.status === "suspended") {
@@ -541,6 +552,19 @@ export class ConversationController {
     } catch (error) {
       this.setApprovals(asked, "pending");
       this.complain("Couldn't stop", error);
+    }
+  }
+
+  /** Has work that waits for its model try at once, and work that was cut off go on. */
+  async again(): Promise<void> {
+    const { id, wait } = this.state;
+    if (!id) return;
+    this.set({ items: this.withoutNotes(), ...(wait ? { wait: { ...wait, until: 0 } } : {}) });
+    try {
+      const { runId } = await api.again(this.agentId, id);
+      if (runId && !this.followed.has(runId)) await this.follow(await api.run(runId), false);
+    } catch (error) {
+      this.complain("Couldn't try again", error);
     }
   }
 

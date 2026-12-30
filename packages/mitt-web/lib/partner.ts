@@ -17,7 +17,8 @@ import { isTurnNews, type ListedSession, type Thinking } from "./types";
 // The person's own agent. Of a conversation with it the page shows what the two
 // of them say to each other: the person's messages, what the agent sent them,
 // and what it opened for them. When a turn had neither of these, its last words
-// are its message. The rest is that it is busy. The person can begin a new
+// are its message, and what the person says is never left without an answer that
+// it wrote. The rest is that it is busy. The person can begin a new
 // conversation; what it remembers, its reminders and its sessions are the same
 // in all of them.
 
@@ -27,10 +28,12 @@ const SEND_MESSAGE = "send_message";
 const OPEN_TERMINAL = "glove_terminal_open";
 const MESSAGE_AGENT = "message_agent";
 /** Its last words in a turn that the person needn't know of. */
-const NOTHING_TO_TELL = /^\(?nothing\)?\.?$/i;
+const NOTHING_TO_TELL = /^(?:\(?nothing\)?\.?)?$/i;
 /** The notes that send it back within a turn, for want of an answer or for a link that leads nowhere. Any other begins one. */
 const UNANSWERED = "unanswered";
 const DEAD_LINK = "dead-link";
+/** The note that the person asked it to try again, which begins a turn as a message would. */
+const AGAIN = "again";
 
 /** One of the conversations with it. */
 export interface PartnerThread {
@@ -202,27 +205,50 @@ function lettersBy(tool: ToolItem): Letter[] {
   return tool.name === OPEN_TERMINAL ? openedBy(tool) : sentBy(tool);
 }
 
-/** The last words of every turn that put nothing before the person: those are its message, so none is lost for not being sent. */
+/** What the person wrote themselves, not what the agent was told of its sessions or had put on the clock. */
+const isTheirs = ({ event, indirect }: UserItem): boolean => !event && !indirect;
+/** Whether they wait for an answer to it, as they do to what they chose on a terminal. */
+const isAsked = (item: UserItem): boolean => isTheirs(item) || item.tap === true;
+
+/**
+ * The last words of every turn that put nothing before the person: those are
+ * its message, so none is lost for not being sent. One that answers the person
+ * and ends without a word for them has the last thing it wrote on the way.
+ */
 function lastWordsOf(items: ReadonlyArray<Item>, running: boolean): ReadonlySet<Item> {
   const found = new Set<Item>();
+  /** The person said something, and has had nothing since. */
+  let asked = false;
   let told = false;
+  /** What it wrote after all it did. */
   let words: TextItem | undefined;
+  /** What it wrote last, whatever it did then. */
+  let written: TextItem | undefined;
   /** What it had said before it was asked for an answer, which it had given. */
   let answer: TextItem | undefined;
   const end = () => {
-    const last = answer ?? words;
-    if (!told && last && !NOTHING_TO_TELL.test(last.text.trim())) found.add(last);
+    const last = answer ?? words ?? (asked ? written : undefined);
+    if (!told && last) found.add(last);
+    asked &&= !told && !last;
     told = false;
-    words = answer = undefined;
+    words = written = answer = undefined;
   };
   for (const item of items) {
-    if (item.kind === "text") words = item;
-    else if (item.kind === "tool") {
+    if (item.kind === "text") {
+      words = NOTHING_TO_TELL.test(item.text.trim()) ? undefined : item;
+      written = words ?? written;
+    } else if (item.kind === "tool") {
       words = undefined;
       told ||= lettersBy(item).length > 0;
     } else if (item.kind === "mitt-note" && item.note.kind === UNANSWERED) answer ??= words;
-    else if (item.kind === "mitt-note" && item.note.kind === DEAD_LINK) words = undefined;
-    else if (item.kind === "mitt-note" || (item.kind === "user" && !isWaiting(item))) end();
+    else if (item.kind === "mitt-note" && item.note.kind === DEAD_LINK) words = written = undefined;
+    else if (item.kind === "mitt-note") {
+      end();
+      asked ||= item.note.kind === AGAIN;
+    } else if (item.kind === "user" && !isWaiting(item)) {
+      end();
+      asked ||= isAsked(item);
+    }
   }
   // Until the turn is over there may be more to come.
   if (!running) end();
@@ -250,7 +276,7 @@ export function lettersOf(items: ReadonlyArray<Item>, running = false): Letter[]
     if (item.kind === "note") return [{ kind: "note", key: item.key, item }];
     if (item.kind !== "user" || item.indirect) return [];
     // What it was told of its sessions, or put on the clock itself, isn't the person's.
-    return item.event ? heardIn(item) : [{ kind: "said", key: item.key, item }];
+    return isTheirs(item) ? [{ kind: "said", key: item.key, item }] : heardIn(item);
   });
 }
 
@@ -291,6 +317,7 @@ const DOING: Readonly<Record<string, string>> = {
 /** What it is at, for as long as it is busy. */
 export function doingOf(items: ReadonlyArray<Item>): string {
   const last = items[items.length - 1];
+  if (last?.kind === "notice" && last.notice.kind === "retry") return "Trying to reach its model again";
   return (last?.kind === "tool" && !last.result && DOING[last.name]) || "Thinking";
 }
 
@@ -351,6 +378,8 @@ export interface Partner {
   readonly open: (threadId?: string) => void;
   readonly send: (text: string, attachments: ReadonlyArray<Attachment>) => void;
   readonly stop: () => void;
+  /** Has it try again: now, if it waits for its model, or where it was cut off. */
+  readonly again: () => void;
   /** How what it opened is read and answered. */
   readonly terminals: typeof fetch;
   readonly change: (change: PartnerChange) => Promise<void>;
@@ -428,6 +457,7 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
       if (controller.current?.id) void controller.current.send(text, "build", { attachments, keep: true });
     }, [controller]),
     stop: useCallback(() => void controller.current?.stop(), [controller]),
+    again: useCallback(() => void controller.current?.again(), [controller]),
     terminals: useMemo(() => terminalFetch(hub), [hub]),
     change: useCallback(async (change) => setView(await api.setPartner(change)), []),
   };

@@ -1,8 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { providers, type ProviderDef } from "glove-core/models/providers";
 import type { MittConfig, ModelPricing, ProviderSettings } from "../project/config.js";
 import { mittHome } from "../state/paths.js";
+import { CLAUDE_CODE_HELP, claudeCodeState } from "./claude-code/here.js";
+import { claudeCodeModels } from "./claude-code/list.js";
+import { CLAUDE_CODE, providers, type ProviderDef } from "./providers.js";
 
 /**
  * What Mitt knows of the models a provider offers: their names from the
@@ -37,7 +39,7 @@ export interface ProviderModels {
   readonly models: ReadonlyArray<ModelInfo>;
   /** When the provider's list was read. */
   readonly fetchedAt?: string;
-  /** Why it couldn't be read; the models are then the ones Mitt knows of. */
+  /** Why it couldn't be read; the models are then the ones Mitt knows of, or none if nobody is signed in there. */
   readonly problem?: string;
 }
 
@@ -51,6 +53,7 @@ const OPENROUTER_MODELS = "https://openrouter.ai/api/v1/models";
 const OPENROUTER_PREFIX: Readonly<Record<string, string>> = {
   mimo: "xiaomi",
   anthropic: "anthropic",
+  [CLAUDE_CODE]: "anthropic",
   openai: "openai",
   gemini: "google",
   minimax: "minimax",
@@ -64,6 +67,8 @@ const NOT_CHAT = /(^|[-_./])(tts|asr|whisper|embed|embedding|embeddings|moderati
 /** A model as a provider's or OpenRouter's list describes it, in either shape they use. */
 interface Listed {
   readonly id: string;
+  /** The model behind a name such as Claude Code's `sonnet`. */
+  readonly resolved?: string;
   readonly name?: string;
   readonly display_name?: string;
   readonly context_length?: number;
@@ -124,7 +129,9 @@ async function fetchList(url: string, headers: Record<string, string>, signal?: 
 }
 
 /** A provider's own model list. Keys go only to the provider's endpoint. */
-async function fetchProviderList(def: ProviderDef, settings: ProviderSettings, signal?: AbortSignal): Promise<Listed[]> {
+async function fetchProviderList(config: MittConfig, def: ProviderDef, signal?: AbortSignal): Promise<Listed[]> {
+  if (def.format === CLAUDE_CODE) return claudeCodeModels(config, signal);
+  const settings: ProviderSettings = config.providers?.[def.id] ?? {};
   if (def.format === "bedrock") return def.models.map((id) => ({ id }));
   const base = (settings.baseURL ?? def.baseURL).replace(/\/+$/, "");
   if (!base) return def.models.map((id) => ({ id }));
@@ -203,16 +210,17 @@ function referenceFor(provider: string, model: string, reference: ReadonlyArray<
 export function modelOf(config: MittConfig, provider: string, listed: Listed, reference: ReadonlyArray<Listed>): ModelInfo {
   const own = describe(listed);
   const fromProvider = provider === "openrouter";
-  const ref = fromProvider ? undefined : referenceFor(provider, listed.id, reference);
+  const ref = fromProvider ? undefined : referenceFor(provider, listed.resolved ?? listed.id, reference);
   const borrowed = ref ? describe(ref) : {};
   const set = config.models?.[`${provider}/${listed.id}`] ?? config.models?.[listed.id];
-  const pricing = set?.pricing ?? own.pricing ?? borrowed.pricing;
+  // What Claude Code uses is on the person's plan there, and has no price here.
+  const pricing = provider === CLAUDE_CODE ? undefined : set?.pricing ?? own.pricing ?? borrowed.pricing;
   const pricingSource = set?.pricing ? "config" : own.pricing ? "provider" : borrowed.pricing ? "openrouter" : undefined;
   const contextWindow = set?.contextWindow ?? own.contextWindow ?? borrowed.contextWindow;
   const maxOutput = set?.maxOutput ?? own.maxOutput ?? borrowed.maxOutput;
   const thinking = set?.thinking ?? own.thinking ?? borrowed.thinking;
   const images = own.images ?? borrowed.images;
-  const name = own.name ?? borrowed.name;
+  const name = own.name ?? (provider === CLAUDE_CODE ? undefined : borrowed.name);
   return {
     id: `${provider}/${listed.id}`,
     provider,
@@ -240,16 +248,23 @@ export interface CatalogueOptions {
   readonly signal?: AbortSignal;
 }
 
+/** Claude Code's models, or what to do to have them; nothing where it isn't installed. */
+async function claudeCodeProvider(config: MittConfig, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels | undefined> {
+  const state = await claudeCodeState(config);
+  if (state === "ready") return providerModels(config, CLAUDE_CODE, reference, options);
+  if (state === "missing" && !options.provider && !config.model?.startsWith(`${CLAUDE_CODE}/`)) return undefined;
+  return { provider: CLAUDE_CODE, name: providers[CLAUDE_CODE]!.name, models: [], problem: CLAUDE_CODE_HELP[state] };
+}
+
 /** One provider's models, from its cached list while it is fresh. */
 async function providerModels(config: MittConfig, id: string, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels> {
   const def = providers[id]!;
-  const settings = config.providers?.[id] ?? {};
   const cached = await readCache(id);
   let list = cached;
   let problem: string | undefined;
   if (options.refresh || !fresh(cached)) {
     try {
-      list = await writeCache(id, await fetchProviderList(def, settings, options.signal));
+      list = await writeCache(id, await fetchProviderList(config, def, options.signal));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -260,7 +275,8 @@ async function providerModels(config: MittConfig, id: string, reference: Readonl
   const named = [config.model, ...Object.values(config.tiers ?? {}).map(({ model }) => model), config.abilities?.vision?.model];
   for (const chosen of new Set(named.flatMap((model) => (model?.startsWith(`${id}/`) ? [model.slice(id.length + 1)] : []))))
     if (!models.some((model) => model.model === chosen)) models.unshift(modelOf(config, id, { id: chosen }, reference));
-  models.sort((a, b) => a.model.localeCompare(b.model));
+  // Claude Code's come in an order of their own, the ones it recommends first.
+  if (id !== CLAUDE_CODE) models.sort((a, b) => a.model.localeCompare(b.model));
   return {
     provider: id,
     name: def.name,
@@ -272,10 +288,13 @@ async function providerModels(config: MittConfig, id: string, reference: Readonl
 
 /** The models of every provider the config can call, or of one. */
 export async function modelCatalogue(config: MittConfig, options: CatalogueOptions = {}): Promise<ProviderModels[]> {
-  const ids = Object.keys(providers).filter((id) =>
-    (options.provider ? id === options.provider : true) && usableProvider(providers[id]!, config.providers?.[id]));
+  const asked = Object.keys(providers).filter((id) => (options.provider ? id === options.provider : true));
   const reference = await openRouterReference(options.refresh ?? false, options.signal);
-  return Promise.all(ids.map((id) => providerModels(config, id, reference, options)));
+  const lists = await Promise.all(asked.map((id) => {
+    if (id === CLAUDE_CODE) return claudeCodeProvider(config, reference, options);
+    return usableProvider(providers[id]!, config.providers?.[id]) ? providerModels(config, id, reference, options) : undefined;
+  }));
+  return lists.filter((list) => list !== undefined);
 }
 
 /**
@@ -287,7 +306,7 @@ export async function modelInfo(config: MittConfig, provider: string, model: str
     const def = providers[provider];
     if (!def) return modelOf(config, provider, { id: model }, []);
     const reference = await openRouterReference(false, signal);
-    if (provider === "openrouter") {
+    if (provider === "openrouter" || provider === CLAUDE_CODE) {
       const listed = (await providerModels(config, provider, reference, { ...(signal ? { signal } : {}) })).models.find((entry) => entry.model === model);
       if (listed) return listed;
     }

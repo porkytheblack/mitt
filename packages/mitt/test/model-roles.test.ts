@@ -58,7 +58,8 @@ describe("tiers", () => {
     const tiers = await knownTiers(config);
     assert.deepEqual(tiers.map(({ name, model, thinking, about }) => [name, model, thinking, about]), [["light", "ollama/small", "off", "names"], ["standard", "ollama/free", undefined, "everyday work: a feature, a fix, a document"]], "one without a key is left out");
     assert.deepEqual(tiers.map(priceOf), ["$0.10 in and $0.40 out per million tokens", "free"]);
-    assert.equal(priceOf({}), "price not known");
+    assert.equal(priceOf({ model: "ollama/other" }), "price not known");
+    assert.match(priceOf({ model: "claude-code/opus" }), /Claude plan/);
   });
 
   test("their models are listed though the provider's list leaves them out", async () => {

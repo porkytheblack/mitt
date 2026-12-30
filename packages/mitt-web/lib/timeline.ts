@@ -29,6 +29,8 @@ export interface UserItem {
   readonly files?: ReadonlyArray<Attachment>;
   /** Not typed by the person: events Foundry handed the agent (an approval answered late). */
   readonly event?: boolean;
+  /** An event that is the person's doing: they answered a terminal, or tapped something on it. */
+  readonly tap?: boolean;
   /** How a run says it began, when no message of the person's own began it: what it says may be from anyone. */
   readonly indirect?: boolean;
 }
@@ -68,6 +70,8 @@ export interface NoteItem {
   readonly key: string;
   readonly tone: "error" | "quiet";
   readonly text: string;
+  /** Work was cut off that can go on. */
+  readonly again?: boolean;
 }
 /** Something Mitt reported as it happened (checks, a retry, a hook): only the live stream has these. */
 export interface NoticeItem {
@@ -124,6 +128,9 @@ function eventsText(text: string): string | undefined {
   return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
+/** Whether one of the events is what the person did on a terminal. */
+const holdsTap = (text: string): boolean => /<event\b[^>]* source="foundry:terminal"/.test(text);
+
 /** Glove keeps `[invoked_extension__skill_name]` where the person typed `/name`. */
 function slashText(text: string): string {
   return text.replace(/\[invoked_extension__(?:skill|hook)_([\w:-]+)\]/g, "/$1");
@@ -136,7 +143,7 @@ function slashText(text: string): string {
  */
 export function messageItem(key: string, message: string, parts: ReadonlyArray<ContentPart> = []): { readonly item?: UserItem; readonly notes: ReadonlyArray<MittNote> } {
   const events = eventsText(message);
-  if (events !== undefined) return { item: { kind: "user", key, text: events, event: true }, notes: [] };
+  if (events !== undefined) return { item: { kind: "user", key, text: events, event: true, ...(holdsTap(message) ? { tap: true } : {}) }, notes: [] };
   const { text: own, notes } = splitNotes(message);
   const { text, attachments } = splitAttachments(slashText(own));
   const images = parts.flatMap((part) => (part.type === "image" && part.source?.type === "base64" && part.source.data ? [`data:${part.source.media_type};base64,${part.source.data}`] : []));

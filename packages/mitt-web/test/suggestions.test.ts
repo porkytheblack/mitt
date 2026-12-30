@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { slashSuggestions, type PageAction } from "../lib/suggestions";
+import { actionIn, slashSuggestions, type PageAction } from "../lib/suggestions";
 import type { SlashCommand } from "../lib/types";
 
 const action = (name: string, quiet?: true): PageAction => ({ name, about: "", icon: "box", run: () => undefined, ...(quiet ? { quiet } : {}) });
@@ -24,4 +24,10 @@ test("where names fit alike, the person's own come before the page's", () => {
 
 test("nothing is offered for what no name has, nor what is only in the palette", () => {
   assert.deepEqual([names("zebra"), names("theme")], [[], []]);
+});
+
+test("a message that is only a name does what the page has by it", () => {
+  assert.equal(actionIn(" /kit ", ACTIONS)?.name, "kit");
+  assert.equal(actionIn("/theme", ACTIONS)?.name, "theme", "also what is only in the palette");
+  assert.deepEqual([actionIn("/kit now", ACTIONS), actionIn("kit", ACTIONS), actionIn("/zebra", ACTIONS)], [undefined, undefined, undefined]);
 });

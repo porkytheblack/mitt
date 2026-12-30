@@ -62,7 +62,7 @@ import { PartnerPage } from "./partner/PartnerPage";
 import type { Job } from "./saver/Saver";
 import { SettingsNav } from "./settings/Nav";
 import { SettingsPage } from "./settings/Settings";
-import { usePageActions, usePalette } from "./shell/actions";
+import { inLetters, usePageActions, usePalette } from "./shell/actions";
 import { ProfileSwitcher, ProfilesTray, type ProfilesStep } from "./shell/Profiles";
 import { Palette } from "./shell/Palette";
 import { AgentSessions, CodingSessions } from "./shell/SessionLists";
@@ -377,6 +377,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
     [controller, session, archived, sessions, start.root, start.inNewFolder, start.workspace, start.kit, start.expects, model.pending, mode, follow, pickProject, focus],
   );
   const stop = useCallback(() => void controller.current?.stop(), [controller]);
+  const again = useCallback(() => void controller.current?.again(), [controller]);
   const decide = useCallback<Decide>(
     (tool, decision, always) => {
       void controller.current?.decide(tool, decision, always);
@@ -486,6 +487,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
     [showProfiles],
   );
   const newProfile = useCallback(() => openProfiles("new"), [openProfiles]);
+  const letterActions = useMemo(() => inLetters(actions), [actions]);
   const paletteCommands = usePalette(actions, sessions.listed, open, profiles, newProfile);
   useShortcuts({
     palette: () => setPalette((value) => !value),
@@ -617,7 +619,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
                     {session?.workspace.detail?.note ? <p className="note begins">{session.workspace.detail.note}</p> : null}
                     <SessionImages.Provider value={images}>
                       <SessionResults.Provider value={handed}>
-                        <Thread items={items} running={running} waiting={state.waiting} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
+                        <Thread items={items} running={running} waiting={state.waiting} wait={state.wait} onAgain={again} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
                       </SessionResults.Provider>
                     </SessionImages.Provider>
                   </div>
@@ -691,6 +693,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
               trust={letterTrust}
               hub={hubStatus}
               works={agentWorks}
+              actions={letterActions}
               onMenu={toggleSidebar}
               onSettings={() => openSettings("agent")}
               sessions={sessions.sessions}

@@ -1,8 +1,8 @@
-import { providers } from "glove-core/models/providers";
 import { globalConfigPath, type MittConfig } from "../project/config.js";
 import { ABILITIES, ASKS, MEDIA_PROVIDERS, isMaking, serves, type AbilityId } from "../project/model-roles.js";
 import type { ModelInfo } from "./catalogue.js";
 import { chooseModel } from "./index.js";
+import { CLAUDE_CODE, providers } from "./providers.js";
 
 /** A model that stands in for what the main one can't do, and where it is asked. */
 export interface AbilityModel {
@@ -44,6 +44,6 @@ export function abilityModel(config: MittConfig, id: AbilityId): AbilityModel | 
   };
 }
 
-/** Whether the main model needs another to see for it: it takes no pictures, as far as Mitt can tell, and the person set one that does. */
+/** Whether the main model needs another to see for it: it takes no pictures, as far as Mitt can tell, and the person set one that does. Claude Code's all do. */
 export const needsEyes = (config: MittConfig, info: Pick<ModelInfo, "id" | "images">): boolean =>
-  config.abilities?.vision !== undefined && info.images !== true && config.abilities.vision.model !== info.id;
+  config.abilities?.vision !== undefined && info.images !== true && config.abilities.vision.model !== info.id && !info.id.startsWith(`${CLAUDE_CODE}/`);

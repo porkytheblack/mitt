@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { ModelPricing, ProviderModels, SessionInfo, Thinking } from "./types";
+import type { ModelPricing, ProviderModels, ProviderView, SessionInfo, Thinking } from "./types";
 
 export const THINKING_LABEL: Record<Thinking, string> = { auto: "Auto", off: "Off", low: "Low", medium: "Medium", high: "High" };
 
@@ -29,6 +29,16 @@ export function priceText(pricing: ModelPricing): string {
 
 /** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
 export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
+
+/** A model by its id alone. Claude Code's own names, such as `opus`, say too little without whose they are. */
+export const modelText = (id: string | undefined): string | undefined => (id?.startsWith("claude-code/") ? `Claude Code · ${bareModel(id)}` : bareModel(id));
+
+/** Whether a provider's models can be asked for something now: it has a key, wants none, or the person is signed in to it. */
+export const canBeAsked = ({ keySet, keyField, signIn }: ProviderView): boolean => (signIn ? signIn.state === "ready" : keySet || keyField === null);
+
+/** A model by the name its provider gives it, once the lists are read. */
+export const modelNamed = (id: string | undefined, lists: ReadonlyArray<ProviderModels> | undefined): string | undefined =>
+  lists?.flatMap(({ models }) => models).find((model) => model.id === id)?.name ?? modelText(id);
 
 /**
  * Where a context window sits between 8k and 2M tokens, on a log scale, as a

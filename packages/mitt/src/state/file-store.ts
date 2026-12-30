@@ -114,11 +114,13 @@ const addUsage = (a: ModelUsage | undefined, b: ModelUsage): ModelUsage => ({
 /** Where a conversation's state is; its messages are in a log beside it. */
 const stateFile = (conversationId: string, directory: string): string => join(directory, `${createHash("sha256").update(conversationId).digest("hex").slice(0, 32)}.json`);
 const logOf = (file: string): string => file.replace(/\.json$/, ".messages.jsonl");
+/** Which session of Claude Code's a conversation goes on in, when its model runs there (see claude-session.ts). */
+export const claudeSessionFile = (conversationId: string, directory = statePath("transcripts")): string => stateFile(conversationId, directory).replace(/\.json$/, ".claude.json");
 
 /** The files a conversation's transcript is in. */
 export function transcriptFiles(conversationId: string, directory = statePath("transcripts")): string[] {
   const file = stateFile(conversationId, directory);
-  return [file, logOf(file)];
+  return [file, logOf(file), claudeSessionFile(conversationId, directory)];
 }
 
 /**

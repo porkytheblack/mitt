@@ -1,7 +1,8 @@
 import type { EventFormatter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mitt-daemon/client";
-import { Readings } from "../../src/events.js";
+import { GO_ON } from "../../src/again.js";
+import { Readings, isAgain, isPerson } from "../../src/events.js";
 import { tellState, type Listener } from "../../src/mcp/say.js";
 import { heardAs, type HeardFrom } from "../../src/partner/others.js";
 import { AGENT_SOURCE, PREFERENCES_SOURCE } from "../../src/protocol.js";
@@ -42,16 +43,16 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     const daemon = await hostDaemon();
     const say = await sessionNews(event.metadata as unknown as ThreadNews, daemon, listenerOf(await preferencesNow(daemon)));
     if (say === undefined) return { suppress: "it is settled" };
-    await heardMore();
+    await heardMore(false);
     return { say };
   }
   if (event.source === AGENT_SOURCE) {
     const from = event.metadata as unknown as HeardFrom;
-    await heardMore(from.count);
+    await heardMore(false, from.count);
     return { say: heardAs(from, String(event.content)) };
   }
-  await heardMore();
-  return readings.say(event, event.content);
+  await heardMore(isPerson(event) || isAgain(event));
+  return readings.say(event, isAgain(event) ? GO_ON : event.content);
 };
 
 /**
@@ -60,6 +61,6 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
  * makes that ready itself.
  */
 export const eventFormatter: EventFormatter = (events, phase) => {
-  if (events.some(isTap)) void heardMore();
+  if (events.some(isTap)) void heardMore(true);
   return readings.formatter(events, phase);
 };

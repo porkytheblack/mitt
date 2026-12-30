@@ -7,6 +7,7 @@ import { spentAside } from "../../state/file-store.js";
 import { imagesDir, keepImage, readKeptImage, type KeptImageType } from "../../state/images.js";
 import { abilityModel } from "../abilities.js";
 import { mittModel } from "../index.js";
+import { PatientModel, type Patience } from "../patience.js";
 import { cachedInInput } from "../session.js";
 import type { Picture } from "./ask.js";
 
@@ -23,12 +24,12 @@ const ANSWER = `You look at a picture for somebody who can't see it, and answer 
 /** Has a model that sees look at a picture. Tests pass one of theirs. */
 export type Look = (system: string, question: string, picture: ContentPart, signal?: AbortSignal) => Promise<string>;
 
-/** The person's model for seeing, asked once per picture and question. */
-export function looking(config: MittConfig, conversationId: string): Look {
+/** The person's model for seeing, asked once per picture and question. It is waited for as the run's own is. */
+export function looking(config: MittConfig, conversationId: string, patience: Patience): Look {
   return async (system, question, picture, signal) => {
     const eyes = abilityModel(config, "vision");
     if (!eyes) throw new Error("No model is set for looking at pictures.");
-    const model = mittModel(config, undefined, { model: eyes.id, thinking: "auto" });
+    const model = new PatientModel(mittModel(config, undefined, { model: eyes.id, thinking: "auto" }), patience);
     model.setSystemPrompt(system);
     const { messages, ...spent } = await model.prompt({ messages: [{ sender: "user", text: question, content: [{ type: "text", text: question }, picture] }] }, async () => undefined, signal);
     spentAside(conversationId, { model: eyes.id, cachedInInput: cachedInInput(eyes.provider) }, spent);
@@ -99,9 +100,9 @@ const failed = (signal: AbortSignal | undefined) => (error: unknown): string => 
 };
 
 /** The eyes of a run whose main model has none; undefined where nobody can look for it. */
-export function eyesFor(config: MittConfig, conversationId: string): Eyes | undefined {
+export function eyesFor(config: MittConfig, conversationId: string, patience: Patience): Eyes | undefined {
   const model = config.abilities?.vision?.model;
-  return model ? new Eyes(conversationId, model, looking(config, conversationId)) : undefined;
+  return model ? new Eyes(conversationId, model, looking(config, conversationId, patience)) : undefined;
 }
 
 /** A model that is told of every picture instead of getting it. */

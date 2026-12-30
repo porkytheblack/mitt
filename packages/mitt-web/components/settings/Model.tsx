@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
 import { THINKING_LEVELS, type ConfigChange, type ConfigView, type ProviderView } from "@/lib/types";
-import { bareModel, useModelLists } from "@/lib/models";
+import { modelNamed, useModelLists } from "@/lib/models";
 import { ModelFacts, ModelList, ThinkingChoice } from "../trays/ModelTray";
 import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -16,7 +16,49 @@ import { Tiers } from "./Tiers";
 
 const withoutScheme = (url: string) => url.replace(/^https?:\/\//, "");
 
-function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (change: NonNullable<ConfigChange["provider"]>) => Promise<void> }) {
+interface RowProps {
+  provider: ProviderView;
+  /** The model of this provider's that new sessions run on, by name. */
+  inUse: string | undefined;
+  /** Opens the provider's models, from the button pressed. */
+  onChoose: (from: HTMLElement) => void;
+}
+
+/** Its key is set, or the person is signed in to it. */
+const isReady = ({ keySet, signIn }: ProviderView) => keySet || signIn?.state === "ready";
+
+const newSessionsUse = (model: string) => `New sessions use ${model}`;
+
+function ChooseButton({ provider, inUse, onChoose }: RowProps) {
+  return (
+    <button type="button" className="button small" aria-label={`Choose one of ${provider.name}'s models`} onClick={(event) => onChoose(event.currentTarget)}>
+      {inUse ? "Change model" : "Use"}
+    </button>
+  );
+}
+
+/** Claude Code has no key and no address here: signing in is done in a terminal, with its own program. */
+function SignedInRow({ signIn: { state, help }, ...row }: RowProps & { signIn: NonNullable<ProviderView["signIn"]> }) {
+  const { name } = row.provider;
+  const ready = state === "ready";
+  return (
+    <li className="provider" data-set={ready ? "" : undefined}>
+      <NameTile name={name} />
+      <div className="set-text">
+        <span className="set-label">{name}</span>
+        <span className="set-note">{row.inUse ? newSessionsUse(row.inUse) : ready ? "Claude's models, on your own sign-in" : help}</span>
+      </div>
+      <span className="pill" data-tone={ready ? "ok" : undefined}>
+        {ready ? <Icon name="check" /> : null}
+        {ready ? "Signed in" : state === "missing" ? "Not installed" : "Not signed in"}
+      </span>
+      {ready ? <ChooseButton {...row} /> : null}
+    </li>
+  );
+}
+
+function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullable<ConfigChange["provider"]>) => Promise<void> }) {
+  const { provider } = row;
   const tray = useTray(`provider-${provider.id}`);
   const [form, setForm] = useState<"key" | "address">("key");
   const { busy, problem, setProblem, run } = useSaving();
@@ -30,6 +72,7 @@ function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (ch
   };
   const address = provider.baseURL ?? provider.defaultBaseURL;
   const items: MenuItem[] = [
+    ...(provider.keySet ? [{ label: "Replace its key", icon: "key", run: () => open("key") } as const] : []),
     { label: "Change its address", icon: "link", run: () => open("address") },
     ...(provider.keySet && provider.keyField
       ? [{ label: "Forget its key", icon: "trash", danger: true, run: () => void run(() => onSave({ id: provider.id, ...(provider.keyField === "accessKeyId" ? { accessKeyId: null, secretAccessKey: null } : { apiKey: null }) })) } as const]
@@ -41,7 +84,7 @@ function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (ch
       <div className="set-text">
         <span className="set-label">{provider.name}</span>
         <span className="set-note" title={provider.baseURL ? "Your address for it" : "The provider's own address"}>
-          {[address ? withoutScheme(address) : undefined, provider.region].filter(Boolean).join(" · ") || "the provider's own address"}
+          {row.inUse ? newSessionsUse(row.inUse) : [address ? withoutScheme(address) : undefined, provider.region].filter(Boolean).join(" · ") || "the provider's own address"}
         </span>
         <Problem>{tray.open ? undefined : problem}</Problem>
       </div>
@@ -57,6 +100,7 @@ function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (ch
           Add key
         </button>
       )}
+      {isReady(provider) && !provider.media ? <ChooseButton {...row} /> : null}
       <Menu label={`More for ${provider.name}`} items={items} width={220} />
       <Tray tray={tray} title={form === "key" ? `${provider.name} key` : `${provider.name}'s address`} width={380}>
         <div className="tray-pad">
@@ -71,26 +115,39 @@ function ProviderRow({ provider, onSave }: { provider: ProviderView; onSave: (ch
 /** The one clear place for models: the main one, those its agent can choose from, those that do what it can't, and the providers' keys. */
 export function ModelSection({ config, onConfig }: { config: ConfigView; onConfig: (config: ConfigView) => void }) {
   const tray = useTray("default-model");
-  const { problem, run } = useSaving();
   const { lists } = useModelLists(true);
+  /** Whose models the tray shows. */
+  const [from, setFrom] = useState<string>();
+  const choose = (provider: string | undefined, button: HTMLElement) => {
+    setFrom(provider);
+    tray.show(button);
+  };
+  const { problem, run } = useSaving();
   const known = useMemo(() => new Map((lists ?? []).flatMap((group) => group.models).map((model) => [model.id, model])), [lists]);
   const change = async (next: ConfigChange) => onConfig(await api.setConfig(next));
-  const providers = [...config.providers].sort((a, b) => Number(b.keySet) - Number(a.keySet));
-  const provider = config.chosen?.slice(0, config.chosen.indexOf("/"));
+  const providers = [...config.providers].sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
+  const chosen = config.chosen?.slice(0, config.chosen.indexOf("/"));
+  const provider = config.providers.find(({ id }) => id === chosen)?.name ?? chosen;
+  const model = modelNamed(config.chosen, lists);
   const main = config.chosen ? known.get(config.chosen) : undefined;
+  const rowOf = (item: ProviderView): RowProps => ({ provider: item, inUse: item.id === chosen ? model : undefined, onChoose: (button) => choose(item.id, button) });
   const about = config.chosen
     ? (config.problem ?? (config.model ? `from ${provider}` : `from ${provider}, the first provider with a key`))
     : config.providers.some((item) => item.keySet)
       ? config.problem
-      : "Add a key to one of the providers below, or choose a model that runs on this computer.";
+      : config.providers.some((item) => item.signIn?.state === "ready")
+        ? "Choose one of Claude Code's models, or add a key to one of the providers below."
+        : "Add a key to one of the providers below, or choose a model that runs on this computer.";
   const rows = (media: boolean) =>
-    providers.filter((item) => (item.media ?? false) === media).map((item) => <ProviderRow key={item.id} provider={item} onSave={(next) => change({ provider: next })} />);
+    providers
+      .filter((item) => (item.media ?? false) === media)
+      .map((item) => (item.signIn ? <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} /> : <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />));
   const media = rows(true);
   return (
     <>
       <Group title="Main model" about="What new sessions and your agent think with, unless you choose another for them.">
-        <Line label={main?.name ?? bareModel(config.chosen) ?? "No model yet"} about={config.problem || !main ? about : <ModelFacts model={main} />}>
-          <button type="button" className="button small" data-tray="default-model" onClick={(event) => tray.show(event.currentTarget)}>
+        <Line label={model ?? "No model yet"} about={config.problem || !main ? about : <ModelFacts model={main} />}>
+          <button type="button" className="button small" data-tray="default-model" onClick={(event) => choose(undefined, event.currentTarget)}>
             {config.chosen ? "Change" : "Choose a model"}
           </button>
         </Line>
@@ -101,7 +158,7 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       </Group>
       {config.tiers ? <Tiers config={config} known={known} change={change} /> : null}
       {config.abilities ? <Abilities config={config} main={main} change={change} /> : null}
-      <Group title="Providers" about="Mitt talks to these directly, with your own keys.">
+      <Group title="Providers" about="With your own keys, or with Claude Code as you are signed in to it on this computer.">
         <ul>{rows(false)}</ul>
       </Group>
       {media.length ? (
@@ -114,7 +171,9 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       </p>
       <Tray tray={tray} title="The main model" width={440}>
         <ModelList
+          key={from}
           current={config.chosen}
+          from={from}
           onChoose={async (model) => {
             await change({ model });
             tray.close();

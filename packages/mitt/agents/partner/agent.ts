@@ -1,8 +1,12 @@
 import { frameworkBlock } from "glove-core";
 import { composeAgent, defineAgent } from "glove-foundry";
+import { patienceOf } from "../../src/again.js";
+import { agentModel } from "../../src/models/agent-model.js";
+import { useClaudeCode } from "../../src/models/claude-code/model.js";
 import { partnerDemo } from "../../src/models/demo.js";
 import { mittModel } from "../../src/models/index.js";
 import { withEyes } from "../../src/models/media/sight.js";
+import { PatientModel } from "../../src/models/patience.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { shownIn } from "../../src/partner/clock.js";
 import { preferencesIn } from "../../src/partner/preferences.js";
@@ -40,10 +44,11 @@ export default defineAgent({
   model: async (_agent, ctx) => {
     const config = await readUserConfig();
     const demo = partnerDemo();
-    if (demo) return mittModel(config, demo);
-    const { id, provider, thinking, info } = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
-    meterConversation(ctx.conversationId, { model: id, cachedInInput: cachedInInput(provider) });
-    const model = mittModel(config, undefined, { model: id, thinking, info });
+    const patience = patienceOf(ctx.runId, ctx.controls.emit);
+    if (demo) return new PatientModel(mittModel(config, demo), patience);
+    const session = await sessionModel(config, preferencesIn(ctx.agentInstance), ctx.controls.signal);
+    meterConversation(ctx.conversationId, { model: session.id, cachedInInput: cachedInInput(session.provider) });
+    const model = await agentModel(config, session, { conversationId: ctx.conversationId, patience });
     const { eyes } = (await partnerContext(ctx)).studio;
     return eyes ? withEyes(model, eyes) : model;
   },
@@ -52,13 +57,14 @@ export default defineAgent({
     return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services, tiers, abilities: abilityGuide(studio), others: others.length > 0 });
   },
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx),
-  subagents: async (_agent, ctx) => helpers(await partnerContext(ctx), ctx.conversationId, ctx.request.context),
+  subagents: async (_agent, ctx) => helpers(await partnerContext(ctx), ctx),
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.
   builtins: [...SCHEDULE_TOOLS, ...TERMINAL_TOOLS],
   filterTools: (tools) => tools.filter(({ name }) => !NOT_FOR_THE_MODEL.has(name)),
   // Its replies are seldom seen, so it opens them with the tool.
   terminals: { inReplies: false },
   schedules: (_agent, { agentInstance }) => partnerSchedules(preferencesIn(agentInstance)),
+  configure: (agent) => useClaudeCode(agent),
   run: partnerRun,
   prepareEvent,
   eventFormatter,
@@ -70,8 +76,9 @@ export default defineAgent({
       ...(others.length ? [{ provider: () => frameworkBlock("other-agents", othersNow(others)), delivery: "request" as const, key: "other-agents" }] : []),
     ];
   },
-  // It hands long work over, and copying a large repository is the longest it waits for.
-  runTimeoutMs: 60 * 60_000,
+  // It hands long work over. What takes long is copying a large repository, and
+  // above all having no network: a turn waits for that, and is to be there when it is back.
+  runTimeoutMs: 4 * 60 * 60_000,
   compactionLimit: COMPACT_AT,
   compactionInstructions: [
     "Summarise the conversation so it can go on from the summary alone.",

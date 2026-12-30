@@ -32,7 +32,7 @@ function MarkedText({ text }: { text: string }) {
 
 const waitsFor = ({ queued, left, why = "Queued." }: UserItem): string => {
   if (queued) return `${why} It runs when the current work finishes.`;
-  return left === undefined ? "Mitt reads this at its next step." : "Not read yet. It goes with your next message.";
+  return left === undefined ? "Mitt reads this as soon as it can." : "Not read yet. It goes with your next message.";
 };
 
 const isUnread = (item: UserItem): boolean => item.left !== undefined || isWaiting(item);

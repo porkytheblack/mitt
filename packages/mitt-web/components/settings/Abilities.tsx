@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
-import { bareModel } from "@/lib/models";
+import { bareModel, canBeAsked } from "@/lib/models";
 import { useDirection } from "@/lib/motion";
 import type { AbilityChoice, AbilityChoices, AbilityId, AbilityView, ConfigChange, ConfigView, ModelInfo } from "@/lib/types";
 import { Segmented } from "../motion";
@@ -152,7 +152,7 @@ export function Abilities({ config, main, change }: { config: ConfigView; main: 
   const ability = abilities.find((one) => one.id === id);
   const own = ability?.model?.slice(0, ability.model.indexOf("/"));
   // Where nearly any provider will do, it is one of the person's own.
-  const mine = (which: string) => providers.some((item) => item.id === which && (item.keySet || item.keyField === null));
+  const mine = (which: string) => providers.some((item) => item.id === which && canBeAsked(item));
   const from = (ability?.providers ?? []).filter((which) => id !== "vision" || mine(which));
   const provider = chosen ?? own ?? from.find(mine) ?? from[0];
   const its = providers.find((item) => item.id === provider);
@@ -204,7 +204,7 @@ export function Abilities({ config, main, change }: { config: ConfigView; main: 
             ) : null}
             {!provider || !its ? (
               <p className="tray-text">Add a key to one of the providers first. Any whose models see can do this.</p>
-            ) : its.keySet || its.keyField === null ? (
+            ) : canBeAsked(its) ? (
               <Choices
                 key={`${id} ${provider}`}
                 ability={ability}

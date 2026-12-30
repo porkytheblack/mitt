@@ -1,10 +1,11 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
-import { providers } from "glove-core/models/providers";
 import { findChrome } from "mitt-daemon/plugins/browser";
 import { abilityModel } from "../models/abilities.js";
+import { CLAUDE_CODE_HELP, claudeCodeState, type ClaudeCodeState } from "../models/claude-code/here.js";
 import { chooseModel } from "../models/index.js";
+import { CLAUDE_CODE, providers } from "../models/providers.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
@@ -83,6 +84,8 @@ export interface ProviderView {
   readonly region?: string;
   /** Its models make pictures, video or sound and don't chat: none can be the main one. */
   readonly media?: true;
+  /** Claude Code's alone: whether it can be used as it is on this computer, and what the person can do in a terminal if it can't. */
+  readonly signIn?: { readonly state: ClaudeCodeState; readonly help?: string };
 }
 
 /** One of the models the person's own agent chooses from. */
@@ -173,6 +176,7 @@ export async function configView(): Promise<ConfigView> {
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
+  const claudeCode = await claudeCodeState(config);
   const views = Object.values(providers).map((def): ProviderView => {
     const settings = config.providers?.[def.id] ?? {};
     const keyField = def.requiresApiKey === false ? null : def.format === "bedrock" ? "accessKeyId" : "apiKey";
@@ -184,6 +188,7 @@ export async function configView(): Promise<ConfigView> {
       ...(settings.baseURL ? { baseURL: settings.baseURL } : {}),
       ...(def.baseURL ? { defaultBaseURL: def.baseURL } : {}),
       ...(settings.region ? { region: settings.region } : {}),
+      ...(def.id === CLAUDE_CODE ? { signIn: claudeCode === "ready" ? { state: claudeCode } : { state: claudeCode, help: CLAUDE_CODE_HELP[claudeCode] } } : {}),
     };
   });
   const media = Object.entries(MEDIA_PROVIDERS).map(([id, { name, baseURL }]): ProviderView => {
@@ -198,9 +203,9 @@ export async function configView(): Promise<ConfigView> {
     thinking: config.thinking ?? "auto",
     providers: [...views, ...media],
     models: config.models ?? {},
-    tiers: tierNames(config.tiers).map((name) => tierView(config, name)),
+    tiers: tierNames(config.tiers).map((name) => tierView(config, name, claudeCode)),
     usualTiers: USUAL_TIERS,
-    abilities: ABILITY_IDS.map((id) => abilityView(config, id)),
+    abilities: ABILITY_IDS.map((id) => abilityView(config, id, claudeCode)),
     ...(config.kit ? { kit: config.kit } : {}),
     kits: config.kits ?? [],
     auto: {
@@ -227,18 +232,21 @@ const whyNot = (check: () => unknown): string | undefined => {
   }
 };
 
-function tierView(config: MittConfig, name: string): TierView {
+const claudeCodeProblem = (model: string, state: ClaudeCodeState): string | undefined =>
+  model.startsWith(`${CLAUDE_CODE}/`) && state !== "ready" ? CLAUDE_CODE_HELP[state] : undefined;
+
+function tierView(config: MittConfig, name: string, claudeCode: ClaudeCodeState): TierView {
   const { model, thinking } = config.tiers![name]!;
-  const problem = whyNot(() => chooseModel(config, model));
+  const problem = whyNot(() => chooseModel(config, model)) ?? claudeCodeProblem(model, claudeCode);
   return { name, model, ...(thinking ? { thinking } : {}), about: aboutTier(name, config.tiers), ...(problem ? { problem } : {}) };
 }
 
-function abilityView(config: MittConfig, id: AbilityId): AbilityView {
+function abilityView(config: MittConfig, id: AbilityId, claudeCode: ClaudeCodeState): AbilityView {
   const { name, what, providers: some } = ABILITIES[id];
   const view = { id, name, what, providers: some ?? Object.keys(providers) };
   const set = config.abilities?.[id];
   if (!set) return view;
-  const problem = whyNot(() => abilityModel(config, id));
+  const problem = whyNot(() => abilityModel(config, id)) ?? claudeCodeProblem(set.model, claudeCode);
   return {
     ...view,
     model: set.model,

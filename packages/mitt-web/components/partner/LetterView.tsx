@@ -7,6 +7,7 @@ import { SessionResults, type Output } from "@/lib/results";
 import type { LetterTrust as Trust } from "@/lib/trust";
 import type { Approval, ListedSession } from "@/lib/types";
 import { Markdown } from "../chat/Markdown";
+import { Note } from "../chat/Note";
 import { Said } from "../chat/Said";
 import type { Decision } from "../dock/AskCard";
 import { Arrive, Smooth } from "../motion";
@@ -60,8 +61,9 @@ export function LetterView({
   onAnswer,
   trust,
   profiles,
+  onAgain,
   ...sessions
-}: { /** What the profiles of the agents it writes with look like. */ profiles: ReadonlyArray<ProfileView> | undefined; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
+}: { /** What the profiles of the agents it writes with look like. */ profiles: ReadonlyArray<ProfileView> | undefined; /** Has work that was cut off go on. */ onAgain: () => void; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
   switch (letter.kind) {
     case "said":
       return (
@@ -70,11 +72,7 @@ export function LetterView({
         </Arrive>
       );
     case "note":
-      return (
-        <p className="note" data-tone={letter.item.tone}>
-          {letter.item.text}
-        </p>
-      );
+      return <Note item={letter.item} onAgain={onAgain} />;
     case "terminal":
       return (
         <Smooth className={`letter-terminal ${letter.live ? "fresh" : ""}`}>

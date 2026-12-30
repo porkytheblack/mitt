@@ -1,8 +1,12 @@
 import { defaultEventFormatter, type AgentEvent, type ContentPart, type EventFormatter, type Message } from "glove-core";
-import { PERSON_SOURCE, modeOf, type Mode } from "./protocol.js";
+import { AGAIN_SOURCE, PERSON_SOURCE, modeOf, type Mode } from "./protocol.js";
 
 /** A message the person sent, not something that happened. */
 export const isPerson = (event: AgentEvent): boolean => event.source === PERSON_SOURCE;
+/** That the person asked to try again (see again.ts). */
+export const isAgain = (event: AgentEvent): boolean => event.source === AGAIN_SOURCE;
+
+const isPlain = (event: AgentEvent): boolean => isPerson(event) || isAgain(event);
 
 const partsOf = (event: AgentEvent): ContentPart[] =>
   typeof event.content === "string" ? [{ type: "text", text: event.content }] : event.content;
@@ -10,21 +14,21 @@ const partsOf = (event: AgentEvent): ContentPart[] =>
 /**
  * Messages the person sent while Mitt worked read as their own words,
  * not as an `<events>` delivery from someone else: they join the turn at its
- * next step, or start one if the turn has just ended. Anything else keeps
- * Glove's wrapper, after the person's words.
+ * next step, or start one if the turn has just ended. Mitt's note for when
+ * they ask to try again stands as it is too. Anything else keeps Glove's
+ * wrapper, after these.
  */
 export const mittEventFormatter: EventFormatter = (events, phase) => {
-  const person = events.filter(isPerson);
-  if (person.length === 0) return defaultEventFormatter(events, phase);
-  const parts = person.flatMap(partsOf);
-  const others = events.filter((event) => !isPerson(event));
+  const [plain, others] = [events.filter(isPlain), events.filter((event) => !isPlain(event))];
+  if (plain.length === 0) return defaultEventFormatter(events, phase);
+  const parts = plain.flatMap(partsOf);
   if (others.length) {
     const wrapped = defaultEventFormatter(others, phase);
     parts.push(...(wrapped.content ?? [{ type: "text" as const, text: wrapped.text }]));
   }
   const text = parts.flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n\n");
   const media = parts.some((part) => part.type !== "text");
-  const message: Message = { sender: "user", text, ...(media ? { content: parts } : {}) };
+  const message: Message = { sender: "user", text, ...(media ? { content: parts } : {}), ...(plain.some(isPerson) ? {} : { framework_context: "host" as const }) };
   return message;
 };
 

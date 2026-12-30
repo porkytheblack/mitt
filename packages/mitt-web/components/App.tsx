@@ -9,6 +9,7 @@ import { useEndlessMotion } from "@/lib/motion";
 import { FIRST_PROFILE, profileHere } from "@/lib/profile";
 import { firstPage, leaveAt } from "@/lib/profiles";
 import { placeOf, samePlace, urlOf, type Place } from "@/lib/routes";
+import { Updated, useUpdateCheck } from "@/lib/update";
 import { Waking } from "./shell/Profiles";
 import { Loading, Offline } from "./shell/Splash";
 import { Workbench } from "./Workbench";
@@ -26,6 +27,7 @@ export function App() {
   const [place, setPlace] = useState<Place>({ kind: "home" });
   const [hubStatus, setHubStatus] = useState<HubStatus>("connecting");
   const hub = useMemo(() => new EventHub(), []);
+  const updated = useUpdateCheck(hub);
   useEndlessMotion();
 
   // ── Boot ────────────────────────────────────────────────────────────────
@@ -97,7 +99,9 @@ export function App() {
   if (boot.kind === "waking") return <Waking />;
   return (
     <Computer.Provider value={web?.remote}>
-      {boot.kind === "offline" ? <Offline reason={boot.reason} onRetry={() => void load()} {...(profileHere() === FIRST_PROFILE ? {} : { onFirst: () => window.location.assign(firstPage()) })} /> : <Workbench place={place} navigate={navigate} hub={hub} hubStatus={hubStatus} hasProfiles={web?.profiles ?? false} />}
+      <Updated.Provider value={updated}>
+        {boot.kind === "offline" ? <Offline reason={boot.reason} onRetry={() => void load()} {...(profileHere() === FIRST_PROFILE ? {} : { onFirst: () => window.location.assign(firstPage()) })} /> : <Workbench place={place} navigate={navigate} hub={hub} hubStatus={hubStatus} hasProfiles={web?.profiles ?? false} />}
+      </Updated.Provider>
     </Computer.Provider>
   );
 }

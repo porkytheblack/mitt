@@ -3,7 +3,6 @@ import { ChartProblem, chartsIn, readChart } from "mitt-web/charts";
 import { OPEN_TERMINAL_TOOL } from "../../src/protocol.js";
 import { fail, type AnyTool } from "../../src/tools/result.js";
 import { Pictures, withPictures, type PictureSource } from "./pictures.js";
-import type { PartnerContext } from "./run-context.js";
 
 /*
  * What it shows the person besides words: what it found, as facts, pictures
@@ -19,16 +18,6 @@ export const TERMINAL_TOOLS = [OPEN_TERMINAL_TOOL, UPDATE_TERMINAL_TOOL, "glove_
 
 /** The person answered one, or tapped something on it: their word as much as a message is. */
 export const isTap = ({ source }: AgentEvent): boolean => source === "foundry:terminal";
-
-/** One that is open is in front of the person, as a message is. */
-export function countOpened(agent: IGloveRunnable, run: PartnerContext): void {
-  agent.addSubscriber({
-    async record(type, data) {
-      const { tool_name: tool, result } = data as { readonly tool_name?: string; readonly result?: { readonly status?: string } };
-      if (type === "tool_use_result" && tool === OPEN_TERMINAL_TOOL && result?.status === "success") run.untold = false;
-    },
-  });
-}
 
 /** What the model is told of what Mitt adds to them. Glove's own words say the rest. */
 const CONTENT = [

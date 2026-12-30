@@ -87,6 +87,10 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
   }, [mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
 }
 
+/** Those that have nothing to do with the session under the agent's chat. */
+const BESIDE_SESSIONS: ReadonlySet<string> = new Set(["conversation", "settings", "help", "theme", "saver", "zen"]);
+export const inLetters = (actions: ReadonlyArray<PageAction>): ReadonlyArray<PageAction> => actions.filter(({ name }) => BESIDE_SESSIONS.has(name));
+
 const OF_SETTINGS: ReadonlySet<string> = new Set(["mcp", "skills", "plugins", "permissions", "settings"]);
 
 /** The palette's list: the page's actions, every session, and the other profiles. */

@@ -7,7 +7,7 @@ import { withBack } from "@/lib/drafts";
 import { useKnownNames } from "@/lib/known";
 import { useNarrow } from "@/lib/motion";
 import type { AgentView } from "@/lib/setup";
-import { useSuggestions, type PageAction, type Suggestion } from "@/lib/suggestions";
+import { actionIn, useSuggestions, type PageAction, type Suggestion } from "@/lib/suggestions";
 import { replaceTrigger, tokensOf, triggerAt, type Known } from "@/lib/triggers";
 import { MODES, nextMode, type Mode, type SlashCommand } from "@/lib/types";
 import { pastedFiles, useAttachments } from "@/lib/use-attachments";
@@ -37,7 +37,7 @@ const PLACEHOLDER: Record<Mode, string> = {
   auto: "Ask Mitt for a change. A reviewer answers its approvals and brings you the rest.",
 };
 
-const RUNNING = "Add to what Mitt is doing. It reads this at its next step.";
+const RUNNING = "Add to what Mitt is doing. It reads this as soon as it can.";
 /** What fits on one line of a narrow page. */
 const firstSentence = (text: string): string => /^[^.]+/.exec(text)?.[0] ?? text;
 
@@ -175,10 +175,9 @@ export function Composer({
   const send = (value: string, after: boolean) => {
     if (attachments.reading > 0 || (!value.trim() && attachments.list.length === 0)) return;
     // Something the page does, written out in full.
-    const name = /^\/([\w:-]+)$/.exec(value.trim())?.[1];
-    const action = name && !names.commands.has(name) ? actions.find((item) => item.name === name) : undefined;
+    const action = actionIn(value, actions);
     write("");
-    if (action) return action.run();
+    if (action && !names.commands.has(action.name)) return action.run();
     onSend(value, after, attachments.list);
     attachments.clear();
   };

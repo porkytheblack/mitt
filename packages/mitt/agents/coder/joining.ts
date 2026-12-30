@@ -2,7 +2,8 @@ import type { StoreAdapter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { PROMPT_BLOCKED_EVENT, SERVER_SOURCE, type PromptBlockedEvent } from "../../src/protocol.js";
 import { admit } from "./admit.js";
-import { Readings, isPerson } from "../../src/events.js";
+import { GO_ON } from "../../src/again.js";
+import { Readings, isAgain, isPerson } from "../../src/events.js";
 import type { RunContext } from "./run-context.js";
 
 /*
@@ -38,6 +39,7 @@ const readings = new Readings();
 export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId, signal }) => {
   // Its tools are there by the time the agent reads of it.
   if (event.source === SERVER_SOURCE && typeof event.metadata?.server === "string") await arriving.get(runId)?.(event.metadata.server);
+  if (isAgain(event)) return readings.say(event, GO_ON);
   const taking = joining.get(runId);
   if (!taking || !isPerson(event)) return readings.say(event, event.content);
   const message = await admit(event.content, taking.run, { signal });

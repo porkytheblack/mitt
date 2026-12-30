@@ -1,4 +1,4 @@
-import { providers } from "glove-core/models/providers";
+import { providers } from "../models/providers.js";
 import { localComputer, type Computer } from "mitt-daemon/computer";
 
 /**
@@ -22,8 +22,8 @@ export const unwatched = (): Readonly<Record<string, string>> => ({
   NO_COLOR: "1",
 });
 
-/** The environment of commands on this computer: the person's, without what is Mitt's own. */
-export function commandEnv(): NodeJS.ProcessEnv {
+/** The person's environment, without what is Mitt's own. */
+export function personEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
     if (value === undefined) continue;
@@ -33,8 +33,11 @@ export function commandEnv(): NodeJS.ProcessEnv {
     if (name === "NODE_TEST_CONTEXT") continue;
     env[name] = value;
   }
-  return { ...env, ...unwatched() };
+  return env;
 }
+
+/** The environment of commands on this computer. */
+export const commandEnv = (): NodeJS.ProcessEnv => ({ ...personEnv(), ...unwatched() });
 
 /** This computer, as an agent's commands find it. `thisComputer` of mitt-daemon would show them Mitt's keys. */
 export const agentsComputer: Computer = localComputer(commandEnv);

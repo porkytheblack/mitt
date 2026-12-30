@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import type { AgentAssemblyContext } from "glove-foundry";
 import type { DaemonClient, StandingState } from "mitt-daemon/client";
+import { patienceOf } from "../../src/again.js";
 import { driverOf } from "../../src/client/driver.js";
 import type { Link } from "../../src/client/link.js";
 import { runningDaemon } from "../../src/client/local.js";
@@ -29,6 +30,7 @@ import type { Studio } from "../../src/tools/abilities.js";
 import { tierLine } from "./tiers.js";
 import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
 import { partnerStudio } from "./studio.js";
+import { Word } from "./word.js";
 
 /** How it is told of its sessions. What only the person may allow, the daemon keeps for them, whatever they let it answer. */
 export const listenerOf = ({ answers, initiative }: PartnerPreferences): Listener => ({ approve: answers, initiative });
@@ -73,8 +75,8 @@ export interface PartnerContext {
   preferences(): Promise<PartnerPreferences>;
   /** The conversation they are in, which needn't be this one. */
   conversation(): Promise<string>;
-  /** Nothing was put before them since the turn began, or since anything reached it: its last words will be. */
-  untold: boolean;
+  /** What they have had of it so far. */
+  readonly word: Word;
   /** How many messages it and another agent have written to each other in a row for what this turn is about. */
   backAndForth: number;
 }
@@ -94,9 +96,17 @@ export function partnerContext(ctx: AgentAssemblyContext): Promise<PartnerContex
 /** The same for what knows only the run's id; undefined for a run that hasn't begun or is over. */
 export const contextOf = (runId: string): Promise<PartnerContext> | undefined => runs.get(runId);
 
-/** Something reached the agent in the middle of what this process is at, which is one run. `count`: another agent wrote it, as the so manieth in a row. */
-export async function heardMore(count = 0): Promise<void> {
-  for (const run of runs.values()) Object.assign(await run, { untold: true, backAndForth: count });
+/**
+ * Something reached the agent, from the person or from elsewhere, in the
+ * middle of what this process is at, which is one run. `count`: another agent
+ * wrote it, as the so manieth in a row.
+ */
+export async function heardMore(fromPerson: boolean, count = 0): Promise<void> {
+  for (const opening of runs.values()) {
+    const run = await opening;
+    run.word.hear(fromPerson);
+    run.backAndForth = count;
+  }
 }
 
 export const forgetRun = (runId: string): void => void runs.delete(runId);
@@ -122,7 +132,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     knownServices(client).catch(() => []),
     knownTiers(config),
     preferences.others ? otherAgents().catch(() => []) : [],
-    eyesIfNeeded(config, preferences, ctx.conversationId),
+    eyesIfNeeded(config, preferences, ctx),
   ]);
   const link: Link = { here: true, connect: async () => client, running: async () => client };
   const scratch = scratchDir(ctx.conversationId);
@@ -148,16 +158,16 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     due: dueNow(ctx),
     preferences: () => preferencesNow(client),
     conversation: async () => (await stateNow(client)).threadId,
-    untold: true,
+    word: new Word(),
     backAndForth: 0,
   };
 }
 
 /** Eyes for a model that has none. A scripted one needs none. */
-async function eyesIfNeeded(config: MittConfig, choice: SessionChoice, conversationId: string): Promise<Eyes | undefined> {
+async function eyesIfNeeded(config: MittConfig, choice: SessionChoice, { runId, conversationId, controls }: AgentAssemblyContext): Promise<Eyes | undefined> {
   if (!config.abilities?.vision || partnerDemo()) return undefined;
   const own = await sessionModel(config, choice).catch(() => undefined);
-  return own && needsEyes(config, own.info) ? eyesFor(config, conversationId) : undefined;
+  return own && needsEyes(config, own.info) ? eyesFor(config, conversationId, patienceOf(runId, controls.emit)) : undefined;
 }
 
 /**

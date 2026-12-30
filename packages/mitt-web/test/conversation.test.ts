@@ -21,6 +21,8 @@ class Daemon {
   readonly made: string[] = [];
   /** Refuses the calls that match, as a daemon that can't be reached does. */
   refuses: RegExp | undefined;
+  /** What is sent into work finds none, and begins a run. */
+  wakes = false;
   /** What happens between a stop's request and its answer. */
   stopping: () => void = () => undefined;
   private readonly followers = new Map<string, (event: MittEvent) => void>();
@@ -74,16 +76,16 @@ class Daemon {
     return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
   };
 
-  private answer(call: string, body: { message?: unknown; event?: { id: string }; root?: string; title?: string; about?: string }): unknown {
+  private answer(call: string, body: { message?: unknown; event?: { id: string; content: unknown }; root?: string; title?: string; about?: string }): unknown {
     const [, id, events] = /^GET \/(?:api|v1)\/runs\/(\w+)(\/events)?$/.exec(call) ?? [];
     if (id) return events ? this.events.get(id) ?? [] : this.runs.get(id);
     switch (call) {
       case "GET /api/conversations/s1/messages": return { messages: this.transcript };
-      case "GET /daemon/threads/s1/runs": return [...this.runs.values()];
+      case "GET /daemon/threads/s1/runs": return [...this.runs.values()].map(({ input, ...run }) => ({ ...run, message: input?.message }));
       case "POST /api/conversations/s1/messages": return this.add(body.message);
       case "POST /api/events":
         this.injected.push(body.event!.id);
-        return { messageId: body.event!.id };
+        return { messageId: body.event!.id, ...(this.wakes ? { runId: this.add(body.event!.content, "agent-message").id } : {}) };
       case "POST /daemon/folders": return { id: "p1", name: "fix-the-sum", root: `/made/${body.about}`, made: true };
       case "POST /daemon/instances": return { id: "p1", name: "shop", root: body.root };
       case "POST /daemon/instances/p1/threads":
@@ -275,6 +277,95 @@ describe("a run from elsewhere", () => {
     await settle();
     const [said] = talk.getState().items;
     assert.deepEqual(said?.kind === "user" && [said.text, said.images], ["Like this", ["data:image/png;base64,AAAA"]]);
+  });
+});
+
+describe("work that can't reach its model", () => {
+  const waits = (data: Record<string, unknown> = {}) => daemon.emit("r1", "agent.mitt.model.wait", data);
+
+  test("says what it waits for until it has it back, also on a page that comes later", async () => {
+    await atWork();
+    waits({ trouble: "busy", delayMs: 4_000, error: "503" });
+    await applied();
+    const wait = { runId: "r1", trouble: "busy", until: Date.parse("2026-12-25T10:00:04.000Z") };
+    assert.deepEqual(talk.getState().wait, wait);
+    talk.dispose();
+    await open();
+    await applied();
+    assert.deepEqual(talk.getState().wait, wait);
+    waits();
+    await applied();
+    assert.equal(talk.getState().wait, undefined);
+  });
+
+  test("waits no longer once its run is over", async () => {
+    await atWork();
+    waits({ trouble: "offline", delayMs: 1_000 });
+    await applied();
+    daemon.end("r1", "cancelled");
+    await settle();
+    assert.equal(talk.getState().wait, undefined);
+  });
+
+  test("tries at once when asked to", async () => {
+    await atWork();
+    waits({ trouble: "offline", delayMs: 60_000 });
+    await applied();
+    await talk.again();
+    assert.deepEqual([daemon.injected.length, talk.getState().wait?.until, daemon.runs.size], [1, 0, 1]);
+  });
+});
+
+describe("work that was cut off", () => {
+  const cut = "Station lease expired and all attempts were exhausted";
+  const said = "! This computer slept while Mitt worked, which cut the work off.";
+  const note = () => talk.getState().items.find((item) => item.kind === "note");
+
+  test("goes on when asked to, with nothing said again", async () => {
+    await atWork();
+    daemon.end("r1", "failed", cut);
+    await settle();
+    assert.deepEqual([thread(), note()?.again], [["Fix the sum", said], true]);
+    daemon.wakes = true;
+    await talk.again();
+    assert.deepEqual(thread(), ["Fix the sum"]);
+    daemon.start("r2");
+    daemon.says("r2", "Where was I?");
+    await applied();
+    assert.deepEqual(thread(), ["Fix the sum", "< Where was I?"]);
+  });
+
+  test("says so on a page that comes later, until something came after it", async () => {
+    await atWork();
+    talk.dispose();
+    daemon.end("r1", "failed", "The daemon stopped while this ran.");
+    await open();
+    assert.deepEqual([thread(), note()?.again], [["Fix the sum", "! Mitt was stopped while it worked, which cut the work off."], true]);
+    talk.dispose();
+    daemon.end(daemon.add("Go on").id, "completed");
+    await open();
+    assert.deepEqual(thread(), ["Fix the sum"]);
+  });
+
+  test("before it read its message has nothing to go on with: that is in the composer again", async () => {
+    await open();
+    await talk.send("Fix the sum", "build");
+    daemon.start("r1");
+    daemon.end("r1", "failed", cut);
+    await settle();
+    assert.deepEqual([thread(), note()?.again, back()], [[said], undefined, ["Fix the sum"]]);
+    talk.dispose();
+    await open();
+    assert.deepEqual([thread(), note()?.again], [[said], undefined]);
+  });
+
+  test("says when it can't be asked to go on", async () => {
+    await atWork();
+    daemon.end("r1", "failed", cut);
+    await settle();
+    daemon.refuses = /\/api\/events/;
+    await talk.again();
+    assert.deepEqual(thread(), ["Fix the sum", "! Couldn't try again: No."]);
   });
 });
 

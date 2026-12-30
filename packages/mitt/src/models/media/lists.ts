@@ -2,7 +2,7 @@ import type { MittConfig } from "../../project/config.js";
 import { ABILITIES, MEDIA_PROVIDERS, serves, type AbilityId } from "../../project/model-roles.js";
 import { providerName } from "../abilities.js";
 import { modelCatalogue } from "../catalogue.js";
-import { providers } from "glove-core/models/providers";
+import { providers } from "../providers.js";
 
 /*
  * What can be chosen for an ability: the models a provider has for it, and

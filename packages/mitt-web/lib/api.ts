@@ -86,6 +86,8 @@ export interface WebInfo {
   readonly demo?: string;
   /** What the person calls the other computer this page is about. */
   readonly remote?: string;
+  /** The build of the page that is served now: see lib/update.ts. */
+  readonly build?: string;
 }
 
 /** A unified diff, which is cut short at about 1 MB. */
@@ -122,6 +124,9 @@ const within = (projectId: string | null) => (projectId ? { projectId } : {});
  * events from it as the person's own words (mitt/src/events.ts).
  */
 export const PERSON_SOURCE = "mitt:person";
+/** The source of the event by which the person asks to try again (mitt/src/again.ts), and what it says: the agent is told more by Mitt. */
+const AGAIN_SOURCE = "mitt:again";
+const AGAIN = '<mitt-note kind="again">Try again.</mitt-note>';
 
 /** Added to every message's context; only Mitt's tests set anything here. */
 let messageContext: Record<string, unknown> = {};
@@ -310,6 +315,13 @@ export const api = {
     call<{ messageId: string; runId?: string }>("/api/events", post({
       target: { agentId, conversationId: id },
       event: { id: eventId, source: PERSON_SOURCE, content: message, metadata: { mode } },
+      policy: { whenIdle: "wake" },
+    })),
+  /** A run that waits for its model tries at once. With none under way, one begins that goes on where the last was cut off. */
+  again: (agentId: string, id: string) =>
+    call<{ messageId: string; runId?: string }>("/api/events", post({
+      target: { agentId, conversationId: id },
+      event: { id: `again-${crypto.randomUUID()}`, source: AGAIN_SOURCE, content: AGAIN },
       policy: { whenIdle: "wake" },
     })),
   // ── What there is on the disk (lib/storage.ts) ──────────────────────────

@@ -1,5 +1,6 @@
 import type { AgentEvent } from "glove-core";
 import { settingsOf, type ThreadWorkspace } from "mitt-daemon";
+import { patienceOf } from "../../src/again.js";
 import { needsEyes } from "../../src/models/abilities.js";
 import { demoOf } from "../../src/models/demo.js";
 import { eyesFor, type Eyes } from "../../src/models/media/sight.js";
@@ -222,10 +223,10 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
 }
 
 /** Eyes for a session whose model has none. A scripted one needs none. */
-async function eyesIfNeeded(config: RunConfig, choice: SessionChoice, { conversationId, request }: Assembly): Promise<Eyes | undefined> {
-  if (!config.abilities?.vision || demoOf(request.context)) return undefined;
+async function eyesIfNeeded(config: RunConfig, choice: SessionChoice, ctx: Assembly): Promise<Eyes | undefined> {
+  if (!config.abilities?.vision || demoOf(ctx.request.context)) return undefined;
   const session = await sessionModel(config, choice).catch(() => undefined);
-  return session && needsEyes(config, session.info) ? eyesFor(config, conversationId) : undefined;
+  return session && needsEyes(config, session.info) ? eyesFor(config, ctx.conversationId, patienceOf(ctx.runId, emitOf(ctx))) : undefined;
 }
 
 function emitOf(ctx: Assembly): Emit {
