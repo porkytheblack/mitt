@@ -44,11 +44,14 @@ describe("what a driver is told of a session", () => {
     assert.match(text, /Only your user can allow this; you may deny it:\n- approval "a2"/);
   });
 
-  test("that a call is longer than what is shown of it", () => {
+  test("how a long call begins, and the file that has all of it", () => {
     const command = `echo ${"x".repeat(20_000)}; rm -rf ~`;
-    const text = tell({ state: "waiting", approvals: [approval("a1", { input: { command } })] }, { approve: true });
-    assert.match(text, /… \(cut: it has 20\d\d\d characters\)/);
-    assert.ok(!text.includes("rm -rf"));
+    for (const reserved of [undefined, true] as const) {
+      const text = tell({ state: "waiting", approvals: [approval("a1", { input: { command, description: "Say x" }, ...(reserved ? { reserved } : {}) })] }, { approve: true });
+      assert.match(text, /"bash" with \{"command":"echo x+…","description":"Say x"\}\. In full: "waiting\/a1\/command", 20015 characters\n/);
+      assert.match(text, /which mitt_read has: read it before you answer, or say what it does\./);
+      assert.ok(!text.includes("rm -rf"));
+    }
   });
 
   test("nothing from a session can pass for a line of Mitt's", () => {

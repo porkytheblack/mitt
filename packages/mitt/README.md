@@ -682,7 +682,7 @@ Settings on the web page, under Other agents, has the line for these and for oth
 | `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, a kit, plan mode, a worktree or a sandbox of its own |
 | `mitt_send` | more to do, or an answer. While the session works, its agent reads it at its next step |
 | `mitt_wait` | waits until the session is done or needs something, 45 seconds unless told otherwise, and says how it stands and what to do next |
-| `mitt_read` | what was said and done, page by page from the end |
+| `mitt_read` | what was said and done, page by page from the end; or all of a long command that waits for an answer, of which the other tools show how it begins |
 | `mitt_output` | one result: a text or a picture as it is, anything else saved to a file |
 | `mitt_stop` | stops what the session is doing, or with `command` one of the commands it left running |
 | `mitt_answer` | answers what the session asks, in your place. It is there only with `--approve` |

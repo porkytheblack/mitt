@@ -292,6 +292,21 @@ describe("bashDecision and secrets", () => {
   });
 });
 
+describe("key files in a line that can't be followed", () => {
+  const floor = (line: string) => bashFloor({}, `${line}\necho $(date)`, root);
+  test("are named when it asks", () => {
+    for (const [line, name] of [
+      ["cat certs/server.key", "certs/server.key"], ["cat .key | head", ".key"], ["openssl rsa -in ~/.key", "~/.key"], ["cat *.pem", "*.pem"], ["cp server.key{,.bak} out", "server.key"], ["cat 'a.p12'", "a.p12"],
+      ["python3 - <<'E'\nopen(\"/etc/x.key\")\nE", "/etc/x.key"], ["cat services/.env", "services/.env"], ["ls ~/.ssh", "~/.ssh"],
+    ] as const) assert.equal(floor(line), `it names ${JSON.stringify(name)}, which may hold credentials, in a form Mitt can't check`, line);
+  });
+  test("aren't what a page's styles or a program's keys are called", () => {
+    for (const line of [".key{color:red}", ".key b{color:red}", "  .key, .note { color: red }", "li.key { color: red }", 'if (event.key === "Enter") go()']) {
+      assert.equal(floor(`cat > page.txt <<'E'\n${line}\nE`), undefined, line);
+    }
+  });
+});
+
 describe("edits", () => {
   test("paths that change what Mitt, git, CI or an editor runs are protected", () => {
     for (const path of ["mitt.json", ".git/config", ".git/hooks/pre-commit", "vendor/lib/.git/config", ".github/workflows/ci.yml", ".claude/settings.json", ".mitt/skills/x.md", ".vscode/tasks.json", ".gitlab-ci.yml", ".envrc"]) {

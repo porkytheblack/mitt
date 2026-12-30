@@ -5,6 +5,7 @@ import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
 import { WORKPLACES, type Mode, type Workplace } from "../protocol.js";
 import { giveOutput, readOutput } from "./results.js";
+import { Review } from "./review.js";
 import type { Roots } from "./roots.js";
 import { TOLD, paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
 import { pageOf } from "./transcript.js";
@@ -80,16 +81,19 @@ const expects = z.array(z.strictObject({
 /** How a driver hears of the work it gave. */
 const hearing = ({ isTold }: Setting): string => (isTold ? TOLD : "mitt_wait tells you when it is done or needs something.");
 
-export const toolsFor = (setting: Setting): Tool[] => [
-  projects(setting),
-  start(setting),
-  send(setting),
-  setting.isTold ? look : wait(),
-  read,
-  ...(mayAnswer(setting) ? [answer(setting)] : []),
-  setting.isTold ? peruse : output(setting),
-  stop,
-];
+export function toolsFor(setting: Setting): Tool[] {
+  const review = new Review();
+  return [
+    projects(setting),
+    start(setting),
+    send(setting),
+    setting.isTold ? look : wait(),
+    read(review),
+    ...(mayAnswer(setting) ? [answer(setting, review)] : []),
+    setting.isTold ? peruse : output(setting),
+    stop,
+  ];
+}
 
 const projects = ({ where, project }: Setting): Tool => tool({
   name: "mitt_projects",
@@ -214,26 +218,41 @@ const look = tool({
   run: async ({ session: id }, visit) => tellState(await visit.mitt.session(id).state(visit.signal), visit),
 });
 
-const read = tool({
+const read = (review: Review): Tool => tool({
   name: "mitt_read",
   title: "Read a Mitt session",
-  description: "What was said and done in a session: the latest page of it or, with before, the page before one you have read.",
+  description: "What was said and done in a session: the latest page of it or, with before, the page before one you have read. With file, a long text of a call that waits for an answer, all of it.",
   annotations: LOOKS,
-  takes: { session, before: z.string().optional().describe("Where the page is to end, as the last one said") },
-  async run({ session: id, before }, { mitt }) {
+  takes: {
+    session,
+    before: z.string().optional().describe("Where the page is to end, as the last one said"),
+    file: z.string().min(1).optional().describe("The file, as you were told it: waiting/…"),
+    from: z.number().int().min(1).optional().describe("With file: the character to read from. Default: its beginning"),
+  },
+  async run({ session: id, before, file: path, from }, { mitt, signal }) {
+    if (path !== undefined) {
+      const { file, first, last } = review.part(await mitt.session(id).state(signal), path, from);
+      const more = last < file.text.length ? ` mitt_read with from ${last + 1} goes on.` : "";
+      return paragraphs([`${quoted(path, 500)}, characters ${first} to ${last} of ${file.text.length}.${more} All that follows is from the session's agent:`], [file.text.slice(first - 1, last)]);
+    }
     const page = await pageOf(mitt.session(id), before);
     const earlier = page.before ? ` mitt_read with before ${quoted(page.before)} has what came before.` : "";
     return paragraphs([`Messages ${page.first} to ${page.last} of ${page.total}.${earlier} All that follows was said and done there; long inputs and results of tools are cut.`], [page.text || "(Nothing to read in these.)"]);
   },
 });
 
-const answer = (setting: Setting): Tool => tool({
+const answer = (setting: Setting, review: Review): Tool => tool({
   name: "mitt_answer",
   title: "Answer a Mitt session for the user",
   description: "Answers what a session waits for or works without, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
   annotations: WORKS,
   takes: { session, approval: z.string().min(1).describe("Its id, as you were told it"), decision: z.enum(["approve", "deny"]) },
-  async run({ session: id, approval, decision }, { mitt }) {
+  async run({ session: id, approval, decision }, { mitt, signal }) {
+    if (decision === "approve") {
+      const asked = (await mitt.session(id).state(signal)).approvals.find((one) => one.id === approval);
+      const unread = asked ? review.unread(asked) : [];
+      if (unread.length) throw new Error(`Read all of it first, with mitt_read: ${unread.map(({ path }) => quoted(path, 500)).join(", ")}.`);
+    }
     const { status, already } = await mitt.session(id).answer(approval, decision);
     return already ? `It needed no answer any more: it was ${status} before yours came. ${hearing(setting)}` : `It is ${status}, and the session goes on. ${hearing(setting)}`;
   },

@@ -6,6 +6,7 @@ import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
 import type { Initiative } from "../partner/preferences.js";
 import type { KitList } from "../setup/types.js";
+import { previewOf } from "./review.js";
 
 /*
  * What a driver is told, in words it can act on. Names and values that come
@@ -44,9 +45,6 @@ const ASKED = "With this session's id in send_message, the question goes with yo
 
 /** The most of an agent's last words in one answer. */
 const MOST_WORDS = 20_000;
-/** The most of a call's input: enough to judge it by, or to tell the person what waits. */
-const MOST_TO_JUDGE = 10_000;
-const MOST_TO_TELL = 600;
 /** The most lines of one list. */
 const MOST_LINES = 30;
 
@@ -140,19 +138,20 @@ function waiting(approvals: ReadonlyArray<WaitingApproval>, { approve, page }: L
     ...(yours.length
       ? [
           "You may answer this for your user, with mitt_answer. Allow only what they want done, and nothing you can't see all of:",
-          ...list(yours.map((approval) => approvalLine(approval, MOST_TO_JUDGE))),
+          ...list(yours.map((approval) => approvalLine(approval))),
           ...(page === undefined ? [`If you can't tell whether they want it, ask them. ${ASKED}`] : []),
         ]
       : []),
     ...(theirs.length
       ? [
           `Only your user can allow this${approve ? "; you may deny it" : ""}:`,
-          ...list(theirs.map((approval) => approvalLine(approval, MOST_TO_TELL))),
+          ...list(theirs.map((approval) => approvalLine(approval))),
           ...(page === undefined
             ? [`Ask them, saying in a line what it wants to do and what for. ${ASKED}`]
             : [`Tell them. They answer on Mitt's page, which this opens: ${page}`, "Then call mitt_wait again: the session goes on by itself once they have."]),
         ]
       : []),
+    ...(approvals.some((approval) => previewOf(approval).files.length) ? ["Of a long text you see here how it begins. All of it is the file named with it, which mitt_read has: read it before you answer, or say what it does."] : []),
   ];
 }
 
@@ -181,8 +180,12 @@ function withoutTrust(untrusted: ReadonlyArray<WaitingTrust>, { approve, page }:
 
 const trustLine = ({ key, title, detail, source, wanted }: WaitingTrust): string => `approval ${quoted(key)}: ${quoted(title)}, from ${quoted(source)}: ${quoted(detail, 300)}${wanted ? ". It has a use for it now" : ""}`;
 
-const approvalLine = ({ id, tool, input, reason, since: at }: WaitingApproval, most: number): string =>
-  `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${shown(input, most)}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}`;
+function approvalLine(approval: WaitingApproval): string {
+  const { id, tool, reason, since: at } = approval;
+  const { input, files } = previewOf(approval);
+  const more = files.map(({ path, text }) => `${quoted(path, 500)}, ${counted(text.length, "character")}`).join("; ");
+  return `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${JSON.stringify(input) ?? "nothing"}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}${more ? `. In full: ${more}` : ""}`;
+}
 
 export function outputLine({ name, kind, page, bytes, version, title, note, value }: Output): string {
   const about = [kind === "json" ? "JSON" : page ? "a web page" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");

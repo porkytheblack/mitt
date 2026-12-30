@@ -657,9 +657,19 @@ export function editFloor(path: string, root: string): string | undefined {
   return why && `it changes ${shown}, ${why}`;
 }
 
-/** Text that points at credentials, for lines whose commands can't be followed one by one. */
+/**
+ * Text that points at credentials, for lines whose commands can't be followed
+ * one by one. A key file is `server.key`, or `.key` as a whole word: a web
+ * page's `.key { … }` and a program's `event.key === "Enter"` are neither.
+ */
 const SECRET_TEXT =
-  /(^|[\s"'=/:])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.azure|\.env\b|id_(rsa|dsa|ecdsa|ed25519)\b|\.config\/(gh|gcloud|mitt|leather)\b)|\.(pem|key|p12|pfx)\b/;
+  /(^|[\s"'=/:])(\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.azure|\.env\b|id_(rsa|dsa|ecdsa|ed25519)\b|\.config\/(gh|gcloud|mitt|leather)\b)|(?<=[\w*})\]/-])\.(pem|key|p12|pfx)\b(?!\s*(?:[!=]==|\{(?![^\s{}]*,)))|(?<=[ \t"'=])\.(pem|key|p12|pfx)\b(?=[ \t]*(["';|&)<>]|$))/m;
+
+/** What in a text points at credentials, to name when asking about it. */
+const secretIn = (text: string): string | undefined => {
+  const at = SECRET_TEXT.exec(text);
+  return at ? /[^\s"'=:]*$/.exec(text.slice(0, at.index + at[0].length))![0] : undefined;
+};
 
 /** Why a shell line is the person's to approve in auto mode, or undefined when the reviewer may decide it. */
 export function bashFloor(config: RunConfig, line: string, root: string, scratch: ReadonlyArray<string> = SYSTEM_SCRATCH): string | undefined {
@@ -673,7 +683,8 @@ export function bashFloor(config: RunConfig, line: string, root: string, scratch
   };
   const parsed = parseShell(line);
   if ("opaque" in parsed) {
-    if (SECRET_TEXT.test(line)) return "it may reach credentials, in a form Mitt can't check";
+    const secret = secretIn(line);
+    if (secret) return `it names ${JSON.stringify(secret)}, which may hold credentials, in a form Mitt can't check`;
     return asksFor(line.trim());
   }
   let cwd: string | undefined = root;
