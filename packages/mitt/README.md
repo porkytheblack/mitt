@@ -741,7 +741,7 @@ You can also call it. The phone in the conversation begins a call that knows wha
 
 All of `"voice"` is optional. `use` says which service when several have a key. `voices` has a voice for each, by its name or id, and `speech` another speech model than the usual one. `model` is what thinks where the service only hears and speaks: by default your [tier](#tiers) `light`, or else a quick model that you have a key for. [Claude Code](#claude-code) takes too long to begin for that. A service is only asked at its own address: one behind a gateway of yours can't be used for calls.
 
-- **Who you talk with is quick, and does little itself.** It answers from what it knows of you, looks at what your sessions are at, and searches the web if you have a [service](#searching-and-research) for that. What takes work it passes on to your agent, and goes on talking.
+- **Who you talk with is quick, and does little itself.** It answers from what it knows of you, looks at what your sessions are at, and searches the web if you have a [service](#searching-and-research) for that. What takes work it passes on to your agent, and goes on talking. What you said yourself goes along, so your agent can tell it from what the voice made of it, and asks you when the two don't match.
 - **What comes back is told at the next pause**, and is in the conversation in any case. So are the questions that need your yes: nothing is ever allowed by voice.
 - **Speak over it** and it stops. It knows how far you heard it.
 - **You can leave the page.** The call waits half a minute for you to come back. It ends when you hang up or say goodbye, after three minutes without a word, and after half an hour. There is one call at a time.

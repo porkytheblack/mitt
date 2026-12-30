@@ -117,8 +117,8 @@ export const voiceMethods: Readonly<Record<string, AppMethod>> = {
   /** The call passes something on to the person's own agent. */
   "voice.ask": async (params, { standing }) => {
     const { id: call, ...asked } = paramsOf(Ask, params);
-    const { threadId } = await (await logOf(call)).read();
-    await standing.tell(PARTNER, askedNews(call, asked), threadId);
+    const { threadId, lines } = await (await logOf(call)).read();
+    await standing.tell(PARTNER, askedNews(call, asked, lines), threadId);
     return {};
   },
   /** The person's own agent put something before them. While they are on a call from that conversation, it is told there too. */
