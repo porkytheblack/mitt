@@ -3,11 +3,12 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, request } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, pageFile, pageProfile, passOn, refusal, running } from "../gate.mjs";
+import { daemonIn, FIRST_PROFILE, forDaemon, isForPage, joinOn, lineFor, lineRefusal, pageFile, pageProfile, passOn, refusal, running, turnDown } from "../gate.mjs";
 
 /** A server for one test, and its port. */
 async function serving(t, answer) {
@@ -231,4 +232,66 @@ test("a page that a session of another profile made says whose it is", () => {
   assert.equal(pageFile(asked(`v2-ab.${thread}.p-work.localhost:4151`), 4151), pageFile(asked(`v2-ab.${thread}.localhost:4151`), 4151));
   assert.equal(pageFile(asked(`v2-ab.${thread}.p-Work.localhost:4151`), 4151), undefined);
   assert.equal(pageFile(asked(`v2-ab.${thread}.work.localhost:4151`), 4151), undefined);
+});
+
+test("only a call has a connection that stays open, and only from the page itself", () => {
+  assert.deepEqual(lineFor("/api/mitt/voice/conversation_1-a"), { profile: FIRST_PROFILE, path: "/daemon/app/line/voice/conversation_1-a" });
+  assert.deepEqual(lineFor("/api/p/work/mitt/voice/a"), { profile: "work", path: "/daemon/app/line/voice/a" });
+  for (const url of ["/api/mitt/daemon/hands?root=/", "/api/mitt/voice/", "/api/mitt/voice/a/../../hands", "/api/mitt/voice/a?b=c", "/voice/a", "/_next/webpack-hmr"]) assert.equal(lineFor(url), undefined, url);
+  const asked = (headers) => lineRefusal({ method: "GET", headers: { host: "127.0.0.1:4151", ...headers } }, 4151);
+  assert.equal(asked({ origin: "http://127.0.0.1:4151" }), undefined);
+  assert.match(asked({ origin: "https://evil.example" }), /Cross-site/);
+  assert.match(asked({ origin: "http://127.0.0.1:4152" }), /Cross-site/);
+  assert.match(asked({ origin: "http://127.0.0.1:4151", host: "evil.example" }), /Unknown host/);
+  assert.match(asked({}), /Only Mitt's page/);
+});
+
+test("a connection that stays open goes both ways, with the token for the daemon alone", async (t) => {
+  let asked;
+  const daemon = createServer((_req, res) => res.writeHead(404).end());
+  daemon.on("upgrade", (req, socket) => {
+    asked = { url: req.url, headers: req.headers };
+    if (req.url.endsWith("/refused")) return void turnDown(socket, 404, "No such call");
+    socket.on("error", () => {});
+    socket.write("HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: theirs\r\nset-cookie: a=b\r\n\r\nhello ");
+    socket.pipe(socket);
+  });
+  const gate = createServer();
+  for (const server of [daemon, gate]) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+  }
+  // As one on another computer may be, behind an address with a path.
+  const target = { url: new URL(`http://127.0.0.1:${daemon.address().port}/farm/`), token: "secret" };
+  gate.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => {});
+    joinOn(req, socket, head, target, req.url).catch((error) => turnDown(socket, 502, error.message));
+  });
+  const ask = async (path) => {
+    const socket = connect(gate.address().port, "127.0.0.1");
+    let got = "";
+    socket.on("data", (piece) => (got += piece));
+    socket.write(`GET ${path} HTTP/1.1\r\nhost: page\r\ncookie: mine=1\r\norigin: http://page\r\nauthorization: Bearer guessed\r\nconnection: Upgrade\r\nupgrade: websocket\r\nsec-websocket-key: k\r\n\r\nearly `);
+    return { socket, until: async (text) => {
+      for (const deadline = Date.now() + 5_000; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 10))) if (got.includes(text)) return got;
+      return assert.fail(`No "${text}" in ${got}`);
+    } };
+  };
+  const line = await ask("/voice/a");
+  line.socket.write("later");
+  const got = await line.until("later");
+  assert.match(got, /^HTTP\/1\.1 101 [^]*sec-websocket-accept: theirs\r\n\r\nhello early later$/);
+  assert.doesNotMatch(got, /set-cookie/);
+  assert.equal(asked.url, "/farm/voice/a");
+  assert.equal(asked.headers.authorization, "Bearer secret");
+  assert.equal(asked.headers["sec-websocket-key"], "k");
+  for (const name of ["cookie", "origin"]) assert.equal(asked.headers[name], undefined, name);
+  line.socket.destroy();
+  for (let left = 200, open = 1; open > 0; left--) {
+    assert.ok(left > 0, "the daemon's end was left open");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    open = await new Promise((resolve) => daemon.getConnections((_error, count) => resolve(count)));
+  }
+  assert.match(await (await ask("/refused")).until("}"), /^HTTP\/1\.1 502 [^]*The daemon answered 404/);
 });

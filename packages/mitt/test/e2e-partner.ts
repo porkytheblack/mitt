@@ -16,7 +16,7 @@ import type { ThreadState } from "mitt-daemon/client";
 import type { SignInState } from "mitt-daemon/plugins/mcp";
 import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
-import { AGAIN_NOTE, AGAIN_SOURCE, MODEL_WAIT_EVENT, OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL, asPerson, mittNote, type ModelWaitEvent, type SentMessage, type SuggestedServer } from "../src/protocol.js";
+import { AGAIN_NOTE, AGAIN_SOURCE, MODEL_WAIT_EVENT, OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL, VOICE, asPerson, mittNote, type ModelWaitEvent, type SentMessage, type SuggestedServer } from "../src/protocol.js";
 import type { SignInAnswer } from "../src/setup/accounts.js";
 import type { SuggestionView } from "../src/setup/types.js";
 import { fakeRegistry } from "./fixtures/fake-registry.js";
@@ -120,7 +120,7 @@ const allow = async ({ session }: Heard) => {
 
 try {
   await check("it is there before anything is said, and answers with what it sends alone", async () => {
-    assert.deepEqual((await client.standing()).map(({ id, name, running }) => [id, name, running]), [[PARTNER, "Mitt", false]]);
+    assert.deepEqual((await client.standing()).map(({ id, name, running }) => [id, name, running]), [[PARTNER, "Mitt", false], [VOICE, "Voice", false]]);
     assert.deepEqual(await sent(), []);
     assert.deepEqual(texts(await after(1, () => say("Hello"))), ["I'm here. What can I do for you?"]);
     await idle();

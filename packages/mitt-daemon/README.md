@@ -105,6 +105,7 @@ interface DaemonApp {
   aboutApproval?(approval, where): Promise<{ reason?, reserved? }>;   // why a call asks, and whose it is to allow
   aboutTurn?(events): string[];                     // what there is to know of a turn besides its reply
   methods?: Record<string, (params: unknown, call: AppCall) => Promise<unknown>>;   // the app's own API
+  line?(path): Promise<AppLine | EndedLine>;        // where a connection that stays open leads
 }
 ```
 
@@ -120,12 +121,15 @@ interface AppCall {
   configure(instanceId, (settings) => changes): Promise<ProjectInstance>;
   refreshSummary(instanceId?): Promise<void>;      // describe one project again, or every one
   tell(instanceId, threadId, news): Promise<void>; // joins the turn under way, or starts one
-  standing: { get, configure, open, tell };        // the app's standing agents
+  standing: { get, configure, open, begin, tell }; // the app's standing agents
+  emit({ type, conversationId?, data? }): void;    // an event for the clients that follow
   plugin(method, params): Promise<unknown>;        // a plugin's method, such as "mcp.check"
 }
 ```
 
 `configure` hands `changes` the project's current settings and merges in what it returns. Changes to one project happen one after another, so adding to a list in them never loses what another client added at the same time.
+
+`line` is for what a client keeps open both ways, such as a WebSocket. A client asks for `GET /daemon/app/line/<path>` with an HTTP upgrade and the daemon's token. The app answers with `{ port, path, headers? }`, something of its own that listens on this computer's loopback, and the daemon passes the bytes on both ways without reading them. The token goes no further; what is in `headers`, a secret for instance, shows whoever listens that the daemon sent it. For a WebSocket that comes when there is nothing any more, the app answers `{ ended, messages? }`: the client gets the messages, and then a close with that reason.
 
 `joining`, `aboutApproval` and `aboutTurn` are for [threads that are driven](#driving-a-thread). The daemon knows neither what a mode is nor which calls only a person may allow, so it asks the app. When `aboutApproval` fails, the call counts as the person's.
 
@@ -155,7 +159,7 @@ const app: DaemonApp = {
 
 There is one instance of each, of its own definition, with a thread to begin with. The daemon makes them as it starts, so clients can show and message them before anything was said. They are no projects: they have no folder, plugins don't hear of their turns, and lists of projects and threads leave them out. `GET /daemon/standing` answers with each one's `id`, `route`, `name`, `workspaceId`, `settings`, `threads` and whether it is `running`, and its threads are read and written to through Foundry's API like any conversation. `threadId` is the thread it is at, which is the one opened last. Every thread has its own messages, while the instance, and so the agent's name, settings and memory, is the same in all of them.
 
-An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, `open(id, threadId?)`, which goes to that thread or, without one, to a new one, and `tell(id, { id, source, content, metadata? }, threadId?)`, which hands the agent an event, in the thread it is at unless another is named. It joins the turn under way or starts one, and an event with an id it has had is dropped.
+An app's methods reach them through `call.standing`: `get(id)`, `configure(id, (current) => ({ name?, settings? }))`, which merges settings as for a project, `open(id, threadId?)`, which goes to that thread or, without one, to a new one, `begin(id)`, which answers the id of a new thread the agent doesn't go to, and `tell(id, { id, source, content, metadata?, canWait? }, threadId?)`, which hands the agent an event, in the thread it is at unless another is named. It joins the turn under way or starts one, and an event with an id it has had is dropped. One that `canWait` starts none: it is kept and read with the next turn, whatever begins that.
 
 ### Terminals
 
@@ -500,6 +504,7 @@ Every route but `/health` needs `Authorization: Bearer <token>`. Errors are `{ "
 | `POST /daemon/call/:plugin.:method {params}` | a plugin method: `{ result }` |
 | `GET`, `HEAD`, `PUT /daemon/files/:plugin.:name` | a file a plugin serves or takes, see [Files](#files) |
 | `POST /daemon/app/:method {params}` | one of the app's own methods: `{ result }` |
+| `GET /daemon/app/line/<path>` | upgrades to whatever the app has listening for `/<path>` on this computer: see `line` under [The app](#the-app) |
 | `GET /daemon/hands?root=` | upgrades to `hands`: a line to a [workspace on another computer](#workspaces-on-other-computers) |
 | `POST /daemon/stop` | stops the daemon |
 | `/api/*`, `/v1/*` | Foundry's whole HTTP API and event stream |
@@ -512,4 +517,4 @@ Turn routes accept only live runs of the app's agents. When a turn ends, the dae
 pnpm --filter mitt-daemon test
 ```
 
-The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `standing.test.ts` covers agents without a project, and threads that are told of others, also across a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. `gateway.test.ts` sends large and broken connections through both ends of a gateway, and asks it for what it must refuse. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. `mcp-accounts.test.ts` signs people in to a service on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
+The daemon's own tests start it on a fixture Foundry app with a recording plugin: the lock, the token, projects, trust, threads in provisioned workspaces, turns, and a restart that keeps each thread's runs and events. `driving.test.ts` drives threads as another program would: two messages at once, an answer someone else gave first, stopping, and how a thread stands after a restart. `standing.test.ts` covers agents without a project, and threads that are told of others, also across a restart. `history.test.ts` covers the event log and run history: restarts, a line cut short by a crash, and their limits. `computer.test.ts` holds this computer and one at the end of a line to the same behaviour, and the line to machines that lie, break off or never answer; `hands.test.ts` goes the whole way through a daemon. `lines.test.ts` has a client's connection handed on to what an app has listening. `gateway.test.ts` sends large and broken connections through both ends of a gateway, and asks it for what it must refuse. The tests of machines use folders in place of them, which only hands can reach; `DOCKER_TESTS=1` runs `docker.test.ts` against the Docker on this computer. `mcp-accounts.test.ts` signs people in to a service on this computer. Those of repositories use folders in place of a host, and a stand-in for `gh`. Each plugin has its own tests against real git repositories, a real browser when one is installed, and fake language and MCP servers.
