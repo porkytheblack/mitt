@@ -89,8 +89,10 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
         conversations.push(threadId);
         return standing(id);
       },
+      begin: async (id) => `${id}-${conversations.length + 1}`,
       tell: async (id, news, threadId = standing(id).threadId) => void told.push(news.source === SERVER_SOURCE ? sayNews(threadId === `${id}-thread` ? id : threadId, news) : `${id} ${news.source}`),
     },
+    emit: ({ type }) => void told.push(type),
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
   };

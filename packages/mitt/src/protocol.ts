@@ -109,6 +109,21 @@ export const FROM_AGENT_TAG = "from-agent";
 /** The tool by which it writes to one. Clients show both to the person, who can follow what their agents say to each other. */
 export const MESSAGE_AGENT_TOOL = "message_agent";
 
+/** The agent that talks with the person, whose every thread is a call: its definition (`agents/voice`), and its id in the daemon. */
+export const VOICE = "voice";
+/**
+ * What the person's own agent hears from a call: what is passed on to it, and
+ * how the call went. In the transcript it is `<from-call id="…" kind="asked">…`,
+ * or `kind="over"`.
+ */
+export const CALL_SOURCE = "mitt:voice";
+export const FROM_CALL_TAG = "from-call";
+/** What the agent on a call hears: that it is to begin, and what the person's own agent put before them meanwhile. */
+export const CALL_BEGINS_SOURCE = "mitt:call";
+export const WORD_SOURCE = "mitt:word";
+/** The event by which clients hear that a call began or ended. */
+export const CALL_EVENT = "mitt.voice";
+
 /** What `message_agent` answers with, once the other has the message. */
 export interface MessagedAgent {
   /** The profile's id and name, and what its agent is called. */

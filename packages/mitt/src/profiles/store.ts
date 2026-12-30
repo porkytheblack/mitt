@@ -63,7 +63,7 @@ const requireNew = (all: ReadonlyArray<KnownProfile>, name: string, but?: string
 };
 
 /** What of a config a new profile can begin with: the models, and the keys they are called with. What a project may do, and what extends Mitt, is each profile's own. */
-const TO_BEGIN_WITH = ["model", "thinking", "providers", "models", "tiers", "abilities", "auto", "web"] as const satisfies ReadonlyArray<keyof MittConfig>;
+const TO_BEGIN_WITH = ["model", "thinking", "providers", "models", "tiers", "abilities", "auto", "web", "voice"] as const satisfies ReadonlyArray<keyof MittConfig>;
 
 /** One that no other profile has, while there is one, so they are told apart without the person choosing. */
 const freeColor = (all: ReadonlyArray<KnownProfile>): ProfileColor => PROFILE_COLORS.find((color) => color !== "plain" && !all.some((other) => other.color === color)) ?? "plain";

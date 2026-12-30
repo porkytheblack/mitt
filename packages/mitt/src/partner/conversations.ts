@@ -13,15 +13,19 @@ import { FileStore } from "../state/file-store.js";
 const NOT_THEIRS = new RegExp(`^<(?:events|${NOTE_TAG})\\b`);
 const FILE = new RegExp(`<${ATTACHMENT_TAG}\\b[^>]*?\\bname="([^"]*)"[^>]*?(?:/>|>[\\s\\S]*?</${ATTACHMENT_TAG}>)`, "g");
 
-const isTheirs = ({ sender, text, tool_results, is_compaction, is_skill_injection }: Message): boolean =>
+/** Whether a message is the person's own. */
+export const isTheirs = ({ sender, text, tool_results, is_compaction, is_skill_injection }: Message): boolean =>
   sender === "user" && !tool_results?.length && !is_compaction && !is_skill_injection && !NOT_THEIRS.test(text);
+
+/** What the person wrote in one, without the files that came with it. */
+export const wordsOf = ({ text }: Pick<Message, "text">): string => text.replace(FILE, " ").trim();
 
 /** What a conversation goes by: the first words of the person's in it, or the files they came with. */
 export function openingOf(messages: ReadonlyArray<Message>): string | undefined {
   const first = messages.find(isTheirs);
   if (!first) return undefined;
   const files = [...first.text.matchAll(FILE)].map(([, name]) => name);
-  return titleOf(first.text.replace(FILE, " ")) ?? titleOf(files.join(", "));
+  return titleOf(wordsOf(first)) ?? titleOf(files.join(", "));
 }
 
 /** As news it is escaped once more than it was written. */

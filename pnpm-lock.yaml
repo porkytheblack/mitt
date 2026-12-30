@@ -35,6 +35,9 @@ importers:
       effect:
         specifier: ^3.22.1
         version: 3.22.1
+      eventemitter3:
+        specifier: ^5.0.4
+        version: 5.0.4
       glove-classifier:
         specifier: ^1.1.2
         version: 1.1.2(glove-working-environment@0.8.1)(ws@8.19.0)
@@ -74,6 +77,9 @@ importers:
       tsx:
         specifier: ^4.21.0
         version: 4.21.0
+      ws:
+        specifier: ^8.19.0
+        version: 8.19.0
       zod:
         specifier: ^4.3.6
         version: 4.3.6

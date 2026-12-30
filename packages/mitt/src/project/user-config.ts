@@ -6,6 +6,7 @@ import { abilityModel } from "../models/abilities.js";
 import { CLAUDE_CODE_HELP, claudeCodeState, type ClaudeCodeState } from "../models/claude-code/here.js";
 import { chooseModel } from "../models/index.js";
 import { CLAUDE_CODE, providers } from "../models/providers.js";
+import { voiceView, type VoiceView } from "../voice/service.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
@@ -13,6 +14,7 @@ import { ABILITIES, ABILITY_IDS, AbilityChanges, MEDIA_PROVIDERS, TierChanges, U
 import { AUTO_KINDS, AUTO_PROFILES, autoSettings, type AutoConfig, type AutoSettings } from "./auto-settings.js";
 import { RemoteChanges, changedRemotes, remoteViews, type RemoteView } from "./remotes.js";
 import { SandboxChanges, sandboxesView, type SandboxesView } from "./sandboxes.js";
+import { VoiceChanges, changedVoice } from "./voice-config.js";
 import { WebChanges, changedWeb, webView, type WebView } from "./web-changes.js";
 
 /**
@@ -67,6 +69,8 @@ export const ConfigChange = z.object({
   sandboxes: SandboxChanges.optional(),
   /** What of the web is read without asking, and the services asked about it. */
   web: WebChanges.optional(),
+  /** Talking with your own agent: the service, the model that thinks on a call, and the voices. */
+  voice: VoiceChanges.optional(),
   /** Mitt on other computers, by name. The token a remote has is kept when none is given, unless its address now leads elsewhere. */
   remotes: RemoteChanges.optional(),
 }).strict();
@@ -136,6 +140,7 @@ export interface ConfigView {
   readonly browser: BrowserView;
   readonly sandboxes: SandboxesView;
   readonly web: WebView;
+  readonly voice: VoiceView;
   /** Mitt on other computers. */
   readonly remotes: ReadonlyArray<RemoteView>;
   /** Where this computer's daemon listens now, and whether the person chose it a token for clients on other computers. */
@@ -217,6 +222,7 @@ export async function configView(): Promise<ConfigView> {
     browser: await browserView(config),
     sandboxes: sandboxesView(config.sandboxes),
     web: webView(config.web),
+    voice: voiceView(config),
     remotes: remoteViews(config.remotes),
     server: { ...(await listening()), tokenSet: Boolean(config.server?.token) },
     command: await mittCommand(),
@@ -308,6 +314,7 @@ export async function updateUserConfig(input: unknown): Promise<ConfigView> {
     if (change.browser) changeBrowser(config, change.browser);
     if (change.sandboxes) changeSandboxes(config, change.sandboxes);
     if (change.web) changeWeb(config, change.web);
+    if (change.voice) changeVoice(config, change.voice);
     if (change.remotes) changeRemotes(config, change.remotes);
   });
   return configView();
@@ -370,6 +377,12 @@ function changeSandboxes(config: MittConfig, { docker = {} }: NonNullable<Config
 function changeWeb(config: MittConfig, changes: WebChanges): void {
   const web = changedWeb(config.web, changes);
   config.web = isEmpty(web) ? undefined : web;
+}
+
+function changeVoice(config: MittConfig, changes: VoiceChanges): void {
+  if (changes.model) requireChatProvider(changes.model);
+  const voice = changedVoice(config.voice, changes);
+  config.voice = isEmpty(voice) ? undefined : voice;
 }
 
 function changeRemotes(config: MittConfig, changes: NonNullable<ConfigChange["remotes"]>): void {

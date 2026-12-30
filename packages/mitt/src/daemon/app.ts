@@ -8,16 +8,18 @@ import { hooksTrustItem, loadHooks } from "../project/hooks.js";
 import { loadProject, type LoadedProject } from "../project/load.js";
 import { hookSources, mcpTrustItems, summarise } from "../project/plugins.js";
 import { settingsTrustItem, trustedKeys } from "../project/trust.js";
-import { APP_NAME, MODE_SETTING, PARTNER, asPerson, modeOf } from "../protocol.js";
+import { APP_NAME, MODE_SETTING, PARTNER, VOICE, asPerson, modeOf } from "../protocol.js";
 import { kitSummary } from "../setup/kits.js";
 import { suggestionsDir } from "../setup/suggestions.js";
 import type { ProjectSummary } from "../setup/types.js";
 import { transcriptFiles } from "../state/file-store.js";
 import { imagesDir } from "../state/images.js";
 import { packageDir, scratchDir } from "../state/paths.js";
+import { callsDir } from "../voice/calls.js";
 import { aboutApproval } from "./approvals.js";
 import { mittMethods } from "./methods/index.js";
 import { mittMigrations } from "./migrations.js";
+import { voiceLine } from "./voice-line.js";
 
 /** The definition every project is an instance of: `agents/coder/agent.ts`. */
 export const CODER_ROUTE = "coder";
@@ -31,7 +33,10 @@ export const mittApp: DaemonApp = {
   name: APP_NAME,
   foundry: { rootDir: packageDir },
   route: CODER_ROUTE,
-  standing: [{ route: PARTNER, id: PARTNER, name: APP_NAME }],
+  standing: [
+    { route: PARTNER, id: PARTNER, name: APP_NAME },
+    { route: VOICE, id: VOICE, name: "Voice" },
+  ],
   migrations: mittMigrations,
   /**
    * What clients show about a project: the model its sessions use and the
@@ -44,8 +49,8 @@ export const mittApp: DaemonApp = {
     const budget = demoContext().demo ? { compactAt: DEFAULT_COMPACT_AT } : contextBudget(config, undefined, await configuredInfo(config));
     return { ...modelsOf(config), ...budget, kit: kitSummary(kit.kit), catalogue: summarise(catalogue) };
   },
-  /** A session's transcript, the images its agent looked at, what it suggested, and its scratch folder on this computer. */
-  keeps: (conversationId) => [...transcriptFiles(conversationId), imagesDir(conversationId), suggestionsDir(conversationId), scratchDir(conversationId)],
+  /** A session's transcript, the images its agent looked at, what it suggested, its scratch folder on this computer, and the calls begun from a conversation. */
+  keeps: (conversationId) => [...transcriptFiles(conversationId), imagesDir(conversationId), suggestionsDir(conversationId), scratchDir(conversationId), callsDir(conversationId)],
   /** A message that joins a turn is the person's own words, whoever sent it for them. */
   joining: ({ settings, context }) => asPerson(modeOf(context?.mode) ?? modeOf(settings[MODE_SETTING]) ?? "build"),
   aboutApproval,
@@ -60,6 +65,7 @@ export const mittApp: DaemonApp = {
     return items;
   },
   methods: mittMethods,
+  line: voiceLine,
 };
 
 /** What a project is worked on with, as the person has it set up: what a new session there begins with. */

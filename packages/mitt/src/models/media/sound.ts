@@ -27,7 +27,7 @@ export async function speak(model: AbilityModel, { text, voice = model.voice ?? 
 }
 
 /** ElevenLabs takes a voice by its id, and people know it by its name: `Rachel`, listed as `Rachel - calm and clear`, say. */
-async function voiceId(model: AbilityModel, voice: string, asking: Asking): Promise<string> {
+export async function voiceId(model: AbilityModel, voice = USUAL_VOICE.elevenlabs!, asking: Asking = {}): Promise<string> {
   if (/^[A-Za-z0-9]{20}$/.test(voice)) return voice;
   const { voices = [] } = await sendForJson<{ voices?: ReadonlyArray<{ readonly voice_id: string; readonly name: string }> }>(model, { url: `${model.baseURL}/v2/voices?page_size=100` }, asking);
   const wanted = voice.toLowerCase();

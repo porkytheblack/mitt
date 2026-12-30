@@ -12,6 +12,7 @@ import { expandHome } from "./paths.js";
 import { Remotes } from "./remotes.js";
 import { Sandboxes } from "./sandboxes.js";
 import { settingsTrustItem, withoutWidening } from "./trust.js";
+import { VoiceConfig } from "./voice-config.js";
 import { webConfigSchema, webConfigV1, webFromV1 } from "./web-config.js";
 
 /** What a permission rule decides: run it, ask the person first, or refuse. */
@@ -123,6 +124,12 @@ export const MittConfig = z.object({
    * have a tool for each that is set. Only in `~/.config/mitt/config.json`.
    */
   abilities: Abilities.optional(),
+  /**
+   * Talking with your own agent: which service hears and speaks, what thinks
+   * on a call, and whose voice it has: `{ "use": "elevenlabs", "voices": { "elevenlabs": "…" } }`.
+   * The service's key is its provider's. Only in `~/.config/mitt/config.json`.
+   */
+  voice: VoiceConfig.optional(),
   /** Extra instruction files, relative to the project root, read alongside AGENTS.md. */
   instructions: z.array(z.string()).optional(),
   /** Named commands that check the work, e.g. `{ "test": "pnpm test" }`. `run_checks` runs them without asking. */
@@ -391,6 +398,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     auto: `Auto mode's reviewer is yours to set, in ${mine}, not the project's.`,
     tiers: `Which models your own agent chooses from is yours to set, in ${mine}.`,
     abilities: `Which models see, draw, film, speak and listen is yours to set, in ${mine}: each costs you.`,
+    voice: `Who hears and speaks when you talk with your own agent is yours to set, in ${mine}: it costs you.`,
     web: `Which sites Mitt reaches without asking, and search keys, are yours to set, in ${mine}.`,
     plugins: `A project's own plugins go in .mitt/plugins/; the list of yours is in ${mine}.`,
     kits: `Kits are yours to add, in ${mine}. A project names the one it is for with "kit".`,
@@ -483,6 +491,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     plugins: user.plugins,
     kits: user.kits,
     off: user.off,
+    voice: user.voice,
     web: user.web,
     mcpServers: user.mcpServers,
     mcpClients: user.mcpClients,
