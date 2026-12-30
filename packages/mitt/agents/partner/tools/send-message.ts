@@ -20,7 +20,7 @@ export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
     inputSchema: z.strictObject({
       text: z.string().trim().min(1).max(8_000).describe("What to say. Markdown works, a little of it, but no tables"),
       session: z.string().min(1).optional().describe("The id of the session it is about, which they can then open from the message"),
-      files: z.array(z.string().min(1)).max(20).optional().describe("What that session made, to go with the message: a result it handed over, by name, or a file or folder in its own, by path. Your user sees it here and can save it; a folder with an index.html is a web page they open from here"),
+      files: z.array(z.string().min(1)).max(20).optional().describe("What that session made, to go with the message: a result it handed over, by name, or a file or folder in its own, by path. Your user sees it here and can save it; a folder with an index.html is a web page they open from here, and a site or repository it handed over is a card with links"),
     }),
     async do({ text, session: id, files: names = [] }: { readonly text: string; readonly session?: string; readonly files?: ReadonlyArray<string> }): Promise<ToolResultData> {
       try {

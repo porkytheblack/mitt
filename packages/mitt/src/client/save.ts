@@ -56,7 +56,7 @@ async function* inFull(chunks: AsyncIterable<Uint8Array>, bytes: number): AsyncG
 
 /** The file a result is saved as. A dot at the start would hide it, or make it settings some program reads. */
 function nameFor({ name, kind }: Output): string {
-  const file = kind === "json" && !/\.json$/i.test(name) ? `${name}.json` : name;
+  const file = kind !== "file" && !/\.json$/i.test(name) ? `${name}.json` : name;
   return relativeName(file).split("/").map((part) => part.replace(/^\.+/, "") || "_").join("/");
 }
 

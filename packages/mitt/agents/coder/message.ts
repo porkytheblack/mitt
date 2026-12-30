@@ -1,14 +1,15 @@
 import type { ContentPart } from "glove-core";
 import type { FoundryMessageInput } from "glove-foundry";
-import { ATTACHMENT_TAG, NOTE_TAG, asTyped, commandMark } from "../../src/protocol.js";
+import { ATTACHMENT_TAG, HANDED_OVER_TAG, NOTE_TAG, asTyped, commandMark } from "../../src/protocol.js";
 
 /*
  * The person's message, as Mitt reads it: what they typed, apart from the
- * files a client sent with it and the notes Mitt adds.
+ * files a client sent with it, what another session handed over and the notes
+ * Mitt adds.
  */
 
 /** With something in it, or closed at once: an attachment kept as a file only says where it is. */
-const BESIDE = new RegExp(`<(${ATTACHMENT_TAG}|${NOTE_TAG})(?:\\s+[\\w-]+="[^"]*")*\\s*(?:/>|>[\\s\\S]*?</\\1>)`, "g");
+const BESIDE = new RegExp(`<(${ATTACHMENT_TAG}|${HANDED_OVER_TAG}|${NOTE_TAG})(?:\\s+[\\w-]+="[^"]*")*\\s*(?:/>|>[\\s\\S]*?</\\1>)`, "g");
 
 const partsOf = (input: FoundryMessageInput): ReadonlyArray<ContentPart> => (typeof input === "string" ? [{ type: "text", text: input }] : input);
 

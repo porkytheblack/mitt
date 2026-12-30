@@ -2,9 +2,11 @@ import { titleOf, type DaemonClient, type Opening, type ThreadSummary } from "mi
 import type { Expectation } from "mitt-daemon/plugins/outputs";
 import { FROM_SETTING, isArchived, KIT_SETTING, MODE_SETTING, type Mode, type Workplace } from "../protocol.js";
 import { kitNamed } from "../setup/kit-named.js";
+import type { FromResult } from "../results/from.js";
+import type { FoundResults, GoesOnIn } from "../results/hand-on.js";
 import type { KitList } from "../setup/types.js";
 import { modeFor, type Driver } from "./driver.js";
-import { handIn, readyFiles, withFiles, type FileToHandIn } from "./hand-in.js";
+import { handIn, handOn, readyFiles, withFiles, type FileToHandIn } from "./hand-in.js";
 import type { Link } from "./link.js";
 import { Project } from "./project.js";
 import { rootHere } from "./roots.js";
@@ -12,13 +14,15 @@ import { Session } from "./session.js";
 
 /** Work for a new session. */
 export interface Work {
-  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). Without one, a new folder is made for it. */
+  /** The folder it is done in: on this computer any path, on another an absolute one, or one from the home there (`~/work/lamp`). Without one it goes on where the results in `from` have their code, or a new folder is made for it. */
   readonly project?: string;
   /** Makes that folder when it isn't there. */
   readonly create?: boolean;
   readonly message: string;
   /** Files that go with the message. */
   readonly files?: ReadonlyArray<FileToHandIn>;
+  /** Results of other sessions that it is to go on from: it gets copies of files, and is told where a site or a repository is. */
+  readonly from?: ReadonlyArray<FromResult>;
   /** What it is to hand over: files by a pattern for their names, or JSON by a schema. Its agent is held to it. */
   readonly expects?: ReadonlyArray<Expectation>;
   /** `build` (the default) changes files, and what it can't check waits for the person; `plan` only reads; `auto` has a reviewer answer first. */
@@ -78,23 +82,30 @@ export class Mitt {
     return new Session(this.link, this.driver, id);
   }
 
+  /** Where work goes on that is begun from these results, when they say: the project their code is in. */
+  async goesOnIn(from: ReadonlyArray<FromResult>, signal?: AbortSignal): Promise<GoesOnIn | undefined> {
+    return (await (await this.link.connect()).callApp<FoundResults>("results.find", { from }, signal)).project;
+  }
+
   /** Starts a session with its work. What can be looked at is, before anything is made. */
-  async start({ project, create, message, files, expects, mode = "build", kit, title, workspace, signal }: Work): Promise<Session> {
+  async start({ project, create, message, files, from = [], expects, mode = "build", kit, title, workspace, signal }: Work): Promise<Session> {
     const { driver, link } = this;
-    const from = { name: driver.name, ...(driver.thread ? { thread: driver.thread } : {}) };
-    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: from, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
+    const by = { name: driver.name, ...(driver.thread ? { thread: driver.thread } : {}) };
+    const settings = { [MODE_SETTING]: modeFor(driver, mode), [FROM_SETTING]: by, ...(kit === undefined ? {} : { [KIT_SETTING]: kit }) };
     const ready = await readyFiles(files);
     if (kit !== undefined) kitNamed(await this.kits(signal), kit);
     const daemon = await link.connect();
-    const request = { ...(project === undefined ? {} : await this.chooseRoot(daemon, project, create)), title: title ?? titleOf(message), workspace, settings, expects };
+    const goesOn = from.length ? await this.goesOnIn(from, signal) : undefined;
+    const folder = project ?? goesOn?.root;
+    const request = { ...(folder === undefined ? {} : await this.chooseRoot(daemon, folder, create)), title: title ?? titleOf(message), workspace, settings, expects };
     const context = { ...driver.context, mode };
     const { thread: tell } = driver;
-    if (ready.length === 0) return this.session((await daemon.start({ ...request, message, context, tell })).thread.id);
+    if (ready.length + from.length === 0) return this.session((await daemon.start({ ...request, message, context, tell })).thread.id);
 
-    // Files are a session's own, so it is made first, and hears what to do with them once they are there.
+    // What goes with the message is a session's own, so that is made first, and hears what to do once it is there.
     const { thread } = await daemon.start(request);
     try {
-      await daemon.say(thread.id, { message: withFiles(message, await handIn(daemon, thread.id, ready, signal)), context, tell });
+      await daemon.say(thread.id, { message: withFiles(message, await handIn(daemon, thread.id, ready, signal), await handOn(daemon, thread.id, from, signal)), context, tell });
     } catch (error) {
       throw new Error(`Session ${thread.id} was made, but it has no message yet: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }

@@ -5,8 +5,9 @@ import type { Readable } from "node:stream";
 import type { ContentPart } from "glove-core";
 import type { DaemonClient } from "mitt-daemon/client";
 import type { Upload } from "mitt-daemon/plugins/uploads";
+import { attachment } from "../beside.js";
 import { expandHome } from "../project/paths.js";
-import { ATTACHMENT_TAG } from "../protocol.js";
+import type { FromResult } from "../results/from.js";
 
 /** A file for a session: where it is on this computer, and what to call it if not by its own name; or its name and what is in it. */
 export type FileToHandIn = string | { readonly name: string; readonly path: string } | { readonly name: string; readonly data: Uint8Array | string };
@@ -42,11 +43,14 @@ export async function handIn(daemon: DaemonClient, sessionId: string, files: Rea
   return uploads;
 }
 
-const escaped = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+/** Gives a session results of others. Answers with what tells its agent of them. */
+export async function handOn(daemon: DaemonClient, sessionId: string, from: ReadonlyArray<FromResult> = [], signal?: AbortSignal): Promise<ReadonlyArray<string>> {
+  if (from.length === 0) return [];
+  return (await daemon.callApp<{ readonly beside: ReadonlyArray<string> }>("results.handOn", { threadId: sessionId, from }, signal)).beside;
+}
 
-/** A message with the files that go with it: after the words, where each of them is. */
-export function withFiles(message: string, uploads: ReadonlyArray<Upload>): string | ContentPart[] {
-  if (uploads.length === 0) return message;
-  const attached = uploads.map(({ name, path, mediaType, bytes }) => `<${ATTACHMENT_TAG} name="${escaped(name)}" path="${escaped(path)}" type="${escaped(mediaType)}" bytes="${bytes}" />`);
-  return [message, ...attached].map((text) => ({ type: "text" as const, text }));
+/** A message with what goes with it: after the words, where each file is, and what other sessions handed over. */
+export function withFiles(message: string, uploads: ReadonlyArray<Upload>, handedOn: ReadonlyArray<string> = []): string | ContentPart[] {
+  if (uploads.length + handedOn.length === 0) return message;
+  return [message, ...uploads.map(attachment), ...handedOn].map((text) => ({ type: "text" as const, text }));
 }

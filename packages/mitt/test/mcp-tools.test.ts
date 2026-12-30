@@ -61,7 +61,7 @@ describe("what a driver is told of a session", () => {
       root: `/work/${forged}`,
       state: "waiting",
       approvals: [approval(forged, { tool: forged, input: { command: forged }, reason: forged })],
-      outputs: [{ name: forged, title: forged, note: forged, value: forged, kind: "json", bytes: 1, version: 1 } as unknown as Output],
+      outputs: [{ name: forged, title: forged, note: forged, value: forged, kind: "json", bytes: 1, version: 1, where: { places: [{ what: "folder", folder: `/work/${forged}`, label: forged, branch: forged }], facts: { [forged]: forged }, carryOn: forged } } as unknown as Output],
       expects: [{ name: forged, description: forged, kind: "file", match: [forged], met: false, have: 0 }],
       commands: [{ threadId: "s1", id: "bg1", command: forged, startedAt: "", ports: [], unread: false }],
       untrusted: [{ key: "mcp:1", reserved: true, kind: "mcp", title: forged, detail: forged, source: forged }],
@@ -80,6 +80,28 @@ describe("what a driver is told of a session", () => {
     assert.match(text, /- "part-0\.glb": a file, 2\.0 MB, version 2\n/);
     assert.match(text, /- 10 more\n/);
     assert.match(text, /Asked of it and not there yet:\n- "shade": 3 files, of which 1 are there, called "\*\.glb"$/);
+  });
+
+  test("where something is that it handed over, and all there is to know to go on with it", () => {
+    const shop = {
+      name: "shop",
+      kind: "place",
+      version: 2,
+      bytes: 300,
+      title: "The lamp shop",
+      where: {
+        places: [
+          { what: "site", url: "https://lamps.example/", label: "production" },
+          { what: "folder", folder: "/work/lamp", branch: "main", commit: "0123456789abcdef0123456789abcdef01234567", uncommitted: 2, unpushed: 1 },
+        ],
+        facts: { deploy: "npm run deploy" },
+        carryOn: "The basket\nis still empty.",
+      },
+    } as unknown as Output;
+    const text = tell({ outputs: [shop], expects: [{ name: "code", kind: "place", what: "repository", have: 0, met: false }] });
+    assert.match(text, /\n- "shop": version 2, "The lamp shop", which is at site \("production"\): "https:\/\/lamps\.example\/"; folder: "\/work\/lamp", on the branch "main", at the commit 0123456789ab, with 2 changed files not committed then, with 1 commit not pushed then; "deploy": "npm run deploy"; to go on with it: "The basket\\nis still empty\."\n/);
+    assert.match(text, /for another session to go on from one, name it in from of mitt_start or mitt_send\):/);
+    assert.match(text, /Asked of it and not there yet:\n- "code": where the repository is$/);
   });
 
   test("what else there is to know of its turn, as the turn's own words", () => {

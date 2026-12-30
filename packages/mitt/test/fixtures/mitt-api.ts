@@ -65,6 +65,7 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
   const call: AppCall = {
     signal,
     instance,
+    instances: () => Promise.all([...kept.keys()].map(instance)),
     thread: async (instanceId, threadId) => {
       project(instanceId);
       if (!threads.includes(threadId)) throw new NotFoundError(`No thread ${threadId}.`);
@@ -91,6 +92,10 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
       },
       tell: async (id, news, threadId = standing(id).threadId) => void told.push(news.source === SERVER_SOURCE ? sayNews(threadId === `${id}-thread` ? id : threadId, news) : `${id} ${news.source}`),
     },
+    threads: async () => [],
+    find: async (threadId) => Promise.reject(new NotFoundError(`No thread ${threadId}.`)),
+    file: async (method) => Promise.reject(new NotFoundError(`No ${method}.`)),
+    upload: async (method) => Promise.reject(new NotFoundError(`No ${method}.`)),
     refreshSummary: async (id) => void refreshed.push(id ?? "*"),
     plugin: async <T>(method: string, params: unknown) => (await mcp.methods![method.replace(/^mcp\./, "")]!(params, { signal })) as T,
   };

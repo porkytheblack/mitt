@@ -161,6 +161,28 @@ function deliver({ called }: DemoTurn): DemoStep {
   return steps[called.length] ?? say("Counted the lines: a note, a chart and the numbers are handed over.");
 }
 
+/** Reads where the shop was put, and hands that over: the address, with the folder its code is in. Asked again, it looks at what came of it earlier. */
+function shop({ text, called, lastResult }: DemoTurn): DemoStep {
+  if (/\bearlier\b/.test(text)) {
+    const told = lastResult.replaceAll('\\"', '"');
+    const [, result, session] = /- "([^"]+)":.*?From session "([^"]+)"/.exec(told) ?? [];
+    const steps = [call("earlier_results", {}), call("earlier_results", { session, result })];
+    return steps[called.length] ?? say(`It says: ${told}`);
+  }
+  const steps: DemoStep[] = [
+    call("read_file", { path: "DEPLOYED.md" }),
+    call("deliver", { places: [{ what: "site", url: "https://shop.example/" }], name: "shop" }),
+    call("deliver", {
+      name: "shop",
+      title: "The lamp shop",
+      places: [{ what: "site", url: "https://lamps.example/shop", folder: ".", label: "production" }],
+      facts: { start: "npm start", deploy: "npm run deploy", "settings it needs": "MAIL_FROM" },
+      carryOn: "The basket is still empty.",
+    }),
+  ];
+  return steps[called.length] ?? say("The shop is live.");
+}
+
 const PAGE = {
   "gallery/index.html": `<!doctype html>
 <html lang="en">
@@ -309,7 +331,7 @@ function partner(turn: DemoTurn): DemoStep {
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, outage, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, shop, gallery, mistake, expect: expected, attached, outage, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

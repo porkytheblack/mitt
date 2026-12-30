@@ -35,6 +35,8 @@ function field(input: unknown, name: string): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+const isPlaces = (input: unknown): boolean => Array.isArray((input as { readonly places?: unknown } | null)?.places);
+
 /** Why a run failed, in words: Station's timeout reads as the limit it is. */
 export function describeFailure(error: string | undefined): string {
   const timedOut = error?.match(/^Timed out after (\d+)ms/);
@@ -72,7 +74,9 @@ export function describeTool(name: string, input: unknown): string {
     case "run_checks":
       return "run_checks";
     case "deliver":
-      return `deliver ${field(input, "path") ?? field(input, "name") ?? field(input, "expected") ?? "a value"}`;
+      return `deliver ${field(input, "path") ?? field(input, "name") ?? field(input, "expected") ?? (isPlaces(input) ? "where it is" : "a value")}`;
+    case "earlier_results":
+      return `earlier_results ${field(input, "result") ?? ""}`.trimEnd();
     case "glove_update_tasks":
       return "tasks";
     case "glove_invoke_subagent":
@@ -129,9 +133,9 @@ export function printToolEnd(tool: ToolEnd): void {
 }
 
 /** Something handed over: what it is called and what it is, and where it was made. */
-export function describeOutput({ name, version, title, kind, bytes, value, source }: Output): string {
+export function describeOutput({ name, version, title, kind, bytes, value, source, where }: Output): string {
   const about = [title, version > 1 ? `version ${version}` : undefined, kind === "file" ? sizeOf(bytes) : undefined].filter(Boolean).join(", ");
-  const from = kind === "json" ? (value === undefined ? undefined : short(JSON.stringify(value), 120)) : source;
+  const from = where ? where.places.map(({ url, folder }) => url ?? folder).join(", ") : kind === "json" ? (value === undefined ? undefined : short(JSON.stringify(value), 120)) : source;
   return `${name}${about ? ` (${about})` : ""}${from ? `: ${from}` : ""}`;
 }
 

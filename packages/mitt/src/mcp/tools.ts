@@ -1,13 +1,16 @@
 import type { CallToolResult, ToolAnnotations } from "@modelcontextprotocol/sdk/types.js";
 import { DaemonError, titleOf } from "mitt-daemon/client";
+import { WHATS } from "mitt-daemon/plugins/outputs";
 import { z } from "zod";
 import type { Mitt } from "../client/mitt.js";
 import type { Folders } from "./folders.js";
 import { WORKPLACES, type Mode, type Workplace } from "../protocol.js";
+import { quoted } from "../quoted.js";
+import { FromResults } from "../results/from.js";
 import { giveOutput, readOutput } from "./results.js";
 import { Review } from "./review.js";
 import type { Roots } from "./roots.js";
-import { TOLD, paragraphs, quoted, tellAll, tellState, type Listener } from "./say.js";
+import { TOLD, paragraphs, tellAll, tellState, type Listener } from "./say.js";
 import { pageOf } from "./transcript.js";
 
 /** What a tool answers with. A text is Mitt's own to put into words; anything else goes as it is. */
@@ -70,13 +73,15 @@ const result = z.string().min(1).describe("Its name, as you were told it");
 const version = z.number().int().min(1).optional().describe("Default: the latest");
 const expects = z.array(z.strictObject({
   name: z.string().describe('What it goes by: "report", "model", "stats"'),
-  kind: z.enum(["file", "json"]).describe("A file, or a JSON value"),
+  kind: z.enum(["file", "json", "place"]).describe("A file, a JSON value, or a place: something that isn't a file but is somewhere, such as a live site or a repository"),
   description: z.string().optional().describe("What it must be, for the session's agent"),
   required: z.boolean().optional().describe("Whether the work isn't done without it. Default true"),
   match: z.array(z.string()).optional().describe('A file: patterns for its name, such as ["*.glb"]'),
   atLeast: z.number().int().min(1).optional().describe("Files: how many. Default 1"),
   schema: z.record(z.string(), z.unknown()).optional().describe("JSON: the JSON Schema it must meet"),
+  what: z.enum(WHATS).optional().describe("A place: what must be there"),
 }));
+const from = FromResults.optional().describe("What earlier sessions handed over and this work goes on from: it gets files as copies, and is told where a site or a repository is, at which commit, and how it is deployed");
 
 /** How a driver hears of the work it gave. */
 const hearing = ({ isTold }: Setting): string => (isTold ? TOLD : "mitt_wait tells you when it is done or needs something.");
@@ -126,7 +131,7 @@ const about = (setting: Setting): string =>
 
 const defaultProject = ({ project, makesFolders }: Setting): string => {
   if (project) return `. Default: ${project}`;
-  return makesFolders ? ". Leave it out for work that belongs to no project: it gets a new folder of its own" : "";
+  return `. Leave it out to go on where the results in from have their code${makesFolders ? ", and for work that belongs to no project: it gets a new folder of its own" : ""}`;
 };
 
 const start = (setting: Setting): Tool => tool({
@@ -142,17 +147,20 @@ const start = (setting: Setting): Tool => tool({
     kit: z.string().optional().describe("What the session is set up for, by a kit's id from mitt_projects. Default: what the project says"),
     mode: modes(setting).describe(`Default: ${setting.mode ?? "build"}. ${about(setting)}`),
     files,
+    from,
     expects: expects.optional().describe("What it is to hand over. That is checked, and its agent sent back for what is missing"),
     title: z.string().optional().describe("What to call the session. Default: how the message begins"),
     workspace: z.enum(WORKPLACES).optional().describe(`Where it works. Default: ${setting.workplace ?? "project"}. project: in the project's own folder. worktree: in a git worktree of its own. sandbox: in a container of its own, where commands need no permission. The last two take a git repository: it starts from the last commit, and what it does ends up on a branch of its own`),
   },
-  async run({ project = setting.project, workspace, mode = setting.mode, files: paths, skill: by, message: text, ...work }, { mitt, roots, signal }) {
+  async run({ project: named, workspace, mode = setting.mode, files: paths, skill: by, message: text, ...work }, { mitt, roots, signal }) {
+    const goesOn = named === undefined && work.from ? await mitt.goesOnIn(work.from, signal) : undefined;
+    const project = named ?? goesOn?.root ?? setting.project;
     if (project === undefined && !setting.makesFolders) throw new Error("Say which project: a folder. mitt_projects lists those there are.");
-    // There is nothing in it yet that a worktree or a sandbox could start from.
-    const isNew = project === undefined || work.create === true;
+    // There may be nothing in it that a worktree or a sandbox could start from.
+    const inPlace = project === undefined || work.create === true || goesOn?.inPlace === true;
     const asked = bySkill(text, by, setting);
     try {
-      const { id } = await mitt.start({ ...work, title: work.title ?? titleOf(text), message: asked, mode, project, workspace: workspace ?? (isNew ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
+      const { id } = await mitt.start({ ...work, title: work.title ?? titleOf(text), message: asked, mode, project, workspace: workspace ?? (inPlace ? undefined : setting.workplace), files: paths?.map((path) => setting.folders.file(path)), signal });
       return `Session ${quoted(id)} is at work. ${hearing(setting)}`;
     } catch (error) {
       if (error instanceof DaemonError && error.status === 403) throw new Error(`${error.message} ${roots.told}`, { cause: error });
@@ -171,6 +179,7 @@ const send = (setting: Setting): Tool => tool({
     message,
     ...skillOf(setting),
     files,
+    from,
     expects: expects.optional().describe("What it is to hand over from now on, instead of what was asked of it before"),
     mode: modes(setting).describe(`Default: the one it is in. ${about(setting)}`),
   },

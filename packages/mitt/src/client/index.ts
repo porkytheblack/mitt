@@ -37,6 +37,7 @@ export type { ThreadState as SessionState, ThreadSummary as SessionSummary, Wait
 export { DaemonError, UnreachableError } from "mitt-daemon/client";
 export type { Expectation, ExpectationView, Output, ResultList } from "mitt-daemon/plugins/outputs";
 export type { Mode } from "../protocol.js";
+export type { FromResult } from "../results/from.js";
 export type { KitList, KitView } from "../setup/types.js";
 export type { FollowHandlers } from "./follow.js";
 export type { FileToHandIn } from "./hand-in.js";

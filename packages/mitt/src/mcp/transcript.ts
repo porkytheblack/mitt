@@ -1,7 +1,7 @@
 import type { FoundryConversationTranscript } from "glove-foundry";
 import type { Session } from "../client/session.js";
 import { asTyped } from "../protocol.js";
-import { quoted, shown } from "./say.js";
+import { quoted, shown } from "../quoted.js";
 
 /*
  * What was said and done in a session, as a driver reads it: the end of it

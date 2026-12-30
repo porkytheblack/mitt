@@ -171,6 +171,42 @@ describe("files handed in", () => {
   });
 });
 
+describe("going on from what other sessions handed over", () => {
+  const from = [{ session: "earlier", result: "shop" }];
+  const going = (project: object | undefined) => {
+    const asked: unknown[] = [];
+    const daemon = {
+      callApp: async (method: string, params: object) => {
+        asked.push([method, params]);
+        return method === "results.find" ? { results: [], ...(project ? { project } : {}) } : { beside: ["<handed-over>the shop</handed-over>"] };
+      },
+      start: async (request: object) => (asked.push(["start", request]), { thread: { id: "session" } }),
+      say: async (id: string, request: object) => (asked.push(["say", id, request]), {}),
+    } as unknown as DaemonClient;
+    return { asked, mitt: new Mitt(linkTo(daemon), driverOf({ name: "a script" })) };
+  };
+
+  test("starts where they have their code, unless another project is named, and is told of them after its message", async () => {
+    const { asked, mitt } = going({ id: "p", name: "lamps", root: "/work/lamps" });
+    await mitt.start({ message: "Add a contact form.", from });
+    assert.deepEqual(asked.map((one) => (one as unknown[])[0]), ["results.find", "start", "results.handOn", "say"]);
+    assert.equal((asked[1] as [string, { root?: string }])[1].root, "/work/lamps");
+    assert.deepEqual(asked[2], ["results.handOn", { threadId: "session", from }]);
+    assert.deepEqual((asked[3] as [string, string, { message: unknown }])[2].message, [{ type: "text", text: "Add a contact form." }, { type: "text", text: "<handed-over>the shop</handed-over>" }]);
+    const other = going({ id: "p", name: "lamps", root: "/work/lamps" });
+    await other.mitt.start({ project: "/work/chairs", message: "Do the same here.", from });
+    assert.equal((other.asked[1] as [string, { root?: string }])[1].root, "/work/chairs");
+  });
+
+  test("one that isn't there makes no session", async () => {
+    const { asked, mitt } = going(undefined);
+    const daemon = { callApp: async () => { throw new DaemonError('That session handed over nothing called "shop".', 400); }, start: async () => assert.fail("nothing is made") } as unknown as DaemonClient;
+    await assert.rejects(new Mitt(linkTo(daemon), driverOf({})).start({ message: "Go on.", from }), /handed over nothing called "shop"/);
+    await mitt.start({ message: "Go on.", from });
+    assert.equal("root" in (asked[1] as [string, object])[1], false, "without a place it says, a folder is made for it");
+  });
+});
+
 describe("a result saved", () => {
   const folder = join(scratch, "saved");
   beforeEach(() => rm(folder, { recursive: true, force: true }));

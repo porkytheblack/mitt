@@ -1,6 +1,6 @@
 import type { OpenedRepository, RepositoryChoice } from "mitt-daemon/plugins/repositories";
 import { z } from "zod";
-import { quoted } from "../../../src/mcp/say.js";
+import { quoted } from "../../../src/quoted.js";
 import type { PartnerContext } from "../run-context.js";
 import { spoken, type AnyTool } from "./tool.js";
 

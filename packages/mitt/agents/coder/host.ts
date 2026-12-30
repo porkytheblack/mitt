@@ -6,6 +6,8 @@ import type { McpAccount, McpServerSpec, McpServerTools } from "mitt-daemon/plug
 import type { Delivered, Delivery, ExpectationView, Refused, ResultList } from "mitt-daemon/plugins/outputs";
 import { commandsOf, type ThreadCommands } from "./background.js";
 import type { PersonSettings } from "./live.js";
+import type { FromResult } from "../../src/results/from.js";
+import type { FoundResult } from "../../src/results/hand-on.js";
 import { daemonHome } from "../../src/state/paths.js";
 import { serverDesk, type ServerDesk } from "../../src/tools/servers.js";
 
@@ -42,6 +44,8 @@ export interface Host {
   callStopped(conversationId: string, callUid: string, signal: AbortSignal): Promise<boolean>;
   /** Where the thread's results go; undefined without a daemon that keeps them. */
   results(conversationId: string): Promise<ThreadResults | undefined>;
+  /** What the project's other sessions handed over; undefined without a daemon that keeps it. */
+  earlier(conversationId: string): EarlierResults | undefined;
   /** What the person set on the session and the project from a client, as it is now. */
   settings(agentId: string, conversationId: string): Promise<PersonSettings | undefined>;
   /** Keeps something on the session's settings, beside what the person set there. */
@@ -66,6 +70,13 @@ export interface ThreadResults {
   /** What whoever asked for the work wants back, and how much of it is there. */
   expected(signal?: AbortSignal): Promise<ReadonlyArray<ExpectationView>>;
   deliver(delivery: Omit<Delivery, "threadId" | "runId">, signal?: AbortSignal): Promise<Delivered | Refused>;
+}
+
+/** What other sessions of a thread's project handed over. */
+export interface EarlierResults {
+  list(signal?: AbortSignal): Promise<ReadonlyArray<FoundResult>>;
+  /** Gives the thread one of them, and answers with what tells its agent of it. */
+  take(from: FromResult, signal?: AbortSignal): Promise<ReadonlyArray<string>>;
 }
 
 /** One connection per run process: every run it serves shares it. */
@@ -139,6 +150,10 @@ function daemonHost(client: DaemonClient, runId: string): Host {
         deliver: (delivery, signal) => client.call("outputs.deliver", { ...delivery, threadId, runId }, signal),
       };
     },
+    earlier: (threadId) => ({
+      list: async (signal) => (await client.callApp<{ results: ReadonlyArray<FoundResult> }>("results.earlier", { threadId }, signal)).results,
+      take: async (from, signal) => (await client.callApp<{ beside: ReadonlyArray<string> }>("results.handOn", { threadId, from: [from] }, signal)).beside,
+    }),
     async settings(agentId, conversationId) {
       const [thread, instance] = await Promise.all([client.thread(agentId, conversationId), client.instance(agentId)]).catch(() => []);
       if (!thread || !instance) return undefined;
@@ -181,6 +196,7 @@ const NO_HOST: Host = {
   callStopped: async () => false,
   // And what it hands over.
   results: async () => undefined,
+  earlier: () => undefined,
   // Without a daemon nothing changes while the run works: the mode it started in holds.
   settings: async () => undefined,
   keep: async () => undefined,

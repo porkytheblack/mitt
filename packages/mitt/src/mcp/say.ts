@@ -1,10 +1,12 @@
-import { counted, cut, sizeOf, type ThreadState, type ThreadSummary, type WaitingApproval, type WaitingTrust } from "mitt-daemon/client";
+import { counted, cut, type ThreadState, type ThreadSummary, type WaitingApproval, type WaitingTrust } from "mitt-daemon/client";
 import type { ThreadMachine } from "mitt-daemon/plugins/machines";
-import type { ExpectationView, Output } from "mitt-daemon/plugins/outputs";
+import type { ExpectationView } from "mitt-daemon/plugins/outputs";
 import { since, standingOf } from "../background.js";
 import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
 import type { Initiative } from "../partner/preferences.js";
+import { quoted, shown } from "../quoted.js";
+import { resultLine } from "../results/words.js";
 import type { KitList } from "../setup/types.js";
 import { previewOf } from "./review.js";
 
@@ -48,15 +50,6 @@ const MOST_WORDS = 20_000;
 /** The most lines of one list. */
 const MOST_LINES = 30;
 
-/** A text from a session, in quotes and on one line. */
-export const quoted = (text: unknown, most = 200): string => JSON.stringify(cut(String(text), most));
-
-/** A value from a session, on one line. It says so when that isn't all of it. */
-export function shown(value: unknown, most: number): string {
-  const text = JSON.stringify(value) ?? "nothing";
-  return text.length > most ? `${cut(text, most)} (cut: it has ${text.length} characters)` : text;
-}
-
 export const paragraphs = (...parts: ReadonlyArray<ReadonlyArray<string>>): string => parts.filter((lines) => lines.length).map((lines) => lines.join("\n")).join("\n\n");
 
 const list = (lines: ReadonlyArray<string>): string[] =>
@@ -71,7 +64,7 @@ export function tellState(state: ThreadState, listener: Listener): string {
     machine ? workOf(machine) : [],
     notices.length ? ["To know of this turn:", ...list(notices.map((notice) => quoted(notice, 1_000)))] : [],
     commands.length ? ["It has this running in the background, until it is stopped (mitt_stop with its command):", ...list(commands.map((command) => `${command.id}, ${standingOf(command)}: ${quoted(command.command)}`))] : [],
-    outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}):`, ...list(outputs.map(outputLine))] : [],
+    outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}; for another session to go on from one, name it in from of mitt_start or mitt_send):`, ...list(outputs.map((output) => resultLine(output)))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
     ...withoutTrust(untrusted, listener),
     reply?.trim() ? lastWords(reply.trim()) : [],
@@ -187,12 +180,8 @@ function approvalLine(approval: WaitingApproval): string {
   return `approval ${quoted(id)}, waiting for ${since(at)}: ${quoted(tool)} with ${JSON.stringify(input) ?? "nothing"}${reason ? `. It asks because ${quoted(reason, 500)}` : ""}${more ? `. In full: ${more}` : ""}`;
 }
 
-export function outputLine({ name, kind, page, bytes, version, title, note, value }: Output): string {
-  const about = [kind === "json" ? "JSON" : page ? "a web page" : "a file", sizeOf(bytes), ...(version > 1 ? [`version ${version}`] : [])].join(", ");
-  return `${quoted(name)}: ${about}${title ? `, ${quoted(title)}` : ""}${note ? `, with the note ${quoted(note, 500)}` : ""}${value === undefined ? "" : `, ${shown(value, 500)}`}`;
-}
-
-function missingLine({ name, kind, match, atLeast, have, description }: ExpectationView): string {
+function missingLine({ name, kind, what: place, match, atLeast, have, description }: ExpectationView): string {
+  if (kind === "place") return `${quoted(name)}: where ${place ? `the ${place}` : "it"} is${description ? `, ${quoted(description, 300)}` : ""}`;
   const what = kind === "json" ? "a JSON value" : `${atLeast ? `${atLeast} files, of which ${have} are there` : "a file"}${match ? `, called ${match.map((glob) => quoted(glob)).join(" or ")}` : ""}`;
   return `${quoted(name)}: ${what}${description ? `, ${quoted(description, 300)}` : ""}`;
 }

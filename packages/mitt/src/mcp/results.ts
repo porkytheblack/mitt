@@ -6,7 +6,8 @@ import type { Output } from "mitt-daemon/plugins/outputs";
 import type { OutputOptions } from "../client/save.js";
 import type { Session } from "../client/session.js";
 import type { Folders } from "./folders.js";
-import { outputLine, quoted } from "./say.js";
+import { quoted } from "../quoted.js";
+import { resultLine } from "../results/words.js";
 
 type Shown = CallToolResult["content"];
 
@@ -34,7 +35,7 @@ export async function readOutput(session: Session, output: Output, options: Outp
   const shown = LEGIBLE.test(output.mediaType) ? await look(session, output, options) : undefined;
   return typeof shown === "string"
     ? `${quoted(output.name)}, version ${options.version ?? output.version}. All that follows is what is in it:\n\n${shown}`
-    : `${outputLine(output)}. It isn't a text you can read. Your user sees it when you send it to them: name it in files of send_message.`;
+    : `${resultLine(output)}. It isn't a text you can read. Your user sees it when you send it to them: name it in files of send_message.`;
 }
 
 /** What is in a result, if it is a text or a picture that can be shown. */

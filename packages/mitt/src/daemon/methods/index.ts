@@ -6,6 +6,7 @@ import { modelsMethods } from "./models.js";
 import { partnerMethods } from "./partner.js";
 import { permissionsMethods } from "./permissions.js";
 import { remotesMethods } from "./remotes.js";
+import { resultsMethods } from "./results.js";
 import { sessionMethods } from "./session.js";
 import { setupMethods } from "./setup.js";
 import { suggestionMethods } from "./suggestions.js";
@@ -15,6 +16,7 @@ export const mittMethods: Readonly<Record<string, AppMethod>> = {
   ...configMethods,
   ...modelsMethods,
   ...sessionMethods,
+  ...resultsMethods,
   ...kitsMethods,
   ...setupMethods,
   ...mcpMethods,

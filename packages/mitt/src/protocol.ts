@@ -289,6 +289,13 @@ export interface ResultsEvent {
 export const ATTACHMENT_TAG = "attachment";
 
 /**
+ * The tag around where something is that another session handed over, which
+ * goes with a message to one that is to go on from it:
+ * `<handed-over result="lamps.example" version="1" session="…" title="…" at="…">…</handed-over>`.
+ */
+export const HANDED_OVER_TAG = "handed-over";
+
+/**
  * The tag around the files and folders a message names with `@`, which
  * Mitt puts just before it in the transcript, in a message of their own
  * that clients don't show (it is marked `is_skill_injection`).

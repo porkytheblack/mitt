@@ -21,6 +21,7 @@ import { mittPrompt } from "./prompt.js";
 import { runContext, type RunContext } from "./run-context.js";
 import { mittRun } from "./run.js";
 import { deliverTool } from "./tools/deliver.js";
+import { earlierTool } from "./tools/earlier.js";
 import { WRITE_TOOLS, mittTools, redacting } from "./tools/index.js";
 import type { ImageViewer } from "./tools/vision.js";
 import { serverTools } from "../../src/tools/servers.js";
@@ -80,8 +81,10 @@ export default defineAgent({
     const run = await runContext(ctx);
     const own = await ownTools(run, run.viewer);
     const results = await run.results();
+    const earlier = results && run.host.earlier(ctx.conversationId);
     const handing = [
       ...(results ? [redacting(deliverTool({ places: run.places, project: run.project, redact: run.redact, messages: async () => (await ctx.store?.getMessages()) ?? [] }, results), run.redact)] : []),
+      ...(earlier ? [redacting(earlierTool({ results: earlier, project: run.project, bringUploads: run.bringUploads }), run.redact)] : []),
     ];
     const servers = run.host.servers ? serverTools({ desk: run.host.servers, threadId: ctx.conversationId, projectId: ctx.agentId }).map((tool) => redacting(tool, run.redact)) : [];
     const tools = [...own, ...handing, ...servers, ...(await run.mcp()).tools, ...((await run.browser())?.tools ?? [])];

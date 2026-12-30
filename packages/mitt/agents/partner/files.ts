@@ -1,14 +1,15 @@
 import { stat } from "node:fs/promises";
-import { basename, dirname, relative, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { counted, type ThreadState } from "mitt-daemon/client";
 import { brief, type Delivered, type Output, type ResultList } from "mitt-daemon/plugins/outputs";
-import { quoted } from "../../src/mcp/say.js";
+import { quoted } from "../../src/quoted.js";
 import { folderFiles } from "../../src/project/folder-files.js";
 import { neededBy } from "../../src/project/page-needs.js";
 import { expandHome, inside, realOfNearest } from "../../src/project/paths.js";
 import { isSecretPath } from "../../src/project/permissions.js";
 import { Places } from "../../src/project/places.js";
 import { Workspace } from "../../src/project/workspace.js";
+import { resultCalled } from "../../src/results/from.js";
 import type { PartnerContext } from "./run-context.js";
 
 /*
@@ -26,12 +27,6 @@ export async function filesOf(session: ThreadState, names: ReadonlyArray<string>
 
 /** As the message keeps it: that version, whatever comes after it. */
 const sent = (output: Output): Output => ({ ...brief(output), versions: undefined });
-
-/** By its name or id, else by what else it may be called: its title, its name without the folder, or a folder's own name, which is kept as a zip. */
-function resultCalled(called: string, outputs: ReadonlyArray<Output>): Output | undefined {
-  const wanted = called.toLowerCase();
-  return outputs.find(({ name, id }) => name === called || id === called) ?? outputs.find(({ name, title, entries }) => [name, title, basename(name), ...(entries ? [basename(name, ".zip")] : [])].some((one) => one?.toLowerCase() === wanted));
-}
 
 /** What is in the session's folder becomes one of its results, so the person gets it as it is now. */
 async function handOver(path: string, { threadId, root, machine }: ThreadState, outputs: ReadonlyArray<Output>, daemon: PartnerContext["daemon"], runId: string): Promise<Output> {

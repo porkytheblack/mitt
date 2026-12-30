@@ -3,9 +3,10 @@ import type { Answered, DaemonClient, Thread, ThreadState } from "mitt-daemon/cl
 import type { Expectation, Output, ResultList } from "mitt-daemon/plugins/outputs";
 import { ARCHIVED_SETTING, isArchived, MODE_SETTING, modeOf, type Mode } from "../protocol.js";
 import { askAgain } from "./away.js";
+import type { FromResult } from "../results/from.js";
 import { modeFor, type Driver } from "./driver.js";
 import { follow, type FollowHandlers } from "./follow.js";
-import { handIn, readyFiles, withFiles, type FileToHandIn } from "./hand-in.js";
+import { handIn, handOn, readyFiles, withFiles, type FileToHandIn } from "./hand-in.js";
 import type { Link } from "./link.js";
 import { openOutput, saveOutput, type OutputOptions } from "./save.js";
 import { waitFor, type WaitOptions } from "./wait.js";
@@ -13,6 +14,8 @@ import { waitFor, type WaitOptions } from "./wait.js";
 export interface SendOptions {
   /** Files that go with the message. */
   readonly files?: ReadonlyArray<FileToHandIn>;
+  /** Results of other sessions that it is to go on from. */
+  readonly from?: ReadonlyArray<FromResult>;
   /** What the session is to hand over from now on, instead of what was asked of it before. */
   readonly expects?: ReadonlyArray<Expectation>;
   /** Default: the mode the session is in. */
@@ -55,11 +58,12 @@ export class Session {
   }
 
   /** Sends it a message: it starts a turn, or joins the one under way. */
-  async send(message: string, { files, expects, mode, signal }: SendOptions = {}): Promise<Sent> {
+  async send(message: string, { files, from, expects, mode, signal }: SendOptions = {}): Promise<Sent> {
     const asked = mode && modeFor(this.driver, mode);
     const ready = await readyFiles(files);
     const daemon = await this.link.connect();
     const uploads = await handIn(daemon, this.id, ready, signal);
+    const handedOn = await handOn(daemon, this.id, from, signal);
     // Looked at last: the person may switch the mode while large files are on their way.
     const thread = await this.thread(daemon, signal);
     const current = modeOf(thread.settings[MODE_SETTING]) ?? "build";
@@ -67,7 +71,7 @@ export class Session {
     const next = asked ?? (leftAuto ? "build" : current);
     const settings = { ...(next === current ? {} : { [MODE_SETTING]: next }), ...(isArchived(thread) ? { [ARCHIVED_SETTING]: null } : {}) };
     const said = await daemon.say(this.id, {
-      message: withFiles(message, uploads),
+      message: withFiles(message, uploads, handedOn),
       ...(Object.keys(settings).length ? { settings } : {}),
       ...(expects ? { expects } : {}),
       context: { ...this.driver.context, mode: next },
