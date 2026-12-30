@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { Message } from "glove-core";
-import { toBeTold } from "../agents/partner/on-call.js";
+import { tellOnCall, toBeTold } from "../agents/partner/on-call.js";
 import { changedVoice, VoiceConfig } from "../src/project/voice-config.js";
 import { SEND_MESSAGE_TOOL } from "../src/protocol.js";
 import type { CallRecord } from "../src/voice/calls.js";
@@ -262,6 +262,24 @@ it("tells a call what was put before the person in the chat", () => {
   assert.equal(toBeTold(SEND_MESSAGE_TOOL, { text: "Done." }, {}), "Done.");
   assert.match(toBeTold(SEND_MESSAGE_TOOL, { text: "Here." }, { files: [{ name: "a.pdf" }], asks: [{}] })!, /^Here\.\n.*a\.pdf.*\n.*allow or deny.*not on the call/);
   assert.equal(toBeTold("bash", { command: "ls" }, {}), undefined);
+});
+
+it("tells a call what a turn sent, whatever ids the model has for what it does", async () => {
+  let record: (type: string, data: unknown) => Promise<void>;
+  const told: unknown[] = [];
+  const agent = { addSubscriber: (subscriber: { record: typeof record }) => void (record = subscriber.record) };
+  const daemon = { callApp: async (_method: string, input: unknown) => void told.push(input) };
+  const onCall = tellOnCall(agent as never, { daemon } as never, { runId: "run", conversationId: "here" });
+  const result = { status: "success", data: {} };
+  // As Claude Code's calls come: with an id at the beginning that the result doesn't have.
+  await record!("tool_use", { id: "its-own", uid: "one", name: SEND_MESSAGE_TOOL, input: { text: "I'm here." } });
+  await record!("tool_use_start", { uid: "one", name: SEND_MESSAGE_TOOL, input: { text: "I'm here." } });
+  await record!("tool_use_result", { uid: "one", call_uid: "one", tool_name: SEND_MESSAGE_TOOL, result });
+  // Turned down before it began.
+  await record!("tool_use_result", { uid: "two", tool_name: SEND_MESSAGE_TOOL, result: { status: "error" } });
+  await record!("tool_use_result", { tool_name: SEND_MESSAGE_TOOL, result });
+  await onCall.done();
+  assert.deepEqual(told, [{ threadId: "here", word: "run-one", text: "I'm here." }]);
 });
 
 it("knows what was said before, as the person saw it", () => {

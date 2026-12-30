@@ -52,15 +52,15 @@ export function tellOnCall(agent: IGloveRunnable, { daemon }: Pick<PartnerContex
   };
   agent.addSubscriber({
     record: async (type, data) => {
-      if (type === "tool_use") {
-        const { id, input } = data as { readonly id: string; readonly input: unknown };
-        inputs.set(id, input);
-      }
-      if (type !== "tool_use_result") return;
-      const { tool_name: tool, call_id: id = "", result } = data as { readonly tool_name: string; readonly call_id?: string; readonly result?: { readonly status?: string; readonly data?: unknown } };
-      const told = result?.status === "success" ? toBeTold(tool, inputs.get(id), result.data) : undefined;
-      inputs.delete(id);
-      if (told) tell(id, told);
+      // By Glove's own id of a call: with some models the provider's isn't the same in both.
+      const { uid } = data as { readonly uid?: string };
+      if (!uid) return;
+      if (type === "tool_use_start") inputs.set(uid, (data as { readonly input: unknown }).input);
+      if (type !== "tool_use_result" || !inputs.has(uid)) return;
+      const { tool_name: tool, result } = data as { readonly tool_name: string; readonly result?: { readonly status?: string; readonly data?: unknown } };
+      const told = result?.status === "success" ? toBeTold(tool, inputs.get(uid), result.data) : undefined;
+      inputs.delete(uid);
+      if (told) tell(uid, told);
     },
   });
   return {
