@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { activeTasks } from "@/lib/activity";
 import { isRunning, leftBy, useCommands } from "@/lib/commands";
-import { useAlerts, usePartnerAlerts } from "@/lib/alerts";
+import { useAlerts, usePartnerAlerts, useProfileAlerts } from "@/lib/alerts";
 import { api, titleFrom } from "@/lib/api";
 import type { Attachment } from "@/lib/attachments";
 import { changedBy, useTurnChanges } from "@/lib/changes";
@@ -22,6 +22,7 @@ import { KnownNames, useKnown } from "@/lib/known";
 import { useMoments, useMood } from "@/lib/moments";
 import { doingOf, lastLetterOf, usePartner, workingFor } from "@/lib/partner";
 import { usePanel } from "@/lib/panel";
+import { useProfiles } from "@/lib/profiles";
 import { openTheme, resolveTheme, usePinned, usePreference, type Theme } from "@/lib/preferences";
 import { useProject, waitingIn } from "@/lib/project";
 import { useSessionRepository, type Repository } from "@/lib/repositories";
@@ -63,6 +64,7 @@ import type { Job } from "./saver/Saver";
 import { SettingsNav } from "./settings/Nav";
 import { SettingsPage } from "./settings/Settings";
 import { inLetters, usePageActions, usePalette } from "./shell/actions";
+import { ProfileSwitcher, ProfilesTray, type ProfilesStep } from "./shell/Profiles";
 import { Palette } from "./shell/Palette";
 import { AgentSessions, CodingSessions } from "./shell/SessionLists";
 import type { SessionRows } from "./shell/SessionRow";
@@ -114,6 +116,8 @@ export interface WorkbenchProps {
   readonly navigate: (place: Place, how?: "push" | "replace") => void;
   readonly hub: EventHub;
   readonly hubStatus: HubStatus;
+  /** Whether the person's other profiles can be reached from this page. */
+  readonly hasProfiles: boolean;
 }
 
 /**
@@ -122,7 +126,7 @@ export interface WorkbenchProps {
  * settings and the person's own agent open over the middle, which stays as it was
  * under them.
  */
-export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
+export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: WorkbenchProps) {
   // The last place that covers nothing: what is under one that does.
   const [stage, setStage] = useState<StagePlace>(isCover(place) ? { kind: "home" } : place);
   if (!isCover(place) && place !== stage) setStage(place);
@@ -151,6 +155,9 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const undoTray = useTray("undo");
   const expectTray = useTray("expect");
   const helpTray = useTray("help");
+  const profiles = useProfiles(hasProfiles);
+  const profilesTray = useTray("profiles");
+  const [profilesStep, setProfilesStep] = useState<ProfilesStep>("all");
   const composer = useRef<ComposerHandle>(null);
   const mitt = useRef<MittHandle>(null);
   const letterBox = useRef<LetterBoxHandle>(null);
@@ -278,6 +285,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     openPartner();
   }, [openConversation, openPartner]);
   usePartnerAlerts(partner, { on: alerts.on, computer, onOpen: openPartner });
+  useProfileAlerts(profiles, alerts.on);
   // An older daemon has none.
   useEffect(() => {
     if (atPartner && partner.view === null) navigate({ kind: "home" }, "replace");
@@ -483,8 +491,17 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     cost: useMemo(() => (sessionId ? () => document.querySelector<HTMLElement>("[data-tray=spend]")?.click() : undefined), [sessionId]),
     togglePanel: sessionId ? togglePanel : undefined,
   });
+  const { show: showProfiles } = profilesTray;
+  const openProfiles = useCallback(
+    (step: ProfilesStep, from?: HTMLElement) => {
+      setProfilesStep(step);
+      showProfiles(from);
+    },
+    [showProfiles],
+  );
+  const newProfile = useCallback(() => openProfiles("new"), [openProfiles]);
   const letterActions = useMemo(() => inLetters(actions), [actions]);
-  const paletteCommands = usePalette(actions, sessions.listed, open);
+  const paletteCommands = usePalette(actions, sessions.listed, open, profiles, newProfile);
   useShortcuts({
     palette: () => setPalette((value) => !value),
     sidebar: toggleSidebar,
@@ -492,6 +509,10 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
     panel: togglePanel,
     settings: () => (settings ? closeSettings() : openSettings("model")),
     newSession,
+    profile: (index) => {
+      const to = profiles?.profiles[index];
+      if (profiles && to && to.id !== profiles.here.id) profiles.go(to.id);
+    },
     help: () => helpTray.show(),
     escape: saverOn ? saver.hide : settings ? closeSettings : running && !covered ? stop : undefined,
     write: () => (atPartner ? letterBox : composer).current?.focus(),
@@ -500,8 +521,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
   const anyWaiting = sessions.waiting.size > 0;
   useEffect(() => {
     const where = settings ? "Settings" : atPartner ? partner.view?.name ?? "Mitt" : inSession ? title : "New session";
-    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.state.running : running) ? "… " : ""}${[...new Set([where, "Mitt"])].join(" · ")}${computer ? ` on ${computer}` : ""}`;
-  }, [settings, atPartner, partner.view?.name, partner.state.running, inSession, title, anyWaiting, running, computer]);
+    document.title = `${anyWaiting ? "◆ Waiting for you · " : (atPartner ? partner.state.running : running) ? "… " : ""}${[...new Set([where, "Mitt"])].join(" · ")}${profiles && !profiles.here.first ? ` · ${profiles.here.name}` : ""}${computer ? ` on ${computer}` : ""}`;
+  }, [settings, atPartner, partner.view?.name, partner.state.running, inSession, title, anyWaiting, running, computer, profiles]);
 
   // ── What is on screen ──────────────────────────────────────────────────
   const tasks = useMemo(() => latestTasks(items), [items]);
@@ -560,10 +581,11 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
       <div className="shell" inert={saverOn} data-panel-there={inSession && session && !covered ? (app ? "open" : "rail") : undefined}>
         <aside className="sidebar" aria-label={settings ? "Settings" : "Your agent and sessions"}>
           {settings ? (
-            <SettingsNav place={settings} setup={setup.setup} onGo={navigate} onBack={closeSettings} />
+            <SettingsNav place={settings} setup={setup.setup} hasProfiles={profiles !== undefined} onGo={navigate} onBack={closeSettings} />
           ) : (
             <Sidebar
               head={partner.view === null ? <Wordmark onHome={goHome} /> : <Sides {...sides} />}
+              profiles={profiles ? <ProfileSwitcher profiles={profiles} onAll={(from) => openProfiles("all", from)} onNew={(from) => openProfiles("new", from)} /> : null}
               daemon={daemon}
               hub={hubStatus}
               theme={theme}
@@ -679,6 +701,7 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
           {atPartner ? (
             <PartnerPage
               partner={partner}
+              profiles={profiles?.profiles}
               sides={<Sides {...sides} compact />}
               box={letterBox}
               trust={letterTrust}
@@ -719,6 +742,8 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
               alerts={alerts}
               onSaver={saver.show}
               partner={partner}
+              profiles={profiles}
+              onNewProfile={(from) => openProfiles("new", from)}
               onMakeKit={makeKit}
               events={hub}
               sessions={sessions.sessions}
@@ -772,6 +797,19 @@ export function Workbench({ place, navigate, hub, hubStatus }: WorkbenchProps) {
         <ExpectTray tray={expectTray} expects={sessionId ? results.expects : start.expects} onExpect={sessionId ? results.expect : start.setExpects} />
         <TrustTray tray={trustTray} items={trust ?? []} onAllow={allow} />
         <HelpTray tray={helpTray} />
+        {profiles ? (
+          <ProfilesTray
+            tray={profilesTray}
+            step={profilesStep}
+            onStep={setProfilesStep}
+            profiles={profiles}
+            config={config}
+            onSettings={() => {
+              profilesTray.close();
+              openSettings("profiles");
+            }}
+          />
+        ) : null}
         {session && lastTurn ? <UndoTray tray={undoTray} session={session} record={lastTurn} onChanged={changes.reload} /> : null}
       </div>
       {saver.shown ? <Saver shown={saver.shown} job={job} asks={allAsks} onDecide={decideAny} from={whose} onClose={saver.hide} /> : null}

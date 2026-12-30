@@ -132,7 +132,7 @@ export function ToolRow({ tool, sessionRunning, nested = false }: { tool: ToolIt
   );
 }
 
-/** What the agent looked at with view_image: the daemon's copy, as it saw it. */
+/** What the agent looked at, or made: the daemon's copy, as it saw it. */
 function SeenImage({ tool }: { tool: ToolItem }) {
   const shown = (tool.result?.renderData ?? {}) as { image?: unknown; width?: number; height?: number; path?: string };
   const name = typeof shown.image === "string" ? shown.image : undefined;
@@ -143,7 +143,7 @@ function SeenImage({ tool }: { tool: ToolItem }) {
   const size = shown.width && shown.height ? { "--wide": `${shown.width}px`, "--ratio": shown.width / shown.height } : {};
   return (
     <div className="seen" ref={box} style={size as CSSProperties}>
-      {kept.state === "shown" ? <Picture src={kept.url} alt={`What Mitt looked at: ${label}`} name={label.split("/").pop()!} /> : null}
+      {kept.state === "shown" ? <Picture src={kept.url} alt={`What Mitt ${tool.name === "make_picture" ? "made" : "looked at"}: ${label}`} name={label.split("/").pop()!} /> : null}
     </div>
   );
 }

@@ -1,7 +1,9 @@
 // What the person began to write and didn't send, kept in this browser for
 // each session, so moving between them (or a reload) loses nothing.
 
-const KEY = "mitt:drafts";
+import { keptIn } from "./profile";
+
+const KEY = keptIn("mitt:drafts");
 const MOST = 40;
 
 type Drafts = ReadonlyArray<readonly [place: string, text: string]>;

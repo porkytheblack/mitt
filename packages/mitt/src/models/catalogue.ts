@@ -271,9 +271,10 @@ async function providerModels(config: MittConfig, id: string, reference: Readonl
   }
   const listed = list?.models ?? def.models.map((model) => ({ id: model }));
   const models = listed.filter(chats).map((entry) => modelOf(config, id, entry, reference));
-  // The configured model stays listed even if the provider's list leaves it out.
-  const chosen = config.model?.startsWith(`${id}/`) ? config.model.slice(id.length + 1) : undefined;
-  if (chosen && !models.some((model) => model.model === chosen)) models.unshift(modelOf(config, id, { id: chosen }, reference));
+  // Those the config names stay listed even if the provider's list leaves them out.
+  const named = [config.model, ...Object.values(config.tiers ?? {}).map(({ model }) => model), config.abilities?.vision?.model];
+  for (const chosen of new Set(named.flatMap((model) => (model?.startsWith(`${id}/`) ? [model.slice(id.length + 1)] : []))))
+    if (!models.some((model) => model.model === chosen)) models.unshift(modelOf(config, id, { id: chosen }, reference));
   // Claude Code's come in an order of their own, the ones it recommends first.
   if (id !== CLAUDE_CODE) models.sort((a, b) => a.model.localeCompare(b.model));
   return {

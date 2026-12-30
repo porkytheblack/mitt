@@ -33,12 +33,13 @@ pnpm typecheck && pnpm lint && pnpm test
 
 | | |
 | --- | --- |
-| `server.mjs` | Serves the page, and what is under `/api/mitt/` from the daemon. |
+| `server.mjs` | Serves the page, and what is under `/api/mitt/` from the daemon. With `--profiles <folder>` also the other profiles, whose pages are under `/p/<id>/` and whose daemons are under `/api/p/<id>/mitt/`. |
 | `gate.mjs` | What stands between the two: who may ask, what the daemon is told, and what comes back. |
 | `components/Workbench.tsx` | The page: sidebar, session, message box and side panel, and what opens over them. |
 | `components/home`, `chat`, `dock`, `panel`, `shell`, `trays`, `settings` | One folder for each part of it. |
 | `components/partner`, `lib/partner.ts` | Your conversations with your own agent, at `/mitt`: what you two say to each other, the files and questions that come with it, what it is doing, and the sessions at work for it. What is new in the ones you aren't in is counted in `lib/partner-unread.ts`. |
 | `components/shell/Sides.tsx`, `SessionLists.tsx` | The two sides of the sidebar: your agent with its background work, and Coding with your own sessions. |
+| `components/shell/Profiles.tsx`, `lib/profile.ts`, `lib/profiles.ts` | Your profiles at the foot of the sidebar: which one the address names, how the others stand, going to one and making one. |
 | `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
 | `components/mitt`, `lib/mitt` | The glove. |
 | `components/saver`, `lib/savers`, `lib/sound` | The scenes that fill the screen while the agent works, and their music. |
@@ -51,6 +52,7 @@ pnpm typecheck && pnpm lint && pnpm test
 - **One thing at a time.** A choice opens in a tray that grows from the control you pressed, says one thing, and changes height as it goes on. Its title has the way back beside it. `useTray(name)` holds one and `Tray` draws it; the control is marked `data-tray="<name>"`.
 - **Nothing jumps.** What stays on the page travels to its new place (`travel`, `useReorder`), what goes stays until it has gone (`usePresence`), and tabs move the way you chose (`useDirection`). Leaving is quicker than arriving.
 - **Small touches often, big ones seldom.** The glove leans in when you type. It throws confetti only at the end of a long piece of work, and now and then, while you wait, it gets up to something ([below](#what-it-gets-up-to)).
+- **A profile is a page of its own.** Going to another loads its address, and the browser slides from one to the other the way you went (`@view-transition` in `profiles.css`). Nothing of one is left in the other: what the browser keeps for a profile has its id in the key (`keptIn`), and only its colour and glove are known ahead, so the page has them before the daemon answers.
 - **Looking wakes nothing.** A session's sandbox may be asleep, or gone. What it changed, its branch and its state are read from what the daemon keeps at home, so only a message starts it (`lib/sandbox.ts`).
 - **What runs can be seen and stopped.** Commands and subagents of the turn, and what a session left running after it, are in the strip over the message box and under Tasks, each with its Stop (`lib/commands.ts`, `components/panel/Going.tsx`).
 - **You don't wait for a download.** A repository that isn't on this computer yet is copied while you write. What you send stays in line until it is there, and goes back to the box when you give the copy up (`lib/start.ts`, `lib/repositories.ts`).
@@ -146,4 +148,4 @@ A browser plays nothing before the page was touched, and by default there is mus
 - **The browser never has the daemon's token.** `gate.mjs` adds it on the way, and sends it to the daemon's own address only.
 - **Another site can't use it.** The server listens on this computer only, answers its own address only, and refuses whatever another site asks for. No other site can show the page in a frame.
 - **A key goes one way.** Settings sends it to the daemon, which says from then on only that there is one.
-- **What the agent made can't run as this page.** Every answer from the daemon carries a policy that forbids scripts, so a drawing or a file is only looked at. A web page it hands over does run, at an address of its own (`v1-<result>.<session>.localhost`), which to the browser is another site: it can't read this page or ask the daemon for anything. That holds for a daemon on another computer too, whatever it answers.
+- **What the agent made can't run as this page.** Every answer from the daemon carries a policy that forbids scripts, so a drawing or a file is only looked at. A web page it hands over does run, at an address of its own (`v1-<result>.<session>.localhost`, with `.p-<profile>` before `.localhost` in another profile), which to the browser is another site: it can't read this page or ask the daemon for anything. That holds for a daemon on another computer too, whatever it answers.

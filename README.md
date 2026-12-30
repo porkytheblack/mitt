@@ -2,6 +2,8 @@
 
 An agent for your projects. Out of the box it writes, changes, runs and reviews code; a kit sets it up for something else, such as research and data analysis, or 3D modelling. It works in your folder, in a git worktree, or in a container of its own that hands you back a branch. On the web page you can pick a repository on GitHub for it to work in, and open a pull request from what comes back. It runs on [Glove Foundry](https://glove.dterminal.net/foundry), as one daemon on your computer that every client talks to: the terminal, the web page, a script, or another agent.
 
+Beside the sessions you have an agent of your own, which hands them work on a model that is worth it. Profiles keep work and home apart, each with an agent, and those agents can ask each other.
+
 ```sh
 pnpm install
 pnpm mitt        # a session in the terminal

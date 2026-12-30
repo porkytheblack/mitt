@@ -5,7 +5,7 @@
 // words, never the person's; this tells them apart (src/protocol.ts in Mitt).
 
 export interface MittNote {
-  /** "checks", "results", "commits", "hook", "session-start" or "again", so far. */
+  /** "checks", "results", "commits", "tasks", "hook", "session-start" or "again", so far. */
   readonly kind: string;
   readonly text: string;
 }

@@ -105,8 +105,55 @@ export interface ProviderView {
   readonly baseURL?: string;
   readonly defaultBaseURL?: string;
   readonly region?: string;
+  /** Its models make pictures, video or sound and don't chat: none can be the main one. */
+  readonly media?: true;
   /** Claude Code's alone: it is used as the person is signed in to it on the daemon's computer, or `help` says what to do there. */
   readonly signIn?: { readonly state: "ready" | "signed-out" | "missing"; readonly help?: string };
+}
+
+/** One of the models that the person's own agent chooses from when it hands work out. */
+export interface TierView {
+  readonly name: string;
+  readonly model: string;
+  readonly thinking?: Thinking;
+  /** What work it is for: in the person's words, or as its name usually means. */
+  readonly about: string;
+  /** Why it can't be used. */
+  readonly problem?: string;
+}
+
+/** What a model besides the main one can be there for. */
+export type AbilityId = "vision" | "images" | "video" | "speech" | "transcription";
+
+export interface AbilityView {
+  readonly id: AbilityId;
+  readonly name: string;
+  readonly what: string;
+  /** The providers that can be asked for it. */
+  readonly providers: ReadonlyArray<string>;
+  /** Unset: nobody does it, unless the main model can. */
+  readonly model?: string;
+  readonly voice?: string;
+  /** Whether the person is asked before each; only of what makes something. */
+  readonly ask?: boolean;
+  readonly problem?: string;
+}
+
+export interface AbilityChoice {
+  /** `provider/model`. */
+  readonly id: string;
+  readonly name?: string;
+  readonly about?: string;
+  readonly voices?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
+}
+
+/** What one provider has for an ability. */
+export interface AbilityChoices {
+  readonly provider: string;
+  readonly name: string;
+  readonly models: ReadonlyArray<AbilityChoice>;
+  /** Why there is no list. A model can still be named. */
+  readonly problem?: string;
 }
 
 /** The person's own config (~/.config/mitt/config.json), as clients may see it. */
@@ -119,6 +166,11 @@ export interface ConfigView {
   readonly problem?: string;
   readonly thinking: Thinking;
   readonly providers: ReadonlyArray<ProviderView>;
+  /** Absent, as the next two are, from an older daemon. */
+  readonly tiers?: ReadonlyArray<TierView>;
+  /** The names tiers usually have, and what each is for. */
+  readonly usualTiers?: Readonly<Record<string, string>>;
+  readonly abilities?: ReadonlyArray<AbilityView>;
   readonly auto: AutoView;
   /** Mitt's own browser; absent from an older daemon. */
   readonly browser?: BrowserView;
@@ -238,6 +290,10 @@ export interface ConfigChange {
     readonly secretAccessKey?: string | null;
     readonly remove?: boolean;
   };
+  /** By name; `null` drops one, or puts a setting of it back. */
+  readonly tiers?: Readonly<Record<string, { readonly model?: string; readonly thinking?: Thinking | null; readonly about?: string | null } | null>>;
+  /** `null` turns one off, or puts a setting of it back. */
+  readonly abilities?: { readonly [Id in AbilityId]?: { readonly model?: string; readonly ask?: boolean | null; readonly voice?: string | null } | null };
   /** `null` puts a setting back to the profile's. */
   readonly auto?: {
     readonly profile?: AutoProfileName | null;

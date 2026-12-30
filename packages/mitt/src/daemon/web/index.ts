@@ -12,6 +12,8 @@ import { runWebServer } from "./server.js";
 export interface WebOptions {
   /** The daemon's home: the web server reads the daemon's address and token from it on every request. */
   readonly daemonHome: string;
+  /** Where the homes of the person's other profiles are, which this computer's page is for too. */
+  readonly profiles?: string;
   /** Where it listens unless `web.open` asks for another port. */
   readonly port: number;
   /** Where the person's config says another computer's daemon is; fails when it doesn't. */
@@ -55,7 +57,7 @@ export function webPlugin(options: WebOptions): DaemonPlugin {
     return { ...(await runWebServer({ entry, port, args, logFile: join(home, "web.log") })), dev };
   };
 
-  const own = new Page((port, dev) => serve(options.daemonHome, port, dev));
+  const own = new Page((port, dev) => serve(options.daemonHome, port, dev, options.profiles ? ["--profiles", options.profiles] : []));
   const remotes = new Map<string, { readonly address: Address; readonly page: Page }>();
 
   /** The page of another computer. Its address or token may have changed since it was opened: then that page closes, and another opens. */

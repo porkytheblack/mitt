@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { Versioned } from "mitt-daemon/migrations";
 import { z } from "zod";
+import { configDir } from "../state/profile.js";
 import { parseJson } from "./json.js";
 import type { Kit } from "./kits/types.js";
+import { Abilities, Tiers } from "./model-roles.js";
 import { OffLists } from "./off.js";
 import { expandHome } from "./paths.js";
 import { Remotes } from "./remotes.js";
@@ -107,6 +108,21 @@ export const MittConfig = z.object({
     /** Whether it can think, where the provider's list doesn't say. */
     thinking: z.boolean().optional(),
   }).strict()).optional(),
+  /**
+   * Models your own agent chooses from when it gives work to another, by what
+   * the work needs and what each costs:
+   * `{ "light": { "model": "gemini/gemini-3.6-flash" }, "strong": { "model": "…", "thinking": "high" } }`.
+   * `light`, `standard` and `strong` are the usual names, and `about` says
+   * what one is for. Only in `~/.config/mitt/config.json`.
+   */
+  tiers: Tiers.optional(),
+  /**
+   * Models for what the main one can't do itself, each from whichever
+   * provider you like: `vision` (looks at pictures), `images`, `video` and
+   * `speech` (make them), `transcription` (writes down recordings). Agents
+   * have a tool for each that is set. Only in `~/.config/mitt/config.json`.
+   */
+  abilities: Abilities.optional(),
   /** Extra instruction files, relative to the project root, read alongside AGENTS.md. */
   instructions: z.array(z.string()).optional(),
   /** Named commands that check the work, e.g. `{ "test": "pnpm test" }`. `run_checks` runs them without asking. */
@@ -305,10 +321,8 @@ export const ConfigDocument = Versioned.of<MittConfigV1>({
   up: ({ web, ...config }): MittConfig => (web ? { ...config, web: webFromV1(web) } : config),
 });
 
-export function globalConfigPath(): string {
-  const xdg = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return join(xdg, "mitt", "config.json");
-}
+/** The person's config in this profile, or in another. */
+export const globalConfigPath = (profile?: string): string => join(configDir(profile), "config.json");
 
 function parseConfig(file: string, text: string): MittConfig {
   return ConfigDocument.read(parseJson(text, file), file).value;
@@ -325,9 +339,9 @@ async function readConfigFile(file: string): Promise<MittConfig> {
   }
 }
 
-/** The person's own config, ~/.config/mitt/config.json. */
-export function readUserConfig(): Promise<MittConfig> {
-  return readConfigFile(globalConfigPath());
+/** The person's own config, ~/.config/mitt/config.json, or that of a profile besides the first. */
+export function readUserConfig(profile?: string): Promise<MittConfig> {
+  return readConfigFile(globalConfigPath(profile));
 }
 
 /**
@@ -375,6 +389,8 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
   const mine = globalConfigPath();
   return {
     auto: `Auto mode's reviewer is yours to set, in ${mine}, not the project's.`,
+    tiers: `Which models your own agent chooses from is yours to set, in ${mine}.`,
+    abilities: `Which models see, draw, film, speak and listen is yours to set, in ${mine}: each costs you.`,
     web: `Which sites Mitt reaches without asking, and search keys, are yours to set, in ${mine}.`,
     plugins: `A project's own plugins go in .mitt/plugins/; the list of yours is in ${mine}.`,
     kits: `Kits are yours to add, in ${mine}. A project names the one it is for with "kit".`,
@@ -462,6 +478,8 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     server: user.server,
     auto: user.auto,
     providers: user.providers,
+    tiers: user.tiers,
+    abilities: user.abilities,
     plugins: user.plugins,
     kits: user.kits,
     off: user.off,

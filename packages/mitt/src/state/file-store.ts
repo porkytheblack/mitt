@@ -6,6 +6,7 @@ import {
   MemoryStore,
   type InboxItem,
   type Message,
+  type StoreAdapter,
   type Task,
   type TokenConsumptionCounter,
 } from "glove-core";
@@ -44,6 +45,28 @@ const meters = new Map<string, Meter>();
 /** Files what the conversation's requests spend under `meter.model` from now on. */
 export function meterConversation(conversationId: string, meter: Meter): void {
   meters.set(conversationId, meter);
+}
+
+/** Files what one of the conversation's helpers spends under its own model. Without this it counts as the conversation's. */
+export function meterHelper(conversationId: string, name: string, meter: Meter): void {
+  meters.set(helperOf(conversationId, name), meter);
+}
+
+const helperOf = (conversationId: string, name: string): string => `${conversationId}__${name}`;
+
+/** What was spent for a conversation besides its own requests, until its next one files it with that one's. */
+const asides = new Map<string, Array<readonly [model: string, usage: ModelUsage]>>();
+
+/** Files what another model spent for the conversation: one that looked at a picture for it, a helper. */
+export function spentAside(conversationId: string, meter: Meter, usage: TokenConsumptionCounter): void {
+  asides.set(conversationId, [...(asides.get(conversationId) ?? []), [meter.model, usageOf(meter, usage)]]);
+}
+
+function usageOf({ cachedInInput }: Meter, usage: TokenConsumptionCounter): ModelUsage {
+  const cacheRead = usage.cache_read_input_tokens ?? 0;
+  const cacheWrite = usage.cache_creation_input_tokens ?? 0;
+  const input = Math.max(0, usage.tokens_in - (cachedInInput ? cacheRead + cacheWrite : 0));
+  return { requests: 1, input, cacheRead, cacheWrite, output: usage.tokens_out };
 }
 
 /** The state beside the messages: small, rewritten on each change. */
@@ -234,13 +257,21 @@ export class FileStore extends MemoryStore {
   override async addTokens(usage: TokenConsumptionCounter) {
     await super.addTokens(usage);
     const meter = meters.get(this.identifier);
-    if (!this.restoring && meter) {
-      const cacheRead = usage.cache_read_input_tokens ?? 0;
-      const cacheWrite = usage.cache_creation_input_tokens ?? 0;
-      const input = Math.max(0, usage.tokens_in - (meter.cachedInInput ? cacheRead + cacheWrite : 0));
-      this.usage = { ...this.usage, [meter.model]: addUsage(this.usage[meter.model], { requests: 1, input, cacheRead, cacheWrite, output: usage.tokens_out }) };
+    if (!this.restoring) {
+      if (meter) this.fileUnder(meter.model, usageOf(meter, usage));
+      for (const [model, spent] of asides.get(this.identifier) ?? []) this.fileUnder(model, spent);
+      asides.delete(this.identifier);
     }
     await this.save();
+  }
+
+  private fileUnder(model: string, usage: ModelUsage): void {
+    this.usage = { ...this.usage, [model]: addUsage(this.usage[model], usage) };
+  }
+
+  /** A helper's messages are gone with it; what it spent is the conversation's. */
+  override async createSubAgentStore(namespace: string, durable = false): Promise<StoreAdapter> {
+    return durable ? super.createSubAgentStore(namespace, durable) : new HelperStore(this.identifier, namespace);
   }
 
   override async incrementTurn() { await super.incrementTurn(); await this.save(); }
@@ -255,5 +286,18 @@ export class FileStore extends MemoryStore {
   override async updateInboxItem(id: string, updates: Partial<Pick<InboxItem, "status" | "response" | "resolved_at">>) {
     await super.updateInboxItem(id, updates);
     await this.save();
+  }
+}
+
+/** What a helper has said and read while it works. */
+class HelperStore extends MemoryStore {
+  constructor(private readonly conversationId: string, private readonly helper: string) {
+    super(`${helperOf(conversationId, helper)}_${randomUUID()}`);
+  }
+
+  override async addTokens(usage: TokenConsumptionCounter) {
+    await super.addTokens(usage);
+    const meter = meters.get(helperOf(this.conversationId, this.helper)) ?? meters.get(this.conversationId);
+    if (meter) spentAside(this.conversationId, meter, usage);
   }
 }

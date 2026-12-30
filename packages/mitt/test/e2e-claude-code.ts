@@ -28,6 +28,8 @@ const plays = (...next: typeof steps) => {
   steps = next;
   at = 0;
 };
+/** Whether a helper asks, once the agent has them. */
+let helps: (asked: Asked) => boolean = () => false;
 /** Auto mode's reviewer, which finds everything safe. */
 const isReview = ({ system }: Asked) => system.includes("Judge every question independently");
 const safe = ({ messages }: Asked): Step => {
@@ -41,6 +43,7 @@ const safe = ({ messages }: Asked): Step => {
 };
 const api = await claudeAgainst(claude, scratch, async (asked) => {
   if (isReview(asked)) return safe(asked);
+  if (helps(asked)) return { text: "The birds are wren, robin and owl." };
   const step = steps[Math.min(at++, steps.length - 1)]!;
   return typeof step === "function" ? step() : step;
 });
@@ -48,7 +51,7 @@ const api = await claudeAgainst(claude, scratch, async (asked) => {
 const config = join(process.env.XDG_CONFIG_HOME!, "mitt", "config.json");
 const lists = join(process.env.MITT_HOME!, "models", "openrouter-reference.json");
 for (const [file, content] of [
-  [config, { model: "claude-code/sonnet", providers: { "claude-code": { executable: api.program } } }],
+  [config, { model: "claude-code/sonnet", tiers: { light: { model: "claude-code/haiku", about: "small things" } }, providers: { "claude-code": { executable: api.program } } }],
   [lists, { version: 1, fetchedAt: new Date().toISOString(), models: [] }],
 ] as const) {
   await mkdir(dirname(file), { recursive: true });
@@ -101,6 +104,21 @@ try {
     assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
   });
 
+  await check("a turn that would leave its task list open is sent back for it once, and the next one is told what is open", async () => {
+    const list = (...statuses: string[]) => tool("glove_update_tasks", { todos: statuses.map((status, index) => ({ content: `Step ${index + 1}`, activeForm: `Doing step ${index + 1}`, status })) });
+    const notes = async () => (await session.messages()).messages.filter(({ text }) => text.includes('<mitt-note kind="tasks">')).map(({ text }) => text.match(/^- .+$/gm));
+    plays(list("in_progress", "pending"), write("three.txt", "3"), { text: "Three is written." }, list("completed", "in_progress"), { text: "Three is written. Which is next?" });
+    await session.send("Write three.txt, then ask me for the next.");
+    assert.equal((await session.follow()).reply, "Three is written. Which is next?");
+    assert.deepEqual(await notes(), [["- [in_progress] Step 1", "- [pending] Step 2"]]);
+
+    plays({ text: "The fourth." });
+    await session.send("Which one would you take?");
+    assert.equal((await session.follow()).reply, "The fourth.");
+    assert.match(api.asked.at(-1)!.messages, /task-list[^]*- \[completed\] Step 1[^]*- \[in_progress\] Step 2/);
+    assert.equal((await notes()).length, 1, "it only answered");
+  });
+
   await check("auto mode's reviewer asks Claude Code too", async () => {
     const before = api.asked.length;
     plays(tool("bash", { command: "touch noted.txt" }), { text: "Noted." });
@@ -121,6 +139,22 @@ try {
     assert.equal(status, "completed", error);
     const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 50 });
     assert.deepEqual(messages.flatMap(({ tool_calls = [] }) => tool_calls.map(({ tool_name, input_args }) => [tool_name, (input_args as { text: string }).text])), [["send_message", "I'm here."]]);
+  });
+
+  await check("it sends out a helper on a tier of Claude Code's, which works in one of its own", async () => {
+    const isHelper = ({ system }: Asked) => system.includes("You help another agent");
+    const { threadId } = await client.callApp<{ threadId: string }>("partner.get");
+    const before = api.asked.length;
+    helps = isHelper;
+    plays(tool("glove_invoke_subagent", { name: "helper-light", prompt: "Name three birds." }), tool("send_message", { text: "Wren, robin, owl." }), { text: "" });
+    const run = await client.foundry.send(PARTNER, threadId, "Name three birds");
+    const { status, error } = await run.wait({ timeoutMs: 40_000 });
+    assert.equal(status, "completed", error);
+    const [helper] = api.asked.slice(before).filter(isHelper);
+    assert.match(helper?.model ?? "", /haiku/);
+    assert.match(helper!.messages, /Name three birds\./);
+    assert.deepEqual(helper!.tools.filter((name) => /mitt_(start|send)|send_message/.test(name)), [], "it changes nothing");
+    assert.match(api.asked.at(-1)!.messages, /wren, robin and owl/);
   });
 
   console.log(`\n${on.passed} checks passed`);

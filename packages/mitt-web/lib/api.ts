@@ -1,4 +1,6 @@
 import type {
+  AbilityChoices,
+  AbilityId,
   Approval,
   ConfigChange,
   ConfigView,
@@ -29,6 +31,8 @@ import type { Upload } from "./attachments";
 import type { RemoteCheck } from "./drivers";
 import type { KitList } from "./kits";
 import type { PartnerChange, PartnerView, Remembered } from "./partner";
+import { FIRST_PROFILE, daemonBase, profileHere } from "./profile";
+import type { NewProfile, ProfileLook, Profiles } from "./profiles";
 import type { PullDraft, Repository, RepositoryHost, SessionRepository } from "./repositories";
 import type { Expectation, FromResult, SessionResultsList, Wanted } from "./results";
 import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
@@ -36,8 +40,8 @@ import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
 import type { StorageReport } from "./storage";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, SuggestedServer, SuggestionView, WrittenKind } from "./setup";
 
-/** Everything goes through the web front's own server, which adds the daemon's token. */
-const BASE = "/api/mitt";
+/** Everything goes through the web front's own server, which adds the token of the daemon of the profile the page is in. */
+const BASE = daemonBase(profileHere());
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) {
@@ -45,10 +49,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit = {}, base = BASE): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(BASE + path, {
+    response = await fetch(base + path, {
       ...init,
       cache: "no-store",
       headers: { "content-type": "application/json", "x-mitt": "1", ...init.headers },
@@ -76,6 +80,8 @@ const patch = (body: unknown): RequestInit => ({ method: "PATCH", body: JSON.str
 const enc = encodeURIComponent;
 
 export interface WebInfo {
+  /** The person's other profiles are reached from here too. */
+  readonly profiles?: true;
   /** Mitt's tests: the scripted model every message asks for. */
   readonly demo?: string;
   /** What the person calls the other computer this page is about. */
@@ -99,6 +105,12 @@ async function plugin<T>(method: string, params: Record<string, unknown>): Promi
 /** One of Mitt's own daemon methods, such as `config.get`. */
 async function app<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
   const { result } = await call<{ result: T }>(`/daemon/app/${enc(method)}`, post({ params }));
+  return result;
+}
+
+/** The same of the first profile's daemon, which is there for as long as Mitt is. */
+async function first<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const { result } = await call<{ result: T }>(`/daemon/app/${enc(method)}`, post({ params }), daemonBase(FIRST_PROFILE));
   return result;
 }
 
@@ -138,6 +150,18 @@ export const api = {
   setConfig: (change: ConfigChange) => app<ConfigView>("config.set", { ...change }),
   /** Every model the config's providers list; `refresh` reads the lists again rather than the day-old copies. */
   models: (refresh = false) => app<ProviderModels[]>("models.list", refresh ? { refresh: true } : {}),
+  /** What there is to choose for an ability at a provider. */
+  modelsFor: (ability: AbilityId, provider: string) => app<AbilityChoices>("models.forAbility", { ability, provider }),
+  // ── Profiles (lib/profiles.ts) ───────────────────────────────────────────
+  profiles: () => app<Profiles>("profiles.list"),
+  /** What the agent of another profile goes by. */
+  nameAgentOf: (id: string, name: string) => call<unknown>("/daemon/app/partner.set", post({ params: { name } }), daemonBase(id)),
+  createProfile: (profile: NewProfile) => app<{ readonly id: string }>("profiles.create", { ...profile }),
+  setProfile: (id: string, change: ProfileLook) => app<unknown>("profiles.set", { id, ...change }),
+  /** Starts its daemon, when that isn't running. */
+  openProfile: (id: string) => first<unknown>("profiles.open", { id }),
+  /** For good, with its agent, its sessions and its keys. */
+  removeProfile: (id: string) => first<unknown>("profiles.remove", { id }),
   // ── The person's own agent (lib/partner.ts) ──────────────────────────────
   partner: () => app<PartnerView>("partner.get"),
   setPartner: (change: PartnerChange) => app<PartnerView>("partner.set", { ...change }),

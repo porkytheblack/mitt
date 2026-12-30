@@ -1,11 +1,12 @@
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { InvalidRequestError, type AppCall, type ProjectInstance } from "mitt-daemon";
+import { InvalidRequestError, NotFoundError, type AppCall, type ProjectInstance } from "mitt-daemon";
 import type { Output, ResultList, Whereabouts } from "mitt-daemon/plugins/outputs";
 import type { Upload } from "mitt-daemon/plugins/uploads";
 import { attachment, handedOver } from "../beside.js";
 import { inside } from "../project/paths.js";
+import { PARTNER } from "../protocol.js";
 import { resultCalled, type FromResult } from "./from.js";
 
 /*
@@ -35,18 +36,30 @@ export interface FoundResults {
 
 const nameOf = ({ id, title }: { readonly id: string; readonly title?: string }): SessionName => ({ id, ...(title ? { title } : {}) });
 
-async function find(call: AppCall, { session, result, version }: FromResult): Promise<FoundResult & { readonly instance: ProjectInstance }> {
-  const { instance, thread } = await call.find(session);
+/** A session, or a conversation with the person's own agent, which hands over what it made itself and is in no project. */
+async function threadOf(call: AppCall, id: string): Promise<{ readonly thread: SessionName; readonly instance?: ProjectInstance }> {
+  try {
+    return await call.find(id);
+  } catch (error) {
+    const own = error instanceof NotFoundError ? (await call.standing.get(PARTNER)).threads.find((thread) => thread.id === id) : undefined;
+    if (!own) throw error;
+    return { thread: own };
+  }
+}
+
+async function find(call: AppCall, { session, result, version }: FromResult): Promise<FoundResult & { readonly instance?: ProjectInstance }> {
+  const { instance, thread } = await threadOf(call, session);
   const { outputs } = await call.plugin<ResultList>("outputs.list", { threadId: thread.id });
   const output = resultCalled(result, outputs);
   if (!output) throw new InvalidRequestError(`That session handed over nothing called ${JSON.stringify(result)}. ${outputs.length ? `There is ${outputs.slice(0, 20).map(({ name }) => JSON.stringify(name)).join(", ")}.` : "It has handed over nothing yet."}`);
   const { versions = [], ...latest } = output;
-  if (version === undefined || version === output.version) return { instance, session: nameOf(thread), output: latest };
+  const found = { session: nameOf(thread), ...(instance ? { instance } : {}) };
+  if (version === undefined || version === output.version) return { ...found, output: latest };
   const then = versions.find((one) => one.version === version);
   if (!then) throw new InvalidRequestError(`${JSON.stringify(output.name)} has no version ${version}.`);
   const { path } = await call.file("outputs.file", { threadId: thread.id, id: output.id, version: String(version) });
   const where = output.kind === "place" ? { where: JSON.parse(await readFile(path, "utf8")) as Whereabouts } : {};
-  return { instance, session: nameOf(thread), output: { ...latest, ...then, value: undefined, ...where } };
+  return { ...found, output: { ...latest, ...then, value: undefined, ...where } };
 }
 
 /** What results are, and the project a session that goes on from them belongs in, if they say. */
@@ -61,13 +74,13 @@ export async function findResults(call: AppCall, from: ReadonlyArray<FromResult>
  * the one it was made in. Only one that Mitt knows, for a result is a
  * session's word, and opens no folder.
  */
-async function goesOnIn(call: AppCall, found: ReadonlyArray<{ readonly instance: ProjectInstance; readonly output: Output }>): Promise<GoesOnIn | undefined> {
+async function goesOnIn(call: AppCall, found: ReadonlyArray<{ readonly instance?: ProjectInstance; readonly output: Output }>): Promise<GoesOnIn | undefined> {
   const placed = found.filter(({ output }) => output.where);
   if (placed.length === 0) return undefined;
   const folders = placed.flatMap(({ output }) => output.where!.places.flatMap(({ folder, commit }) => (folder === undefined ? [] : [{ folder, commit }])));
   const deepestFirst = [...(await call.instances())].sort((a, b) => b.root.length - a.root.length);
   const named = folders.flatMap(({ folder }) => deepestFirst.find(({ root }) => inside(folder, root)) ?? []);
-  for (const { id, name, root, made } of [...named, ...placed.map(({ instance }) => instance)]) {
+  for (const { id, name, root, made } of [...named, ...placed.flatMap(({ instance }) => instance ?? [])]) {
     if (!(await isFolder(root))) continue;
     const there = folders.filter(({ folder }) => inside(folder, root));
     const inPlace = made || (there.length > 0 && there.every(({ commit }) => commit === undefined));

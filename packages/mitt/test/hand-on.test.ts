@@ -49,6 +49,7 @@ beforeEach(async () => {
       if (!sessions[id]) throw new NotFoundError(`No thread ${id}.`);
       return { instance: await instance(sessions[id][0]), thread: thread(id) };
     },
+    standing: { get: async () => ({ threads: [{ id: "own", title: "With you" }] }) } as unknown as AppCall["standing"],
     plugin: async <T>(name: string, params: unknown) => (await plugins[split(name)[0]].methods![split(name)[1]]!(params, { signal })) as T,
     file: async (name, query) => plugins[split(name)[0]].files![split(name)[1]]!(query, { signal }),
     upload: async <T>(name: string, query: Record<string, string>, body: Parameters<AppCall["upload"]>[2]) => (await plugins[split(name)[0]].uploads![split(name)[1]]!(query, body, { signal })) as T,
@@ -121,4 +122,15 @@ test("a session can see what others of its project handed over, the latest first
   assert.deepEqual((await seen("fourth")).sort(), [["first", "shop"], ["second", "map"]]);
   assert.deepEqual(await seen("second"), [["first", "shop"]]);
   assert.deepEqual(await seen("third"), []);
+});
+
+test("what the personal agent made itself goes along too, and opens no project of its own", async () => {
+  const file = join(base, "notes.md");
+  await writeFile(file, "# Notes\n");
+  await deliver("own", { file });
+  await deliver("own", { name: "shop", where: { places: [SITE] } });
+  assert.equal(await goesOnIn("own"), undefined);
+  const { beside } = await method<{ beside: string[] }>("results.handOn", { threadId: "second", from: [{ session: "own", result: "notes.md" }] });
+  assert.match(beside[0]!, /name="notes\.md"/);
+  await assert.rejects(method("results.find", { from: [{ session: "nobody", result: "notes.md" }] }), NotFoundError);
 });

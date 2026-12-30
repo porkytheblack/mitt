@@ -1,14 +1,9 @@
 import { Thinking, type MittConfig } from "../project/config.js";
 import { MODEL_SETTING, THINKING_SETTING } from "../protocol.js";
 import { modelInfo, type ModelInfo } from "./catalogue.js";
+import type { SessionChoice } from "./choice.js";
 import { chooseModel, contextBudget, thinkingLevels, type ContextBudget } from "./index.js";
 import { CLAUDE_CODE, providers } from "./providers.js";
-
-/** What the person chose for one session, if anything: its model and how much it thinks. */
-export interface SessionChoice {
-  readonly model?: string | undefined;
-  readonly thinking?: Thinking | undefined;
-}
 
 /** The choice kept in a session's settings in the daemon. */
 export function sessionChoiceOf(settings: Readonly<Record<string, unknown>>): SessionChoice {

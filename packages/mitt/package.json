@@ -29,7 +29,7 @@
     "mitt": "node bin/mitt.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --import tsx --test test/*.test.ts && node --import tsx test/e2e.ts && node --import tsx test/e2e-driving.ts && node --import tsx test/e2e-sandbox.ts && node --import tsx test/e2e-partner.ts && node --import tsx test/e2e-claude-code.ts",
+    "test": "node --import tsx --test test/*.test.ts && node --import tsx test/e2e.ts && node --import tsx test/e2e-driving.ts && node --import tsx test/e2e-sandbox.ts && node --import tsx test/e2e-partner.ts && node --import tsx test/e2e-profiles.ts && node --import tsx test/e2e-claude-code.ts",
     "test:unit": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {

@@ -1,9 +1,10 @@
+import { keptIn } from "./profile";
 import type { AccountView, ServerView } from "./setup";
 
 // A sign-in the person left the page for, to go on with once they are back.
 // It is kept for this tab alone: a service brings back the one that left.
 
-const KEY = "mitt:sign-in";
+const KEY = keptIn("mitt:sign-in");
 
 export interface LeftSignIn {
   /** The part of the page it was begun in, for each hears of its own only. */

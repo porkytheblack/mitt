@@ -6,7 +6,7 @@ import type { Project } from "../client/project.js";
 import { FROM_SETTING } from "../protocol.js";
 import type { Initiative } from "../partner/preferences.js";
 import { quoted, shown } from "../quoted.js";
-import { resultLine } from "../results/words.js";
+import { briefLine, resultLine } from "../results/words.js";
 import type { KitList } from "../setup/types.js";
 import { previewOf } from "./review.js";
 
@@ -67,6 +67,16 @@ export function tellState(state: ThreadState, listener: Listener): string {
     outputs.length ? [`It has handed over (${listener.page === undefined ? "send_message gives your user one, named in files; mitt_output has you read one" : "mitt_output shows or saves one"}; for another session to go on from one, name it in from of mitt_start or mitt_send):`, ...list(outputs.map((output) => resultLine(output)))] : [],
     missing.length ? ["Asked of it and not there yet:", ...list(missing.map(missingLine))] : [],
     ...withoutTrust(untrusted, listener),
+    reply?.trim() ? lastWords(reply.trim()) : [],
+  );
+}
+
+/** The same for one who only looks at somebody else's session: how it stands and what came of it, with nothing they could do. */
+export function tellFromAfar(state: ThreadState): string {
+  const { threadId, title, machine, root, outputs = [], reply } = state;
+  return paragraphs(
+    [`Session ${quoted(threadId)}${title ? `, ${quoted(title)}` : ""}, in ${quoted(machine?.projectRoot ?? root, 500)}: ${standing(state)}`],
+    outputs.length ? ["It has handed over:", ...list(outputs.map((output) => briefLine(output)))] : [],
     reply?.trim() ? lastWords(reply.trim()) : [],
   );
 }

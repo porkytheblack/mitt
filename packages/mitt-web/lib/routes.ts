@@ -3,10 +3,13 @@
 // web` opens it for the folder it was run in). `/s/<project>/<session>` is
 // a session. `/settings/<section>` is the person's setup, everywhere or,
 // with `?project=<id>`, in one project. `/mitt` is the conversation with the
-// person's own agent.
+// person's own agent. In a profile that isn't the first, all of these come
+// after `/p/<profile>` (lib/profile.ts).
+
+import { IN_PROFILE, baseOf, profileHere } from "./profile";
 
 /** In the order the settings list them. */
-export const SECTIONS = ["model", "agent", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "storage", "daemon"] as const;
+export const SECTIONS = ["model", "agent", "profiles", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "storage", "daemon"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export type StagePlace =
@@ -28,7 +31,9 @@ export const isCover = (place: Place): place is CoverPlace => place.kind === "se
 const SESSION = /^\/s\/([^/]+)\/([^/]+)\/?$/;
 const SETTINGS = /^\/settings(?:\/([a-z]+))?\/?$/;
 
-export function placeOf(path: string, search: string): Place {
+/** `address` is the whole of it, with the profile it is in. */
+export function placeOf(address: string, search: string): Place {
+  const path = address.replace(IN_PROFILE, "") || "/";
   const project = () => new URLSearchParams(search).get("project");
   const session = SESSION.exec(path);
   if (session) return { kind: "session", projectId: decodeURIComponent(session[1]!), sessionId: decodeURIComponent(session[2]!) };
@@ -41,7 +46,10 @@ export function placeOf(path: string, search: string): Place {
 
 const inProject = (projectId: string | null) => (projectId ? `?project=${encodeURIComponent(projectId)}` : "");
 
-export function urlOf(place: Place): string {
+/** In the profile the page is in, unless told another. */
+export const urlOf = (place: Place, profile = profileHere()): string => baseOf(profile) + pathOf(place);
+
+function pathOf(place: Place): string {
   switch (place.kind) {
     case "home":
       return "/";

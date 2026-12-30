@@ -1,4 +1,4 @@
-import { NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
+import { MESSAGE_AGENT_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
 import type { DemoStep, DemoTurn } from "./demo-model.js";
 
 // Scripted stand-ins for a model, chosen with MITT_DEMO_SCRIPT. The tests
@@ -122,6 +122,27 @@ function commits({ text, called, lastResult }: DemoTurn): DemoStep {
   ];
   const commit = [call("bash", { command: "git add -A && git commit -q -m 'Make sum add'", description: "Commit the fix" })];
   return (left ? commit : fix)[called.length] ?? say(left ? "Committed." : /pass 1/.test(lastResult) ? "Fixed `sum`: its test passes." : `The test still fails: ${lastResult.slice(0, 400)}`);
+}
+
+/**
+ * Writes two notes by a list of its own, or only the first when the message
+ * says to wait with the second, and marks nothing until Mitt asks: then what
+ * is done, going by the list as it is told of it. To "how is it going?" it
+ * only looks.
+ */
+function chores({ text, called, context }: DemoTurn): DemoStep {
+  const LATER = "Write the second note once they say what of";
+  const list = (items: ReadonlyArray<string>, status: string) => call("glove_update_tasks", { todos: items.map((content) => ({ content, activeForm: content, status })) });
+  const write = (path: string) => call("write_file", { path, content: "# A note\n" });
+  if (/how is it going/i.test(text)) return called.length === 0 ? call("read_file", { path: "first.md" }) : say("The first is there.");
+  if (text.includes('<mitt-note kind="tasks">')) {
+    if (context.includes(LATER)) return say("The first is written. What is the second to be of?");
+    const listed = [...context.matchAll(/^- \[\w+\] (.+)$/gm)].map(([, item]) => item!);
+    return called.length === 0 ? list(listed, "completed") : say("Both notes are written.");
+  }
+  const wait = /wait with the second/i.test(text);
+  const steps = [list(["Write the first note", wait ? LATER : "Write the second note"], "pending"), write("first.md"), ...(wait ? [] : [write("second.md")])];
+  return steps[called.length] ?? say("There you are.");
 }
 
 /** Runs the message as a command, and says what it printed. What Mitt has to say of that changes nothing. */
@@ -252,11 +273,15 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
   return steps[called.length] ?? say(`Results: ${results.join(" | ")}`);
 }
 
+/** The files a message came with, by their paths. */
+const filesIn = (text: string): string[] => [...text.matchAll(/<attachment [^>]*\bpath="([^"]+)"/g)].map(([, path]) => path!);
+
 /**
  * The person's own agent. It does what they say in so many words: gives work
  * to a session, with the files that came with it, sends them what one made,
  * looks things up, puts before them what they describe and servers to add,
- * reminds them, changes what it goes by. It answers what a session asks when it may, asks the person
+ * reminds them, changes what it goes by, asks the agents of other profiles and
+ * answers theirs. It answers what a session asks when it may, asks the person
  * the rest, and has nothing for a brief.
  */
 function partner(turn: DemoTurn): DemoStep {
@@ -277,7 +302,25 @@ function partner(turn: DemoTurn): DemoStep {
         call("mitt_start", { project: root, message, ...(/ in its own folder:/.test(text) ? { workspace: "project" } : {}) }),
       ];
     }
-    const files = [...text.matchAll(/<attachment [^>]*\bpath="([^"]+)"/g)].map(([, path]) => path!);
+    // To the agent of another profile, and what one answers another with.
+    const about = /^ask (\w+) about (\S+) of ([\w-]+): (.+)/is.exec(text);
+    if (about) return [call(MESSAGE_AGENT_TOOL, { agent: about[1], message: about[4], session: about[3], files: [about[2]] }), send(`I asked ${about[1]}.`)];
+    const ask = /^ask (\w+): (.+)/is.exec(text);
+    if (ask) return [call(MESSAGE_AGENT_TOOL, { agent: ask[1], message: ask[2]!.replace(/\s*<attachment .*/s, ""), ...(filesIn(text).length ? { files: filesIn(text) } : {}) }), send(`I asked ${ask[1]}.`)];
+    const look = /^look in on (\w+)/i.exec(text)?.[1];
+    if (look) return [call("look_in_on_agent", { agent: look }), send(/Its latest sessions:[^]*?\\*"[\w-]+\\*": \\*"([^"\\]+)/.exec(lastResult)?.[1] ?? "It has none.")];
+    const heard = /<from-agent profile="([^"]+)" in="([^"]+)" name="([^"]+)" conversation="([^"]+)">\n([^]*?)\n<\/from-agent>\n(.*)/.exec(text);
+    if (heard) {
+      const [, , where, name, conversation, words = "", rest = ""] = heard;
+      if (/^Echo/.test(words) && /answer with/.test(rest)) return [call(MESSAGE_AGENT_TOOL, { agent: where, conversation, message: words })];
+      if (/^What/.test(words)) return [call(MESSAGE_AGENT_TOOL, { agent: where, conversation, message: `It is ${words.length} letters.${filesIn(text).length ? ` I have ${filesIn(text).join(", ")}.` : ""}` })];
+      return [send(`${name}, in ${where}, says: ${words}`)];
+    }
+    const onTier = /^on the (\w+) tier: (.+)/is.exec(text);
+    if (onTier) return [call("mitt_start", { message: onTier[2], tier: onTier[1] }), send("On it.")];
+    const helper = /^have the (\w+) helper (.+)/is.exec(text);
+    if (helper) return [call("glove_invoke_subagent", { name: `helper-${helper[1]}`, prompt: helper[2] }), send(`It said: ${/"data":"((?:[^"\\]|\\.)*)"/.exec(lastResult)?.[1] ?? lastResult}`)];
+    const files = filesIn(text);
     if (/^pass this on/i.test(text)) return [send("On it."), call("mitt_start", { message: "Look at these files.", files })];
     const wanted = /^send me (\S+)/i.exec(text)?.[1];
     // The latest session is named first.
@@ -331,7 +374,7 @@ function partner(turn: DemoTurn): DemoStep {
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, shop, gallery, mistake, expect: expected, attached, outage, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, chores, shell, reply, look, deliver, shop, gallery, mistake, expect: expected, attached, outage, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

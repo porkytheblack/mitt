@@ -139,3 +139,9 @@ test("Mitt sent back to commit reads as that, with how many files wait", () => {
   const line = noteLine({ kind: "commits", text });
   assert.deepEqual([line.verb, line.target, line.word], ["Not committed yet", "2 files", "sent back to commit it"]);
 });
+
+test("Mitt sent back for its list reads as that, with how many items are open", () => {
+  const text = ["You said you were done, and the list your user sees still has these open:", "- [in_progress] Write the note", "- [pending] Hand it over", "", "Set it right with glove_update_tasks."].join("\n");
+  const line = noteLine({ kind: "tasks", text });
+  assert.deepEqual([line.verb, line.target, line.word], ["List not done yet", "2 open items", "sent back to see to it"]);
+});

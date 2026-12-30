@@ -157,6 +157,30 @@ try {
     console.log(`    plan-mode edit attempt: ${result.text.slice(result.text.indexOf("said:"))}`);
   });
 
+  await check("a turn that would leave its task list open is sent back for it once, and not again for what was left on purpose", async () => {
+    /** What Mitt has sent the agent back with for its list. */
+    const asked = async ({ id }: Session) => (await mitt.daemon.foundry.conversationTranscript(mitt.id, id)).messages.filter(({ text }) => text.includes('<mitt-note kind="tasks">')).map(({ text }) => text);
+    const run = async (session: Session, text: string) => {
+      const { status, error, text: said } = await turn(session, text, "auto", "chores", { onApproval: async () => "approve" });
+      assert.equal(status, "completed", error);
+      return said;
+    };
+    const both = await mitt.newSession();
+    assert.match(await run(both, "Write two notes."), /Both notes are written\.$/);
+    const [note, ...more] = await asked(both);
+    assert.deepEqual(note?.match(/^- .+$/gm), ["- [pending] Write the first note", "- [pending] Write the second note"]);
+    assert.deepEqual(more, []);
+
+    const one = await mitt.newSession();
+    assert.match(await run(one, "Write two notes, and wait with the second."), /What is the second to be of\?$/);
+    await run(one, "How is it going?");
+    assert.equal((await asked(one)).length, 1);
+    await run(one, "Write them anew, and wait with the second.");
+    assert.equal((await asked(one)).length, 2, "it worked on");
+    await rm(join(project, "first.md"));
+    await rm(join(project, "second.md"));
+  });
+
   await check("auto mode: the reviewer runs what fits and brings the person the rest", async () => {
     const asked: WaitingApproval[] = [];
     const reviews: ReviewEvent[] = [];
