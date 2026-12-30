@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import { describe, test } from "node:test";
+import { z } from "zod";
 import type { AutoAssembly } from "../agents/coder/auto.js";
 import { WaitingCalls, gatedTools, type WaitingCall } from "../agents/coder/gate.js";
 import { LiveSettings, liveOf, type PersonSettings } from "../agents/coder/live.js";
@@ -57,8 +59,8 @@ describe("live settings", () => {
 });
 
 describe("who answers a call that asks", () => {
-  /** A tool that asks, in a session whose mode is each of these in turn, with the demo's reviewer: it lets through all but what publishes. */
-  async function asked(command: string, ...modes: string[]) {
+  /** Such a tool as a session has it whose mode is each of these in turn, with the demo's reviewer: it lets through all but what publishes. */
+  function gated(given: object, ...modes: string[]) {
     process.env.MITT_DEMO = "1";
     const events: string[] = [];
     const run = {
@@ -68,15 +70,27 @@ describe("who answers a call that asks", () => {
       emit: ({ type }: { type: string }) => events.push(type),
     } as unknown as RunContext;
     const assembly = { store: null, controls: { signal: new AbortController().signal, emit: ({ type }: { type: string }) => events.push(type) }, request: { context: { demo: "auto" } } } as AutoAssembly;
-    const [tool] = gatedTools([{ name: "bash", requiresPermission: true, do: async () => ({ status: "success" as const, data: "" }) } as never], run, assembly);
-    const toPerson = await (tool as unknown as { requiresPermission(input: unknown, call: unknown): Promise<boolean> }).requiresPermission({ command }, { uid: "u1" });
-    return { toPerson, events };
+    const [tool] = gatedTools([{ do: async () => ({ status: "success" as const, data: "" }), ...given } as never], run, assembly);
+    const asks = (input: unknown) => (tool as unknown as { requiresPermission(input: unknown, call: unknown): Promise<boolean> }).requiresPermission(input, { uid: "u1" });
+    return { asks, events };
+  }
+
+  async function asked(command: string, ...modes: string[]) {
+    const { asks, events } = gated({ name: "bash", requiresPermission: true }, ...modes);
+    return { toPerson: await asks({ command }), events };
   }
 
   test("the person in build mode, the reviewer in auto", async () => {
     assert.deepEqual(await asked("touch notes.txt", "build"), { toPerson: true, events: ["waits", "mitt.ask"] });
     assert.deepEqual(await asked("touch notes.txt", "auto"), { toPerson: false, events: ["mitt.review"] });
     assert.deepEqual(await asked("git push origin main", "auto"), { toPerson: true, events: ["mitt.review", "waits", "mitt.ask"] });
+  });
+
+  test("nobody, when the input isn't what the tool takes: Glove tells the model so", async () => {
+    const requiresPermission = ({ path }: { path: string }) => resolve(root, path) !== root;
+    const { asks, events } = gated({ name: "write_file", inputSchema: z.object({ path: z.string() }), requiresPermission }, "build");
+    assert.deepEqual([await asks({ content: "x" }), events], [false, []]);
+    assert.deepEqual([await asks({ path: "a.txt" }), events], [true, ["waits", "mitt.ask"]]);
   });
 
   test("the person again when the session leaves auto while the reviewer looks", async () => {

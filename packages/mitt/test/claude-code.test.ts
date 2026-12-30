@@ -124,10 +124,10 @@ describe("turns in Claude Code", { skip: claude ? false : "Claude Code isn't ins
     const events: SubscriberEvent[] = [];
     const listener: SubscriberAdapter = { record: async (type, data) => void events.push({ type, ...(data as object) } as SubscriberEvent) };
     const looked: string[] = [];
-    async function open() {
+    async function open({ compactAt }: { compactAt?: number } = {}) {
       const store = await FileStore.open(conversationId);
       const model = await agentModel(config, await sessionModel(config, { thinking: "high" }), { conversationId, patience, folder });
-      const glove = new Glove({ model, store, systemPrompt: "You are Mitt.", serverMode: true, compaction_config: { compaction_instructions: "Sum up." } })
+      const glove = new Glove({ model, store, systemPrompt: "You are Mitt.", serverMode: true, compaction_config: { compaction_instructions: "Sum up.", ...(compactAt ? { compaction_context_limit: compactAt } : {}) } })
         .addSubscriber(listener)
         .fold({
           name: "look",
@@ -183,6 +183,52 @@ describe("turns in Claude Code", { skip: claude ? false : "Claude Code isn't ins
     const taken = events.flatMap((event) => (event.type === "model_request_retry" ? [event.discarded_text] : []));
     assert.deepEqual([...new Set(taken)], ["The sea"]);
     assert.equal((await store.getMessages()).filter((message) => message.tool_results?.length).length, 1);
+  });
+
+  /** A conversation that read three long files, and that no session of Claude Code's has: its last turn was cut off. */
+  async function longStory(store: Awaited<ReturnType<typeof FileStore.open>>) {
+    await store.appendMessages([{ sender: "user", text: "Read the three books." }]);
+    for (const name of ["one", "two", "three"]) {
+      const result = { status: "success" as const, data: `${name} begins ${"and on it goes ".repeat(2_000)} ${name} ends` };
+      await store.appendMessages([
+        { sender: "agent", text: "", tool_calls: [{ id: name, tool_name: "look", input_args: { at: name } }] },
+        { sender: "user", text: "tool results", tool_results: [{ tool_name: "look", call_id: name, result }] },
+      ]);
+    }
+    await store.setContextTokens(1_000);
+  }
+  const TOO_LONG: Step = { status: 400, says: "prompt is too long: 1127861 tokens > 1000000 maximum" };
+
+  test("a conversation that is too long to be read again is sent with its long texts cut", async (t) => {
+    const { open, asked, conversationId } = await scene(t, ({ messages }) => (messages.length > 40_000 ? TOO_LONG : { text: "I have them." }));
+    const { agent, store } = await open();
+    await longStory(store);
+    assert.equal(last(await agent.processRequest("Go on.")), "I have them.");
+    const { messages } = asked.at(-1)!;
+    for (const said of ["Read the three books.", "one begins", "three ends", "characters left out here", "Go on."]) assert.ok(messages.includes(said), said);
+    assert.ok((await store.getMessages()).some(({ tool_results }) => String(tool_results?.[0]?.result.data).length > 28_000), "the transcript keeps all of it");
+    // The session has less than there is, so the next turn doesn't go on in it.
+    await assert.rejects(stat(transcriptFiles(conversationId)[2]!));
+  });
+
+  test("with no session to go on in, a long conversation is summarised before the turn, whatever the last session held", async (t) => {
+    const { open, asked, events } = await scene(t, ({ messages }) =>
+      messages.length > 40_000 ? TOO_LONG : { text: messages.includes("Sum up.") ? "Three books were read." : "On to the fourth." });
+    const { agent, store } = await open({ compactAt: 50_000 });
+    await longStory(store);
+    assert.equal(last(await agent.processRequest("Go on.")), "On to the fourth.");
+    assert.deepEqual(events.map(({ type }) => type).filter((type) => /^compaction_/.test(type)), ["compaction_start", "compaction_end"]);
+    assert.match(asked.at(-1)!.messages, /Three books were read\./);
+    assert.doesNotMatch(asked.at(-1)!.messages, /one begins/);
+    // Then there is a session, whose word on how full it is counts.
+    assert.equal(last(await (await open({ compactAt: 50_000 })).agent.processRequest("And now?")), "On to the fourth.");
+    assert.equal(events.filter(({ type }) => type === "compaction_start").length, 1);
+  });
+
+  test("what is too long however short its texts are is said to be so", async (t) => {
+    const { open } = await scene(t, () => TOO_LONG);
+    const { agent } = await open();
+    await assert.rejects(async () => await agent.processRequest("Hello?"), /too long/i);
   });
 
   test("a subagent works in a Claude Code of its own while its parent's turn waits", async (t) => {

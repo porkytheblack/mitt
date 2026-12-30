@@ -9,6 +9,8 @@ export interface Step {
   readonly text?: string;
   readonly calls?: ReadonlyArray<{ readonly name: string; readonly input: unknown }>;
   readonly status?: number;
+  /** What it says with a status; a 400 is a request it won't take. */
+  readonly says?: string;
   /** Ends the connection after the words. */
   readonly cut?: boolean;
 }
@@ -41,7 +43,7 @@ export async function claudeAgainst(claude: string, folder: string, answer: (ask
     asked.push(one);
     const step = await answer(one, asked.length);
     if (step.status) {
-      response.writeHead(step.status, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "api_error", message: "the stand-in says no" } }));
+      response.writeHead(step.status, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: step.status === 400 ? "invalid_request_error" : "api_error", message: step.says ?? "the stand-in says no" } }));
       return;
     }
     response.writeHead(200, { "content-type": "text/event-stream" });

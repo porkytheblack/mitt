@@ -113,6 +113,7 @@ Claude Code only thinks: it works with Mitt's tools, under Mitt's permissions, a
 - It does a whole turn in one go, so a message you send meanwhile is read when the turn is through, not at its next step.
 - What it uses counts towards your Claude plan or account, so Mitt shows tokens and no cost.
 - Claude Code keeps its own copy of the conversation, as it does of yours. Deleting a session in Mitt leaves that copy.
+- When it can't go on in that copy, as after a turn that was cut off, it reads Mitt's transcript again. One that is too long for that is summarised first.
 - Auto mode's reviewer asks the config's `"model"` too. `"auto": { "classifier": "claude-code/haiku" }` gives it a smaller one.
 
 ### Changing the model, keys and endpoints

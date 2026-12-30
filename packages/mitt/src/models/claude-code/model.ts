@@ -5,6 +5,7 @@ import { ClaudeAgentAdapter, type ClaudeAgentAdapterOptions, type ClaudeAgentSes
 import type { MittConfig, Thinking } from "../../project/config.js";
 import { PatientModel, type Patience } from "../patience.js";
 import { CLAUDE_CODE_HELP, claudeCodeEnv, findClaudeCode } from "./here.js";
+import { isTooLong, shorterThan, tokensToRead, withShortTexts } from "./long-history.js";
 
 /** The most steps in one turn. What ends one that goes nowhere is the run's time limit, and the person. */
 const MOST_STEPS = 1_000;
@@ -51,6 +52,7 @@ type Attached = Parameters<ClaudeAgentAdapter["attach"]>[0];
  */
 export class ClaudeCodeModel extends ClaudeAgentAdapter {
   private store: StoreAdapter | undefined;
+  private letGo: () => void = () => undefined;
 
   private constructor(private readonly program: string, private readonly turns: ClaudeCodeTurns) {
     super({ ...optionsFor(program, turns.cwd, turns), ...(turns.session ? { session: turns.session } : {}) });
@@ -68,21 +70,38 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
 
   override attach(agent: Attached): this {
     this.store = agent.store;
+    this.letGo();
+    // Added first, so it comes before the look at whether the conversation has to be summarised.
+    this.letGo = agent.addTurnPreparer(() => this.weigh(agent.store));
     return super.attach(agent);
   }
 
   /**
+   * Without a session to go on in, Claude reads the whole transcript, and how
+   * full the last session was says nothing of that. Counted here, a
+   * transcript that is too long is summarised before the turn.
+   */
+  private async weigh(store: StoreAdapter): Promise<void> {
+    if (await this.turns.session?.get()) return;
+    const tokens = tokensToRead(await store.getMessages());
+    if (tokens > ((await store.getContextTokens?.()) ?? 0)) await store.setContextTokens?.(tokens);
+  }
+
+  /**
    * One turn, however often it is cut off: the steps it took are in the
-   * agent's store, and the next try goes on from there.
+   * agent's store, and the next try goes on from there. What Claude Code
+   * finds too long is sent again with the tools' long texts cut.
    */
   override async prompt(request: PromptRequest, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
-    const { store, turns: { patience } } = this;
+    const { store, turns } = this;
+    const { patience } = turns;
     const messagesNow = async () => (await store?.getMessages()) ?? [];
     const before = (await messagesNow()).length;
     // What it wrote since its last step, which is in no store yet.
     let unsaved = "";
     let cuts = 0;
     let why: unknown;
+    let most: number | undefined;
     const hear: NotifySubscribersFunction = (type, data) => {
       if (type === "text_delta") unsaved += (data as { text?: string }).text ?? "";
       else if (type === "tool_use") unsaved = "";
@@ -94,13 +113,21 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
       prompt: async (_request, heard) => {
         // Offline, Claude Code tries for minutes and says nothing: it isn't begun.
         if (!(await patience.here.isConnected())) throw Object.assign(new Error("this computer is offline"), { code: "ENETDOWN" });
-        if (unsaved) await notify("model_request_retry", writtenAgain(++cuts, unsaved, why));
-        unsaved = "";
-        const steps = (await messagesNow()).slice(before);
-        try {
-          return await super.prompt({ ...request, messages: [...request.messages, ...steps] }, heard, signal);
-        } catch (error) {
-          throw (why = understood(error));
+        for (;;) {
+          if (unsaved) await notify("model_request_retry", writtenAgain(++cuts, unsaved, why));
+          unsaved = "";
+          const messages = [...request.messages, ...(await messagesNow()).slice(before)];
+          try {
+            const reply = await super.prompt({ ...request, messages: most ? withShortTexts(messages, most) : messages }, heard, signal);
+            // The session knows a shorter conversation than there is. Without it, the next turn begins with a summary.
+            if (most) await turns.session?.set(undefined);
+            return reply;
+          } catch (error) {
+            why = understood(error);
+            const shorter = isTooLong(error) ? shorterThan(most) : undefined;
+            if (!shorter) throw why;
+            most = shorter;
+          }
         }
       },
     };

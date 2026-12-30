@@ -19,6 +19,10 @@ type Gate = (input: unknown, call?: ToolCallContext) => Promise<boolean>;
  * The person may leave it while the reviewer looks, and a driver's message
  * takes a session out of it: the reviewer would read those words as the
  * person's.
+ *
+ * Nobody is asked about a call whose input isn't what the tool takes, such as
+ * a file's without a path. It never runs: Glove tells the model what is wrong
+ * with it.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tools of any input
 export function gatedTools<T extends GloveFoldArgs<any>>(tools: ReadonlyArray<T>, run: RunContext, ctx: AutoAssembly): T[] {
@@ -27,7 +31,8 @@ export function gatedTools<T extends GloveFoldArgs<any>>(tools: ReadonlyArray<T>
   return tools.map((tool, index) => {
     const gate = tool.requiresPermission;
     if (!gate) return tool;
-    const asks: Gate = async (input, call) => (typeof gate === "function" ? Boolean(await gate(input as never, call)) : Boolean(gate));
+    const fits = async (input: unknown) => !tool.inputSchema || (await tool.inputSchema.safeParseAsync(input)).success;
+    const asks: Gate = async (input, call) => (await fits(input)) && (typeof gate === "function" ? Boolean(await gate(input as never, call)) : Boolean(gate));
     const reviewer = reviewed[index]!.requiresPermission as Gate;
     const review: Gate = async (input, call) => (await reviewer(input, call)) || !(await inAuto());
     return {
