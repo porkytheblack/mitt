@@ -45,8 +45,8 @@ const ENDINGS: Readonly<Record<EndedBecause, string>> = {
  * It costs no turn of its own when nothing is left to do. What was to be done
  * was passed on during the call, each thing in a turn of its own, and what it
  * said then is in the chat. So the report waits, as an event that begins
- * nothing: Foundry keeps it on disk, and has the agent read it at the start
- * of its next turn, whatever begins that. Only when the person had the last
+ * nothing: Foundry keeps it on disk, and has it join the agent's next turn,
+ * whatever begins that. Only when the person had the last
  * word, or the line broke, may something have been left hanging that nobody
  * will come back to: then it is woken to look.
  */

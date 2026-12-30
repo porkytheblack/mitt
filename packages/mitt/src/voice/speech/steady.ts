@@ -29,7 +29,10 @@ export class Steady {
     this.coveredUntil = Date.now();
     this.timer = setInterval(() => {
       const behind = Date.now() - this.coveredUntil;
-      if (behind > LATE_MS) this.push(new Int16Array(samplesFor(Math.min(behind, MOST_MS), LINE_RATE)));
+      if (behind > LATE_MS) {
+        this.coveredUntil += behind;
+        this.pass(new Int16Array(samplesFor(Math.min(behind, MOST_MS), LINE_RATE)));
+      }
       this.tick();
     }, EVERY_MS);
   }
@@ -39,12 +42,16 @@ export class Steady {
     const now = Date.now();
     // After a hole, what comes now is of now.
     this.coveredUntil = Math.max(this.coveredUntil, now - LATE_MS) + msOf(pcm.length);
-    this.sent += pcm.length;
-    this.send(pcm);
+    this.pass(pcm);
   }
 
   stop(): void {
     clearInterval(this.timer);
     this.timer = undefined;
+  }
+
+  private pass(pcm: Int16Array): void {
+    this.sent += pcm.length;
+    this.send(pcm);
   }
 }

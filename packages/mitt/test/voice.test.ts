@@ -30,6 +30,11 @@ const { beginCall, callLog, callOn, callsDir, callsFrom, isGoing } = await impor
 
 const sound = (ms: number, level = 3_000, rate = LINE_RATE): Int16Array => new Int16Array(samplesFor(ms, rate)).fill(level);
 
+/** Lets time go by. All at once, every timer would find it at the end. */
+const pass = (ms: number): void => {
+  for (let left = ms; left > 0; left -= 100) mock.timers.tick(Math.min(left, 100));
+};
+
 describe("what is said, as text", () => {
   it("tells words from nods and noises", () => {
     for (const nod of ["", "Mhm.", "yeah, yeah", "OK", "(laughs)", "[cough] uh", "*music*", "..."]) assert.equal(isMeant(nod), false, nod);
@@ -133,10 +138,10 @@ describe("what is heard", () => {
       mock.timers.tick(20);
     }
     assert.equal(samples, samplesFor(1_000));
-    mock.timers.tick(10_000);
+    pass(10_000);
     assert.ok(Math.abs(steady.sentMs - 11_000) <= 350, String(steady.sentMs));
     steady.stop();
-    mock.timers.tick(1_000);
+    pass(1_000);
     steady.push(sound(20));
     assert.ok(steady.sentMs <= 11_000);
   });
@@ -144,7 +149,7 @@ describe("what is heard", () => {
   it("comes with the line's samples", () => {
     const low = forLine(Int16Array.from({ length: 2_400 }, (_, index) => Math.round(5_000 * Math.sin((2 * Math.PI * 300 * index) / 24_000))), 24_000);
     assert.equal(low.length, 1_600);
-    for (const index of [100, 777, 1_500]) assert.ok(Math.abs(low[index]! - 5_000 * Math.sin((2 * Math.PI * 300 * (index + 0.25)) / 16_000)) < 60);
+    for (const index of [100, 777, 1_500]) assert.ok(Math.abs(low[index]! - 5_000 * Math.sin((2 * Math.PI * 300 * (index + 1 / 6)) / 16_000)) < 60);
     assert.deepEqual([...samplesOf(Uint8Array.from([1, 0, 2, 0, 9]))], [1, 2]);
   });
 });
@@ -160,27 +165,27 @@ it("ends a call that goes on by itself", () => {
       return watch;
     };
     let watch = watching();
-    for (let minute = 0; minute < 2; minute++) mock.timers.tick(60_000);
+    for (let minute = 0; minute < 2; minute++) pass(60_000);
     watch.stir();
-    mock.timers.tick(170_000);
+    pass(170_000);
     assert.deepEqual(ended, []);
-    mock.timers.tick(15_000);
+    pass(15_000);
     assert.equal(ended[0], "idle");
     watch.stop();
 
     watch = watching();
     for (let minute = 0; minute < 31; minute++) {
       watch.stir();
-      mock.timers.tick(60_000);
+      pass(60_000);
     }
     assert.equal(ended[0], "time");
     watch.stop();
 
     // The computer slept: the clock went on, and nothing else did.
     watch = watching();
-    mock.timers.tick(10_000);
+    pass(10_000);
     mock.timers.setTime(Date.now() + 120_000);
-    mock.timers.tick(5_000);
+    pass(5_000);
     assert.equal(ended[0], "ended");
     watch.stop();
   } finally {
@@ -264,7 +269,7 @@ it("knows what was said before, as the person saw it", () => {
   const messages: Message[] = [
     { sender: "user", text: "Find me a train" },
     sent("On it."),
-    { sender: "user", text: "", tool_results: [] },
+    { sender: "user", text: "", tool_results: [{ tool_name: SEND_MESSAGE_TOOL, call_id: "On it.", result: { status: "success", data: null } }] },
     { sender: "agent", text: "I told them." },
     { sender: "user", text: "Thanks" },
     { sender: "agent", text: "Any time." },
@@ -307,7 +312,7 @@ describe("the settings of a call", () => {
   });
 
   it("changes what is named and nothing else", () => {
-    const voice = changedVoice({ use: "openai", voices: { openai: "cedar", gemini: "Puck" } }, { use: null, voices: { openai: null, elevenlabs: "Ann" }, speech: { openai: "gpt-live-1.2" } });
+    const voice = changedVoice({ use: "openai", voices: { openai: "halo", gemini: "Puck" } }, { use: null, voices: { openai: null, elevenlabs: "Ann" }, speech: { openai: "gpt-live-1.2" } });
     assert.deepEqual(voice, { voices: { gemini: "Puck", elevenlabs: "Ann" }, speech: { openai: "gpt-live-1.2" } });
     assert.deepEqual(changedVoice({ use: "openai" }, { use: null }), {});
     assert.throws(() => VoiceConfig.parse({ apiKey: "x" }));

@@ -57,7 +57,7 @@ export interface AgentNews {
   readonly source: string;
   readonly content: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
-  /** It is worth no turn of its own: with none under way, it is read with whatever begins the next one. */
+  /** It is worth no turn of its own: with none under way, it joins the next one, whatever begins that. */
   readonly canWait?: boolean;
 }
 

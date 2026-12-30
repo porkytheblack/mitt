@@ -124,7 +124,10 @@ try {
       await page.until("utterance", ({ text }) => text === "Can you hear me?", { from });
       await page.until("speech_end", undefined, { from });
       (waits[id] ??= []).push(page.spokenAt! - talked);
-      assert.deepEqual(page.heard.slice(from).flatMap((message) => (message.t === "state" ? [message.state] : [])).filter((state, index, all) => state !== all[index - 1]), ["thinking", "speaking", "listening"]);
+      // Those that do all of it may begin to answer before anybody else knows that the person has finished.
+      const states = page.heard.slice(from).flatMap((message) => (message.t === "state" ? [message.state] : []));
+      assert.deepEqual(states.filter((state) => state !== "thinking"), ["speaking", "listening"]);
+      if (id === "elevenlabs") assert.equal(states[0], "thinking");
 
       // Once with words, once with the page's button.
       from = page.heard.length;
@@ -148,7 +151,7 @@ try {
 
       from = page.heard.length;
       await page.talk();
-      assert.equal((await page.until("mitt", ({ phase }) => phase === "asked", { from })).text, "plan my trip");
+      assert.equal((await page.until("mitt", ({ phase }) => phase === "asked", { from })).text, "plan my trip.");
       await page.until("mitt", ({ phase, text }) => phase === "told" && /What can I do for you/.test(text), { from, seconds: 40 });
       await page.until("speech_end", undefined, { from: page.heard.length });
       assert.ok(page.speech(from).some((said) => /^Mitt says: I'm here/.test(said)), JSON.stringify(page.speech(from)));

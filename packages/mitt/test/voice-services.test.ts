@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, describe, it } from "node:test";
+import { after, afterEach, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { S2SAdapter } from "glove-voice-s2s";
 import { VOICE_SERVICE_IDS, type VoiceServiceId } from "../src/project/voice-config.js";
@@ -77,16 +77,19 @@ const configFor = ({ id, baseURL }: Pick<VoiceServiceStandIn, "id" | "baseURL">,
   voice: { use: id },
 });
 
+const hosts = new Set<Host>();
+// One that a check gave up on would go on hearing, and keep the process.
+afterEach(async () => {
+  await Promise.all([...hosts].map((host) => host.leave()));
+  hosts.clear();
+});
+
 const spent: string[] = [];
 async function call(service: VoiceServiceStandIn, apiKey?: string): Promise<Host> {
   const { session } = speechFor(configFor(service, apiKey) as never, { settled: SETTLED, spent: (model) => void spent.push(model) });
   const host = new Host(session);
-  try {
-    await session.connect({ instructions: "You are on a call.", tools: TOOLS });
-  } catch (error) {
-    await host.leave();
-    throw error;
-  }
+  hosts.add(host);
+  await session.connect({ instructions: "You are on a call.", tools: TOOLS });
   return host;
 }
 

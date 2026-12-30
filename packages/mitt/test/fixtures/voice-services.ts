@@ -249,14 +249,15 @@ function gptLive(kept: Kept): Kind {
             return tell("session.started", { session: { id: `live_${randomUUID()}` } });
           }
           case "session.commentary.append":
-          case "session.thinking.append":
             // One text may come in several pieces.
             waiting += String(message.content);
             return void setTimeout(() => {
               const text = waiting;
               waiting = "";
-              if (text && message.type === "session.commentary.append") hears(text);
+              if (text) hears(text);
             }, 30);
+          case "session.thinking.append":
+            return;
           case "session.instructions.append":
             // It stops after a word or two.
             if (/Stop speaking/.test(String(message.content))) setTimeout(() => (stopBefore = spoken + 1), 150);
@@ -369,7 +370,8 @@ function geminiLive(kept: Kept): Kind {
           return ears.hear(pcm);
         }
         kept.sent.push(message);
-        if (message.realtimeInput?.text) return hears(message.realtimeInput.text);
+        // How Glove's adapter marks what isn't the person's.
+        if (message.realtimeInput?.text) return hears(message.realtimeInput.text.replace(/^\[system\]\s*/, ""));
         if (message.clientContent) {
           if (message.clientContent.turns.some(({ role }) => role !== "user")) return socket.close(1007, "Only the role user is taken");
           return stop();

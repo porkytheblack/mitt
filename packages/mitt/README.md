@@ -745,7 +745,7 @@ All of `"voice"` is optional. `use` says which service when several have a key. 
 - **What comes back is told at the next pause**, and is in the conversation in any case. So are the questions that need your yes: nothing is ever allowed by voice.
 - **Speak over it** and it stops. It knows how far you heard it.
 - **You can leave the page.** The call waits half a minute for you to come back. It ends when you hang up or say goodbye, after three minutes without a word, and after half an hour. There is one call at a time.
-- **What was said stays in the conversation**, and your agent reads it before it does anything else there. If you were cut off, or your last words had no answer, it looks at once whether something is still to be done.
+- **What was said stays in the conversation**, and your agent reads it with its next turn there. If you were cut off, or your last words had no answer, it looks at once whether something is still to be done.
 
 What the model of a call takes counts with your other costs. What a service takes for hearing and speaking doesn't: that is on its own bill.
 

@@ -6,7 +6,7 @@ import { missing, refusal, scene } from "./fixtures/mitt-api.js";
 
 const KEY = "openai-key-0123456789";
 const HERE = `${PARTNER}-thread`;
-const config = { providers: { openai: { apiKey: KEY } }, voice: { voices: { openai: "cedar" } } };
+const config = { providers: { openai: { apiKey: KEY } }, voice: { voices: { openai: "halo" } } };
 
 interface Begun {
   readonly id: string;
@@ -26,7 +26,7 @@ describe("the methods of a call", () => {
 
   test("begin one at a time, whoever asks at once, from a conversation there is", async (t) => {
     const { api } = await scene(t, { config, secrets: [KEY] });
-    assert.deepEqual(await api.call("voice.get"), { ready: true, service: "openai", voice: { id: "cedar", name: "Cedar" } });
+    assert.deepEqual(await api.call("voice.get"), { ready: true, service: "openai", voice: { id: "halo", name: "Halo" } });
     await assert.rejects(api.call("voice.start", { threadId: "nobody" }), missing);
     const [first, second] = await Promise.allSettled([1, 2].map(() => api.call<Begun>("voice.start", { threadId: HERE })));
     assert.ok(first!.status === "fulfilled" && second!.status === "rejected");

@@ -187,13 +187,16 @@ describe("the threads of an agent without a project", () => {
 
   test("what can wait begins no turn, and is read with the next one", async () => {
     const { id } = await client.callApp<{ id: string }>("helper.begin");
-    const heard = async () => JSON.stringify((await client.foundry.conversationTranscript("helper", id, { limit: 50 })).messages);
+    const isRead = async () => (await Effect.runPromise(daemon.runtime.data.listEvents!())).find(({ event }) => event.id === "news-waits")!.status === "acknowledged";
     await client.callApp("helper.tell", { id: "news-waits", source: "waits", content: "it rained", threadId: id, canWait: true });
     await new Promise((resolve) => setTimeout(resolve, 1_000));
-    assert.deepEqual(await client.threadRuns(id), []);
-    await client.foundry.send("helper", id, "say hello");
-    await ran(id);
-    assert.match(await heard(), /it rained/);
+    assert.deepEqual([await client.threadRuns(id), await isRead()], [[], false]);
+    const file = join(base, "go-on");
+    await client.foundry.send("helper", id, `hold ${file}`);
+    await until("it to run", async () => (await helper()).running);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await writeFile(file, "");
+    await until("it to be read", isRead);
     assert.equal((await client.threadRuns(id)).length, 1);
   });
 
