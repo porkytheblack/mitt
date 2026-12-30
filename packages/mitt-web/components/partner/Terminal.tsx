@@ -4,6 +4,7 @@ import { createTerminalView, type TerminalParts } from "glove-react/terminals";
 import { isEmoji, type TabView, type TerminalWords } from "glove-terminals/client";
 import { Markdown } from "../chat/Markdown";
 import { Icon } from "../ui/Icon";
+import { Picture } from "../ui/Picture";
 
 /*
  * What Mitt's own cards, buttons and icons make of a terminal: something the
@@ -76,5 +77,14 @@ const Answer: TerminalParts["Answer"] = ({ answer: { label, by, given, action } 
 
 const Content: TerminalParts["Content"] = ({ content }) => <Markdown text={content} />;
 
+/** Whole, never cut to fit: what matters on a graph may be at its edge. */
+const Images: TerminalParts["Images"] = ({ images }) => (
+  <div className="opened-pictures" data-many={images.length > 1 ? "" : undefined}>
+    {images.map(({ url, alt }) => (
+      <Picture key={url} src={url} alt={alt || "Picture"} />
+    ))}
+  </div>
+);
+
 /** The component that draws any terminal, read and answered with `terminals`. */
-export const terminalView = (terminals: typeof fetch) => createTerminalView({ Button, Card, Loading, Answer, Content }, { fetch: terminals, words: WORDS });
+export const terminalView = (terminals: typeof fetch) => createTerminalView({ Button, Card, Loading, Answer, Content, Images }, { fetch: terminals, words: WORDS });

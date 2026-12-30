@@ -42,8 +42,8 @@ export default defineAgent({
     return mittModel(config, undefined, { model: id, thinking, info });
   },
   systemPrompt: async (_agent, ctx) => {
-    const { config, skills, services } = await partnerContext(ctx);
-    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, skills, services });
+    const { config, kits, skills, services } = await partnerContext(ctx);
+    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services });
   },
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx),
   // A run may only do what it has the tools for. For schedules the model gets its own in their place, which reach this agent alone.

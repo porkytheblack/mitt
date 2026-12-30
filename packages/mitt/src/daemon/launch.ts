@@ -21,6 +21,7 @@ import { expandHome } from "../project/paths.js";
 import { machineLimits } from "../project/sandboxes.js";
 import { daemonHome } from "../state/paths.js";
 import { mittApp } from "./app.js";
+import { picturesPlugin } from "./pictures.js";
 import { webPlugin } from "./web/index.js";
 
 /** Where the web front listens unless `mitt web --port` says otherwise. */
@@ -70,6 +71,7 @@ export function mittPlugins(config: MittConfig, { machines = machineProviders(),
     callsPlugin(),
     outputsPlugin(),
     uploadsPlugin(),
+    picturesPlugin(),
     // Read as a browser opens, so a change holds for the next one without starting the daemon again.
     browserPlugin(async () => browserOptions((await readUserConfig()).browser)),
     webPlugin({ daemonHome: daemonHome(), port: WEB_PORT, remote: remoteComputer, ...demoContext() }),

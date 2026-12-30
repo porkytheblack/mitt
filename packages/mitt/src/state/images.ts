@@ -1,11 +1,12 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { statePath } from "./paths.js";
 
 /**
- * Copies of the images a session's agent looked at with `view_image`, so a
- * client can show each one as the agent saw it. The file it read may change
+ * Copies of the images a session's agent looked at with `view_image`, and of
+ * those the person's own agent put on what it opened for them, so a client
+ * can show each one as the agent saw it. The file it read may change
  * or go (a screenshot is retaken under the same name, /tmp is cleared), so
  * the copy is kept, named by its content: a picture seen twice is kept once.
  *
@@ -32,19 +33,25 @@ export async function keepImage(conversationId: string, bytes: Uint8Array, media
   const name = `${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}.${EXTENSIONS[mediaType]}`;
   const dir = imagesDir(conversationId);
   await mkdir(dir, { recursive: true });
-  // Written whole, then moved into place: a reader never sees half an image.
-  const temporary = join(dir, `.${name}.${process.pid}.tmp`);
+  // Written whole, then moved into place: a reader never sees half an image. The same one may be kept twice at once.
+  const temporary = join(dir, `.${name}.${randomUUID()}.tmp`);
   await writeFile(temporary, bytes);
   await rename(temporary, join(dir, name));
   return name;
 }
 
+/** Where a kept image is and what it is, or undefined when the name isn't one's. Whether there is such a copy, reading it tells. */
+export function keptImageFile(conversationId: string, name: string): { mediaType: KeptImageType; path: string } | undefined {
+  if (!NAME.test(name) || !CONVERSATION.test(conversationId)) return undefined;
+  return { mediaType: TYPES[name.slice(name.lastIndexOf(".") + 1)]!, path: join(imagesDir(conversationId), name) };
+}
+
 /** A kept image, or undefined when the name isn't one or there's no such copy. */
 export async function readKeptImage(conversationId: string, name: string): Promise<{ mediaType: KeptImageType; bytes: Buffer } | undefined> {
-  if (!NAME.test(name) || !CONVERSATION.test(conversationId)) return undefined;
+  const file = keptImageFile(conversationId, name);
+  if (!file) return undefined;
   try {
-    const bytes = await readFile(join(imagesDir(conversationId), name));
-    return { mediaType: TYPES[name.slice(name.lastIndexOf(".") + 1)]!, bytes };
+    return { mediaType: file.mediaType, bytes: await readFile(file.path) };
   } catch {
     return undefined;
   }

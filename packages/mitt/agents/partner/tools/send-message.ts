@@ -1,7 +1,8 @@
 import type { ToolResultData } from "glove-core";
 import { DaemonError, type ThreadState } from "mitt-daemon/client";
 import { z } from "zod";
-import { SEND_MESSAGE_TOOL, type SentMessage } from "../../../src/protocol.js";
+import { chartsIn } from "mitt-web/charts";
+import { OPEN_TERMINAL_TOOL, SEND_MESSAGE_TOOL, type SentMessage } from "../../../src/protocol.js";
 import { INSTEAD_OF_DEAD, deadAddresses } from "../addresses.js";
 import { filesOf } from "../files.js";
 import type { PartnerContext } from "../run-context.js";
@@ -15,9 +16,9 @@ import type { AnyTool } from "./tool.js";
 export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
   return {
     name: SEND_MESSAGE_TOOL,
-    description: "Sends your user a message in this conversation. They have it at once.",
+    description: `Sends your user a message in this conversation. They have it at once. It is for a few sentences: facts, numbers, lists and pictures go on a terminal, with ${OPEN_TERMINAL_TOOL}.`,
     inputSchema: z.strictObject({
-      text: z.string().trim().min(1).max(8_000).describe("What to say. Markdown works, a little of it"),
+      text: z.string().trim().min(1).max(8_000).describe("What to say. Markdown works, a little of it, but no tables"),
       session: z.string().min(1).optional().describe("The id of the session it is about, which they can then open from the message"),
       files: z.array(z.string().min(1)).max(20).optional().describe("What that session made, to go with the message: a result it handed over, by name, or a file or folder in its own, by path. Your user sees it here and can save it; a folder with an index.html is a web page they open from here"),
     }),
@@ -25,6 +26,8 @@ export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
       try {
         const about = id === undefined ? undefined : await sessionCalled(id, run);
         if (!about && names.length) throw new NotSent("say in session which one the files are from");
+        const shown = toBeShown(text);
+        if (shown) throw new NotSent(`${shown} belongs on a terminal, where your user sees it properly. Open one with ${OPEN_TERMINAL_TOOL}, and say in your message only what it comes to.`);
         const dead = await deadAddresses(text);
         if (dead.length) throw new NotSent(`nothing answers at ${dead.join(" or ")}, so your user would open nothing. ${INSTEAD_OF_DEAD}`);
         const files = about && names.length ? await filesOf(about, names, run, runId).catch(notSent) : [];
@@ -46,6 +49,16 @@ export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
     },
   };
 }
+
+/** What in a message is to look at, not to read as one. */
+function toBeShown(text: string): string | undefined {
+  if (chartsIn(text).length) return "a chart";
+  const lines = outsideCode(text);
+  if (lines.some((line, index) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line) && lines[index - 1]?.includes("|"))) return "a table";
+  return lines.some((line) => /!\[[^\]\n]*\]\(\s*https?:/i.test(line)) ? "a picture" : undefined;
+}
+
+const outsideCode = (text: string): string[] => text.replace(/^ {0,3}(`{3,}|~{3,})[^]*?(^ {0,3}\1|$(?![^]))/gm, "").replace(/`[^`\n]*`/g, "").split("\n");
 
 /** Why a message didn't go, for the agent to put right. */
 class NotSent extends Error {}

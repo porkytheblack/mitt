@@ -85,3 +85,17 @@ test("a message brings along what the session went without, unless its agent may
   assert.deepEqual(data?.untrusted, [{ key: "wanted", ...item }, { key: "hooks", ...item }]);
   assert.equal((await sending().send("It's done.")).data?.untrusted, undefined);
 });
+
+test("what is to be looked at doesn't go as a message", async () => {
+  const { send } = sending();
+  for (const [text, what] of [
+    ["| City | Rent |\n| --- | --- |\n| Porto | 900 |", "a table"],
+    ["So:\n```chart\na,b\n1,2\n```", "a chart"],
+    ["Look: ![Porto](https://a.example/porto.jpg)", "a picture"],
+  ] as const) {
+    const { status, message } = await send(text);
+    assert.equal(status, "error");
+    assert.match(message!, new RegExp(`^It wasn't sent: ${what} belongs on a terminal.*glove_terminal_open`));
+  }
+  for (const text of ["It is a | b.\n\n---\n\nThen c.", "Write `![x](https://a.example/b.png)` there.", "```md\n| a | b |\n|---|---|\n```"]) assert.equal((await send(text)).status, "success", text);
+});

@@ -416,6 +416,17 @@ describe("htmlToText", () => {
     const html = "<p><a href='https://a.example/'>https://a.example/</a> <a href='#top'>Top</a> <a href='javascript:void 0'>Run</a></p>";
     assert.equal(htmlToText(html, base).text, "https://a.example/ Top Run");
   });
+
+  test("pictures are said by what they show and where they are, and icons aren't", () => {
+    const text = (html: string) => htmlToText(html, base).text;
+    assert.equal(text('<p>See <img src="/fig (1).png" alt="A [bar] chart"> there</p>'), "See ![A bar chart](https://site.example/fig%20%281%29.png) there");
+    assert.equal(text('<img src="data:image/gif;base64,R0" data-src="late.jpg"><img srcset="small.jpg 300w, large.jpg 900w">'), "![](https://site.example/docs/late.jpg) ![](https://site.example/docs/large.jpg)");
+    assert.equal(text('<img src="a.png" width="16" height="16"><img src="logo.svg"><img src="/t/pixel.gif"><img src="javascript:x"><img alt="none">'), "");
+    // One that is a link to itself is said once.
+    assert.equal(text('<a href="/full.png"><img src="thumb.png" alt="Map"></a>'), "![Map](https://site.example/docs/thumb.png)");
+    assert.equal(text(`<p>${'<img src="a.png">'.repeat(80)}</p>`).match(/!\[/g)!.length, 60);
+    assert.equal(htmlToText('<head><meta property="og:image" content="/card.png"></head><p>Hi', base).picture, "https://site.example/card.png");
+  });
 });
 
 test("decodeEntities", () => {
