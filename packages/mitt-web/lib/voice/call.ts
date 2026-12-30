@@ -36,6 +36,8 @@ export interface Call extends Whose {
   readonly ears: boolean;
   /** The browser holds its sound back until the page is touched. */
   readonly asleep: boolean;
+  /** Its voice is being heard. What it says comes faster than it is spoken, so this lasts longer than its state. */
+  readonly playing: boolean;
   /** Made small, so that the conversation has its place back. */
   readonly small: boolean;
   readonly talk: Talk;
@@ -55,7 +57,7 @@ export interface Desk {
 }
 
 /** What is kept while the page is loaded anew. */
-type Kept = Omit<Call, "asleep" | "talk"> & { readonly leftAt: number };
+type Kept = Omit<Call, "asleep" | "playing" | "talk"> & { readonly leftAt: number };
 const KEPT = "mitt:call";
 /** The other end waits for half a minute. */
 const TAKE_UP_MS = 25_000;
@@ -172,8 +174,10 @@ class CallDesk {
         this.you.heard(level, now());
       },
       said: (playing, level) => {
-        this.playing = playing;
         this.it.heard(level, now());
+        if (playing === this.playing) return;
+        this.playing = playing;
+        this.change({ playing });
       },
       gone: () => this.lostMicrophone(),
     });
@@ -183,7 +187,7 @@ class CallDesk {
   /** The call is this page's from here on. */
   private take(kept: Omit<Kept, "leftAt">, sound: Sound): void {
     this.scene = new Scene(gloveIn(kept));
-    this.set({ call: { ...kept, asleep: sound.asleep, talk: NEW_TALK } });
+    this.set({ call: { ...kept, asleep: sound.asleep, playing: false, talk: NEW_TALK } });
     sound.mute(kept.muted);
     this.tellScene();
     this.line = new Line(lineOf(kept.profile, kept.path), {
@@ -270,7 +274,7 @@ class CallDesk {
     if (!call) return;
     this.release();
     const because = BECAUSE[how];
-    this.set({ call: { ...call, talk: ended(call.talk, how) }, ...(because ? { trouble: { text: because } } : {}) });
+    this.set({ call: { ...call, playing: false, talk: ended(call.talk, how) }, ...(because ? { trouble: { text: because } } : {}) });
     this.tellScene();
     // Time to wave.
     this.over = setTimeout(() => this.gone(), GOODBYE_MS + 300);
@@ -307,7 +311,7 @@ class CallDesk {
     if (!call) return this.giveUp();
     if (call.talk.stage === "over") return;
     try {
-      sessionStorage.setItem(KEPT, JSON.stringify({ ...call, asleep: undefined, talk: undefined, leftAt: Date.now() }));
+      sessionStorage.setItem(KEPT, JSON.stringify({ ...call, asleep: undefined, playing: undefined, talk: undefined, leftAt: Date.now() }));
     } catch {
       // Then it ends by itself, when nobody comes for it.
     }

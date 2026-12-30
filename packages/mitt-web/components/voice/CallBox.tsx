@@ -40,24 +40,26 @@ const SHOWN = 3;
 function Captions({ captions, trouble, agent }: { captions: ReadonlyArray<Caption>; trouble: string | undefined; agent: string }) {
   const who = { you: "You", it: "Voice", mitt: agent } as const;
   return (
-    <ol className="call-captions" aria-label="What was said last">
-      {captions.slice(-SHOWN).map((caption) => (
-        <li key={caption.key} data-who={caption.who} data-open={caption.open ? "" : undefined}>
-          <span className="call-who">{who[caption.who]}</span>
-          <span className="call-words">
-            <span>
-              {caption.text}
-              {caption.cut ? " …" : ""}
+    <div className="call-captions">
+      <ol aria-label="What was said last">
+        {captions.slice(-SHOWN).map((caption) => (
+          <li key={caption.key} data-who={caption.who} data-open={caption.open ? "" : undefined}>
+            <span className="call-who">{who[caption.who]}</span>
+            <span className="call-words">
+              <span>
+                {caption.text}
+                {caption.cut ? " …" : ""}
+              </span>
             </span>
-          </span>
-        </li>
-      ))}
-      {trouble ? (
-        <li className="problem" role="alert">
-          {trouble}
-        </li>
-      ) : null}
-    </ol>
+          </li>
+        ))}
+        {trouble ? (
+          <li className="problem" role="alert">
+            {trouble}
+          </li>
+        ) : null}
+      </ol>
+    </div>
   );
 }
 
@@ -109,16 +111,14 @@ export function CallBox({ call, works }: { call: Call; /** The agent behind it i
   const { talk, agent } = call;
   const over = talk.stage === "over";
   const status = statusOf(call);
-  // The button that was pressed is gone: whoever goes by the keyboard goes on from here.
-  useEffect(() => {
-    if (document.activeElement === document.body) box.current?.focus({ preventScroll: true });
-  }, []);
+  // What was pressed to come here is gone: whoever goes by the keyboard goes on from here.
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
   return (
     <section ref={box} className="call" aria-label={`Call with ${agent}`} tabIndex={-1} data-stage={talk.stage}>
       <div className="call-scene" ref={ref}>
         <div className="call-floor">
           <CallScene scale={scale} />
-          {talk.state === "speaking" && !over ? <button type="button" className="call-interrupt" aria-label="Interrupt it" title="Interrupt it" onClick={() => callDesk.interrupt()} /> : null}
+          {(call.playing || talk.state === "speaking") && !over ? <button type="button" className="call-interrupt" aria-label="Interrupt it" title="Interrupt it" onClick={() => callDesk.interrupt()} /> : null}
         </div>
       </div>
       <div className="call-card">

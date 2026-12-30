@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { api } from "../api";
 import type { EventHub } from "../hub";
 import type { Partner } from "../partner";
 import { profileHere } from "../profile";
@@ -52,12 +53,18 @@ export function useTalking({ hub, partner, profiles, voice, works, atPartner, op
   const agent = view?.name;
   const onCall = useMemo(() => {
     if (!can || agent === undefined || !threadId) return undefined;
-    return () => {
-      if (!hasKey) return latest.current.onNoService();
+    const begin = () => {
       const own = profiles?.here;
       latest.current.openPartner();
       void callDesk.begin(threadId, { profile: profileHere(), ...(own && profiles.profiles.length > 1 ? { in: own.name } : {}), color: own?.color ?? "plain", glove: gloveIn(own ?? {}).id, agent });
     };
+    if (hasKey) return begin;
+    // The daemon has the last word on whether one can be held.
+    return () =>
+      void api.voice().then(
+        ({ ready }) => (ready ? begin() : latest.current.onNoService()),
+        () => latest.current.onNoService(),
+      );
   }, [can, hasKey, agent, threadId, profiles]);
 
   const all = profiles?.profiles;

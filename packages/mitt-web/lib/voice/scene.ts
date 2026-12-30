@@ -47,7 +47,7 @@ export interface Sounds {
 }
 
 /** The part of it that the one in front has, for where there is only room for that. */
-export const NEAR_PART = { x: 41, y: 20, width: 51, height: 52 } as const;
+export const NEAR_PART = { x: 38, y: 20, width: 48, height: 52 } as const;
 
 /** The page's colours that are in it: they aren't the glove's. */
 export interface SceneLook {
@@ -84,6 +84,8 @@ export class Scene {
   private overAt = -Infinity;
   private heardAt = -Infinity;
   private stateAt = 0;
+  /** When its voice was last heard. */
+  private spokeAt = -Infinity;
   private busySince = 0;
   private mouth: Mouth = "smile";
   private mouthAt = -Infinity;
@@ -147,6 +149,8 @@ export class Scene {
     if (playing) return "speaking";
     if (now - this.startledAt < STARTLED_MS) return "startled";
     if (this.muted) return "muted";
+    // A breath between two sentences.
+    if (this.state === "speaking" && this.spokeAt >= this.stateAt) return "speaking";
     // What it says is on its way until it is heard.
     if (this.state !== "listening") return "thinking";
     return now - (this.greetedAt ?? -Infinity) < HELLO_MS ? "hello" : "listening";
@@ -174,6 +178,7 @@ export class Scene {
     const { field } = this;
     field.cells.fill(0);
     const you = this.muted || this.stage !== "on" ? 0 : sounds.you.loud(now);
+    if (sounds.playing) this.spokeAt = now;
     const doing = this.doing(now, sounds.playing);
     // While it speaks its own voice may be in the microphone: then only words count.
     if (you > 0.3 && !sounds.playing) this.heardAt = now;
@@ -343,6 +348,7 @@ export class Scene {
 
   /** From the microphone to its ear. The voices run along it, the person's one way and its own the other, both at once if they talk at once. */
   private cord(doing: Doing, pose: Pose, now: number, sounds: Sounds, look: SceneLook): void {
+    if (!look.cord) return;
     const from = { x: MIC + 9, y: NEAR.y - 4 };
     const frame = frameOf(pose);
     const to = pose.headset ? { x: NEAR.x - MIDDLE + LEFT - 4 + frame.shift(frame.palm + 4), y: NEAR.y - FRAME.ground + frame.palm + 6 } : { x: NEAR.x - 27, y: NEAR.y - 3 };

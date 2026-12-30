@@ -23,6 +23,9 @@ function lookOf(element: Element): SceneLook {
   return { page: read("--bg"), cord: read("--cord"), you: read("--voice-you"), it: read("--voice-it") };
 }
 
+/** The one in front alone stands at the end of no cord. */
+const NO_CORD = { cord: 0, you: 0, it: 0 } as const;
+
 /** The call's scene, at so many CSS pixels to one of its own. `near`: only the one in front. */
 export function CallScene({ scale, near = false }: { scale: number; near?: boolean }) {
   const { call } = useCallDesk();
@@ -36,7 +39,7 @@ export function CallScene({ scale, near = false }: { scale: number; near?: boole
     const { scene } = callDesk;
     const context = canvas.current?.getContext("2d");
     if (!canvas.current || !context || !scene) return 200;
-    look.current ??= lookOf(canvas.current);
+    look.current ??= { ...lookOf(canvas.current), ...(near ? NO_CORD : {}) };
     scene.still = reduced;
     const wait = scene.paint(now, callDesk.sounds, look.current);
     // The scene paints over the same cells each time, so the picture made of them is made once.

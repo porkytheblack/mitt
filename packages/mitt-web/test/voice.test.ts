@@ -232,6 +232,18 @@ test("hearing the person while it speaks stops nothing", () => {
   assert.equal(at(6_100).front, "listening", "with nothing to stop, nothing startles it");
 });
 
+test("a breath between two sentences isn't a thought", () => {
+  const { scene, sounds, at, paint } = staged();
+  scene.hear({ t: "state", state: "speaking" }, 2_000);
+  assert.equal(at(2_100).front, "thinking", "not a word yet");
+  sounds.playing = true;
+  paint(2_300);
+  sounds.playing = false;
+  assert.equal(at(3_000).front, "speaking");
+  scene.hear({ t: "state", state: "listening" }, 3_100);
+  assert.equal(at(3_200).front, "listening");
+});
+
 test("a note flies over, is caught, worked on, and the word flies back", () => {
   const { scene, at } = staged();
   scene.hear({ t: "mitt", phase: "asked", text: "" }, 2_000);

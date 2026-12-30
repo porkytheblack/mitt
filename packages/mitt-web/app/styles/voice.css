@@ -81,18 +81,25 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Always as high, so that nothing under it moves while they talk. The latest is at the foot. */
+/* Always as high, so that nothing under it moves while they talk. It fills from
+   the top, and once it is full the oldest go out over the top. */
 .call-captions {
   display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 5px;
-  height: 116px;
+  flex-direction: column-reverse;
+  height: 112px;
   overflow: hidden;
-  padding: 0 18px 4px;
   font-size: 14.5px;
   line-height: 1.45;
-  mask-image: linear-gradient(transparent, #000 22px);
+  mask-image: linear-gradient(transparent, #000 14px);
+}
+
+.call-captions > ol {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 5px;
+  margin-bottom: auto;
+  padding: 10px 18px 6px;
 }
 
 .call-captions li[data-who],
@@ -152,6 +159,7 @@ li[data-who="you"] > .call-who {
   min-width: 0;
   height: 36px;
   padding: 0 14px;
+  border: 0;
   border-radius: 18px;
   background: var(--bg-hover);
   font-size: 14.5px;
@@ -183,7 +191,7 @@ li[data-who="you"] > .call-who {
 }
 
 .round.call-end {
-  background: var(--clay);
+  background: #c9472b;
   color: #fff;
 }
 
@@ -210,14 +218,15 @@ li[data-who="you"] > .call-who {
   color: var(--text);
 }
 
-/* ── Small, over the rest of the page ─────────────────────────────────────── */
+/* ── Small, over the rest of the page ─────────────────────────────────────────
+   Under the page's bar, at its end: at the foot are the boxes to write in. */
 
 .call-small,
 .call-word {
   position: fixed;
   z-index: 40;
+  top: 66px;
   right: 18px;
-  bottom: 18px;
 }
 
 .call-small {
@@ -230,7 +239,7 @@ li[data-who="you"] > .call-who {
   background: var(--bg-raised);
   box-shadow: var(--shadow-tray);
   font-size: 13.5px;
-  animation: call-in 0.45s var(--spring) backwards;
+  animation: call-down 0.45s var(--spring) backwards;
 }
 
 .call-small[data-profile] {
@@ -244,7 +253,7 @@ li[data-who="you"] > .call-who {
 @keyframes call-out {
   to {
     opacity: 0;
-    transform: translateY(24px);
+    transform: translateY(-24px);
   }
 }
 
@@ -253,7 +262,7 @@ li[data-who="you"] > .call-who {
   align-items: center;
   min-width: 0;
   min-height: 34px;
-  padding: 0 4px 0 84px;
+  padding: 0 4px 0 74px;
   border-radius: 17px;
   text-align: left;
 }
@@ -261,7 +270,7 @@ li[data-who="you"] > .call-who {
 /* It stands in the card, and looks out over its edge. */
 .call-perch {
   position: absolute;
-  left: 8px;
+  left: 4px;
   bottom: 0;
 }
 
@@ -317,25 +326,18 @@ li[data-who="you"] > .call-who {
 }
 
 @media (max-width: 820px) {
-  .call-captions {
-    height: 104px;
-    padding: 0 14px 4px;
+  .call-captions > ol {
+    padding-inline: 14px;
   }
 
   .call-head {
     padding-left: 14px;
   }
 
-  /* Over the box to write in it would be in the way. */
   .call-small,
   .call-word {
+    top: 62px;
     right: 12px;
-    top: 118px;
-    bottom: auto;
-  }
-
-  .call-small {
-    animation-name: call-down;
   }
 }
 

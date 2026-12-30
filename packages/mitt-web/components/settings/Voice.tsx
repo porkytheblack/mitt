@@ -10,7 +10,7 @@ import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Tray, useTray } from "../ui/Tray";
 import { KeyForm, type ProviderChange } from "./Keys";
-import { Behind, Group, Line, Problem, messageOf, useConfigChange, useSaving } from "./parts";
+import { Behind, Group, Problem, messageOf, useConfigChange, useSaving } from "./parts";
 
 /** While the person still types, nothing is asked for. */
 const TYPED_MS = 250;
@@ -155,20 +155,26 @@ function OnACall({ service, config, change }: { service: VoiceServiceView; confi
   const { model, modelProblem } = config.voice ?? {};
   return (
     <Group title="On a call" about="Call your agent with the receiver beside the box you write to it in, or with ⌘⇧K.">
-      <Line label="Voice" about={`One of ${service.name}'s.`}>
+      <div className="set-line role-line" data-set="">
+        <div className="set-text">
+          <span className="set-label">Voice</span>
+          <span className="set-note">One of {service.name}&apos;s.</span>
+        </div>
         <button type="button" className="role-model" data-tray="voices" aria-label={`Voice: ${voiceName}. Change`} onClick={(event) => voices.show(event.currentTarget)}>
           <span className="role-name">{voiceName}</span>
         </button>
-      </Line>
+      </div>
       {service.thinks === "mitt" ? (
-        <>
-          <Line label="Model that thinks" about={`${service.name} hears and speaks. What to say comes from this model: a quick one keeps the talk going, and your agent does the real work.`}>
-            <button type="button" className={model ? "role-model" : "button small"} data-tray="voice-model" aria-label={model ? `Model that thinks: ${bareModel(model)}. Change` : "Choose the model that thinks"} onClick={(event) => models.show(event.currentTarget)}>
-              {model ? <span className="role-name">{bareModel(model)}</span> : "Choose a model"}
-            </button>
-          </Line>
-          <Problem>{modelProblem}</Problem>
-        </>
+        <div className="set-line role-line" data-set="">
+          <div className="set-text">
+            <span className="set-label">Model that thinks</span>
+            <span className="set-note">{service.name} hears and speaks; this model decides what to say. A quick one keeps the talk going: your agent does the real work.</span>
+            <Problem>{modelProblem}</Problem>
+          </div>
+          <button type="button" className={model ? "role-model" : "button small"} data-tray="voice-model" aria-label={model ? `Model that thinks: ${bareModel(model)}. Change` : "Choose the model that thinks"} onClick={(event) => models.show(event.currentTarget)}>
+            {model ? <span className="role-name">{bareModel(model)}</span> : "Choose a model"}
+          </button>
+        </div>
       ) : null}
       <Tray tray={voices} title="Voice" width={440}>
         <Voices
@@ -202,7 +208,7 @@ export function VoiceSection({ config, onConfig }: { config: ConfigView; onConfi
   const inUse = voice.services.find(({ id, hasKey }) => hasKey && id === voice.use);
   return (
     <>
-      <Group title="What carries the call" about="Any of these will do. Talking is with a voice of its own, which passes on to your agent what is more than talk, and tells you what it says.">
+      <Group title="What carries the call" about="Any of these will do. You talk with a voice that answers at once and passes the real work on to your agent.">
         <ul>
           {voice.services.map((service) => (
             <ServiceRow
