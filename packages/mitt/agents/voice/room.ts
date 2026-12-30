@@ -120,7 +120,10 @@ export class CallRoom implements FoundryVoiceRoom {
       if (this.telling) this.tell();
       this.become("listening");
     });
-    adapter.on("disconnected", () => this.end("failed"));
+    // With the call over, it is let go of.
+    adapter.on("disconnected", () => {
+      if (this.call) this.end("failed");
+    });
     realtime.on("tool_started", (name) => this.send({ t: "tool", name, phase: "start" }));
     realtime.on("tool_finished", (name, result) => this.send({ t: "tool", name, phase: (result as { readonly status?: string } | undefined)?.status === "error" ? "error" : "done" }));
     realtime.on("error", (error) => this.send({ t: "error", message: this.context.redact(error.message) }));

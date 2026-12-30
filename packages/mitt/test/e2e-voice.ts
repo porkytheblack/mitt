@@ -137,7 +137,7 @@ try {
       await page.talk();
       await page.until("clear", undefined, { from });
       await page.until("utterance", ({ text }) => text === "Wait, stop it right there.", { from });
-      await page.until("speech", ({ text }) => /You said/.test(text), { from });
+      await until("its answer", async () => page.speech(from).some((said) => /You said/.test(said)));
       await page.until("state", ({ state }) => state === "listening", { from: page.heard.length });
       from = page.heard.length;
       await page.talk();
@@ -183,7 +183,8 @@ try {
   }
 
   await check("Mitt reads how the calls went with its next turn, and clients hear when one began and ended", async () => {
-    assert.equal((await fromCalls("over")).length, 0);
+    // The reports of the others came with the turns that the next call began.
+    assert.equal((await fromCalls("over")).length, VOICE_SERVICE_IDS.length - 1);
     await client.foundry.send(PARTNER, threadId, "nod").then((run) => run.wait({ timeoutMs: 40_000 }));
     const reports = (await fromCalls("over")).join("\n");
     assert.equal(reports.match(/The call with your user is over/g)?.length, VOICE_SERVICE_IDS.length);
