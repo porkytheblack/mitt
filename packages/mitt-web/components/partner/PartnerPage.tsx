@@ -10,7 +10,7 @@ import { titleOf, type Output } from "@/lib/results";
 import type { LetterTrust } from "@/lib/trust";
 import { useDrop } from "@/lib/use-drop";
 import type { PageAction } from "@/lib/suggestions";
-import { withCalls } from "@/lib/voice/calls";
+import { firstAfterCalls, withCalls } from "@/lib/voice/calls";
 import type { Talking } from "@/lib/voice/use-talking";
 import type { Spot } from "@/lib/writing";
 import { ModelWaits } from "../chat/ModelWaits";
@@ -115,13 +115,17 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
   // ── Talking with it ────────────────────────────────────────────────────
   const { desk, past } = talking;
   const call = talking.here ? desk.call : undefined;
-  const all = useMemo(() => withCalls(letters, state.marks, past), [letters, state.marks, past]);
+  const all = useMemo(() => withCalls(letters, state.marks, past, firstAfterCalls(state.items, letters)), [letters, state.items, state.marks, past]);
   // The call takes room from the messages: the latest stay in sight.
   const { jump } = follow;
   const onCall = call !== undefined;
+  const wasOnCall = useRef(onCall);
   useEffect(() => {
     if (onCall) jump("instant");
-  }, [onCall, jump]);
+    // What had the focus went with the call: whoever goes by the keyboard goes on in the box.
+    else if (wasOnCall.current && document.activeElement === document.body && matchMedia("(pointer: fine)").matches) box.current?.focus();
+    wasOnCall.current = onCall;
+  }, [onCall, jump, box]);
 
   const Terminal = useMemo(() => terminalView(terminals), [terminals]);
 

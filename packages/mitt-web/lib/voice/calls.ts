@@ -1,5 +1,6 @@
 import type { Letter } from "../partner";
 import { startTimes, type RunMark } from "../placement";
+import type { Item } from "../timeline";
 
 // What the daemon knows of calls (mitt/src/voice/), and how one that is over
 // stands in the conversation it was begun from.
@@ -69,8 +70,33 @@ export interface CallLetter {
   readonly call: PastCall;
 }
 
-/** The conversation with its calls in it: each before the first thing the person wrote after they had made it. */
-export function withCalls(letters: ReadonlyArray<Letter>, marks: ReadonlyArray<RunMark>, calls: ReadonlyArray<PastCall>): ReadonlyArray<Letter | CallLetter> {
+/** How the agent is told what was asked for on a call, and how one went (mitt/src/voice/report.ts). */
+const FROM_CALL = /<from-call id="([^"]*)"/g;
+
+/** What came first of the agent's hearing of each call, by the key of its letter; undefined where nothing came yet. */
+export function firstAfterCalls(items: ReadonlyArray<Item>, letters: ReadonlyArray<Letter>): ReadonlyMap<string, string | undefined> {
+  // A letter goes by its item's key, or, where an item makes several, by that and a number.
+  const letterOf = new Map([...letters].reverse().flatMap(({ key }) => [[key.replace(/\.\d+$/, ""), key] as const, [key, key] as const]));
+  const found = new Map<string, string | undefined>();
+  let waiting: string[] = [];
+  for (const item of items) {
+    const letter = letterOf.get(item.key);
+    if (letter !== undefined && waiting.length) {
+      for (const id of waiting) found.set(id, letter);
+      waiting = [];
+    }
+    if (item.kind !== "user" || !item.event) continue;
+    for (const [, id = ""] of item.text.matchAll(FROM_CALL)) {
+      if (found.has(id)) continue;
+      found.set(id, undefined);
+      waiting.push(id);
+    }
+  }
+  return found;
+}
+
+/** The conversation with its calls in it: each before the first thing that came of it, or that the person wrote after they had made it. */
+export function withCalls(letters: ReadonlyArray<Letter>, marks: ReadonlyArray<RunMark>, calls: ReadonlyArray<PastCall>, firstAfter: ReadonlyMap<string, string | undefined> = new Map()): ReadonlyArray<Letter | CallLetter> {
   const over = calls.filter(({ endedAt }) => endedAt !== undefined);
   if (!over.length) return letters;
   const starts = startTimes(letters.map((letter) => (letter.kind === "said" ? letter.item.text : undefined)), marks);
@@ -78,7 +104,8 @@ export function withCalls(letters: ReadonlyArray<Letter>, marks: ReadonlyArray<R
   for (const call of over) {
     const at = Date.parse(call.startedAt);
     const next = starts.findIndex((start) => start > at);
-    const place = next < 0 ? letters.length : next;
+    const cameOfIt = letters.findIndex(({ key }) => key === firstAfter.get(call.id));
+    const place = Math.min(...[next, cameOfIt].filter((index) => index >= 0), letters.length);
     before.set(place, [...(before.get(place) ?? []), { kind: "call", key: `call:${call.id}`, call }]);
   }
   return [...letters, undefined].flatMap((letter, index) => [...(before.get(index) ?? []), ...(letter ? [letter] : [])]);

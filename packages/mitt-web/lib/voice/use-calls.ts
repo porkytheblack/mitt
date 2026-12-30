@@ -19,7 +19,7 @@ export function useCalls(threadId: string | undefined, hub: EventHub, on: boolea
       );
     void read();
     const forget = hub.subscribe((event) => {
-      if (event.type === "mitt.voice" && event.conversationId === threadId && event.data["phase"] === "ended") void read();
+      if (event.type === "mitt.voice" && event.data["conversationId"] === threadId && event.data["phase"] === "ended") void read();
     });
     const reset = hub.onReset(() => void read());
     return () => {

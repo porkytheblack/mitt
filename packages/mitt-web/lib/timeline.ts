@@ -29,7 +29,7 @@ export interface UserItem {
   readonly files?: ReadonlyArray<Attachment>;
   /** Not typed by the person: events Foundry handed the agent (an approval answered late). */
   readonly event?: boolean;
-  /** An event that is the person's doing: they answered a terminal, or tapped something on it. */
+  /** An event that is the person's doing: they answered a terminal, or tapped something on it, or asked for something on a call. */
   readonly tap?: boolean;
   /** How a run says it began, when no message of the person's own began it: what it says may be from anyone. */
   readonly indirect?: boolean;
@@ -128,8 +128,11 @@ function eventsText(text: string): string | undefined {
   return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
-/** Whether one of the events is what the person did on a terminal. */
-const holdsTap = (text: string): boolean => /<event\b[^>]* source="foundry:terminal"/.test(text);
+/** Whether one of the events is what the person did on a terminal, or asked for on a call. */
+const holdsTap = (text: string): boolean => /<event\b[^>]* source="foundry:terminal"/.test(text) || /&lt;from-call [^&]*&quot;[^&]*&quot; kind=&quot;asked&quot;/.test(text);
+
+/** What waited to be told goes along with the person's next message, after their own words. */
+const ALONG = /\n\n(<events count="\d+"[^>]*>[\s\S]*<\/events>)\s*$/;
 
 /** Glove keeps `[invoked_extension__skill_name]` where the person typed `/name`. */
 function slashText(text: string): string {
@@ -141,7 +144,12 @@ function slashText(text: string): string {
  * and pictures, or what an event told it. No item for one of only notes:
  * those are Mitt's own, within the turn, and start no new one.
  */
-export function messageItem(key: string, message: string, parts: ReadonlyArray<ContentPart> = []): { readonly item?: UserItem; readonly notes: ReadonlyArray<MittNote> } {
+export function messageItem(key: string, message: string, parts: ReadonlyArray<ContentPart> = []): { readonly item?: UserItem; /** What it was told along with it. */ readonly along?: UserItem; readonly notes: ReadonlyArray<MittNote> } {
+  const [, told] = message.startsWith("<events ") ? [] : (ALONG.exec(message) ?? []);
+  if (told) {
+    const { item: along } = messageItem(`${key}.e`, told);
+    return { ...messageItem(key, message.replace(ALONG, ""), parts), ...(along ? { along } : {}) };
+  }
   const events = eventsText(message);
   if (events !== undefined) return { item: { kind: "user", key, text: events, event: true, ...(holdsTap(message) ? { tap: true } : {}) }, notes: [] };
   const { text: own, notes } = splitNotes(message);
@@ -170,8 +178,9 @@ export function fromTranscript(messages: ReadonlyArray<StoredMessage>): Item[] {
         }
         return;
       }
-      const { item, notes } = messageItem(`m${index}`, message.text, message.content);
+      const { item, along, notes } = messageItem(`m${index}`, message.text, message.content);
       if (item) items.push(item);
+      if (along) items.push(along);
       notes.forEach((note, position) => items.push({ kind: "mitt-note", key: `m${index}.n${position}`, note }));
       return;
     }
