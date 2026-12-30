@@ -60,10 +60,11 @@ export async function profilesCommand([action, ...words]: ReadonlyArray<string>,
 async function list(): Promise<number> {
   const all = await listProfiles();
   const states = await Promise.all(all.map(({ id }) => stateOfProfile(id)));
+  const [names, ids] = [all.map(({ name }) => name), all.map(({ id }) => id)].map((words) => Math.max(...words.map(({ length }) => length)));
   for (const [index, { id, name }] of all.entries()) {
     const { running, working, waiting } = states[index]!;
     const doing = !running ? dim("not running") : waiting ? yellow(`${waiting} waiting for you`) : working ? green(`${working} at work`) : dim("running");
-    print(`${id === profileNow() ? green("●") : " "} ${name.padEnd(20)} ${dim(id.padEnd(16))} ${doing}\n`);
+    print(`${id === profileNow() ? green("●") : " "} ${name.padEnd(names!)}  ${dim(id.padEnd(ids!))}  ${doing}\n`);
   }
   if (all.length === 1) print(dim(`mitt profiles add <name> makes another, apart from this one.\n`));
   return 0;

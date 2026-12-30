@@ -5,6 +5,7 @@ import { useFollow } from "@/lib/follow";
 import type { HubStatus } from "@/lib/hub";
 import { useMoments, useMood } from "@/lib/moments";
 import { doingOf, workingFor, type Partner, type PartnerView } from "@/lib/partner";
+import type { ProfileView } from "@/lib/profiles";
 import { titleOf, type Output } from "@/lib/results";
 import type { LetterTrust } from "@/lib/trust";
 import { useDrop } from "@/lib/use-drop";
@@ -26,6 +27,8 @@ const STARTERS = ["What is still open in my projects?", "Remind me tomorrow at 9
 
 interface PartnerPageProps extends LetterSessions {
   readonly partner: Partner;
+  /** The person's profiles, whose agents it writes with. */
+  readonly profiles: ReadonlyArray<ProfileView> | undefined;
   /** The way to the sessions, for while the sidebar is away. */
   readonly sides: ReactNode;
   readonly box: RefObject<LetterBoxHandle | null>;
@@ -49,7 +52,7 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, sides, box, trust, hub, works, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+function Conversation({ partner, profiles, view, sides, box, trust, hub, works, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
   const { threadId = "", letters, state, loading, open, send, stop, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow(threadId);
@@ -135,7 +138,7 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, any
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
             {letters.map((letter) => (
-              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} {...sessions} />
+              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} profiles={profiles} {...sessions} />
             ))}
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (

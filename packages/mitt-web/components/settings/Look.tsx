@@ -5,7 +5,8 @@ import { useRef, useState } from "react";
 import type { Alerts } from "@/lib/alerts";
 import { GLOVES, type Glove, type GloveId } from "@/lib/mitt/gloves";
 import type { Mood } from "@/lib/mitt/moods";
-import { usePreference, type Theme } from "@/lib/preferences";
+import { glovesOwner, type ProfilesHere } from "@/lib/profiles";
+import { useGlove, usePreference, type Theme } from "@/lib/preferences";
 import type { SaverId } from "@/lib/savers/savers";
 import { Mitt } from "../mitt/Mitt";
 import { Unfold } from "../motion";
@@ -82,6 +83,7 @@ export function LookSection({
   glove,
   onGlove,
   alerts,
+  profiles,
   onSaver,
 }: {
   theme: Theme;
@@ -89,13 +91,17 @@ export function LookSection({
   glove: "on" | "off";
   onGlove: (glove: "on" | "off") => void;
   alerts: Alerts;
+  profiles: ProfilesHere | undefined;
   /** Puts a saver on now: this one, or the next. */
   onSaver: (scene?: SaverId) => void;
 }) {
   // It says hello when it is let in, and goes to sleep when it isn't wanted.
   const [mood, setMood] = useState<Mood>(glove === "on" ? "idle" : "sleep");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [worn, setWorn] = usePreference<GloveId>("glove");
+  const [, setGlove] = usePreference<GloveId>("glove");
+  const worn = useGlove().id;
+  const owner = glovesOwner(profiles);
+  const setWorn = (next: GloveId) => (owner ? void owner.change(owner.here.id, { glove: next }).catch(() => undefined) : setGlove(next));
   const greet = () => {
     clearTimeout(timer.current);
     setMood("hello");

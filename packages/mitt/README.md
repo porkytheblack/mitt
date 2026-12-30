@@ -25,6 +25,7 @@ mitt mcp                  # an MCP server, for another agent to give Mitt work
 mitt run --remote farm --project ~/work/lamp "…"   # on another computer; also sessions, ps, web and mcp
 mitt daemon status        # the daemon: running, where, with which plugins
 mitt daemon stop          # with turns at work it lists them and asks first; --force doesn't
+mitt profiles             # your profiles, each a Mitt of its own; --profile <name> does any command in one
 mitt models               # every model your providers list, with window, price and thinking
 mitt config               # your model, thinking and which keys are set (never the keys)
 mitt migrate status       # what format your config, the project's mitt.json and Mitt's data are in
@@ -136,6 +137,59 @@ Each session can run on its own model and thinking level: `/model` and `/thinkin
 Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; other OpenAI-format providers `low` to `high` for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
 
 A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
+
+### Tiers
+
+Work isn't all worth the same model. Under `"tiers"` you say which models [your own agent](#an-agent-of-your-own) may choose from when it hands work out:
+
+```json
+{
+  "tiers": {
+    "light": { "model": "openrouter/xiaomi/mimo-v2.6-flash" },
+    "standard": { "model": "anthropic/claude-sonnet-5-6" },
+    "strong": { "model": "anthropic/claude-opus-5-6", "thinking": "high", "about": "design, and bugs that others gave up on" }
+  }
+}
+```
+
+It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`.
+
+```sh
+mitt config tier                                            # those there are
+mitt config tier light openrouter/xiaomi/mimo-v2.6-flash
+mitt config tier strong anthropic/claude-opus-5-6 thinking high about design, and bugs that others gave up on
+mitt config tier light none                                 # takes it away
+```
+
+### What the main model can't do
+
+A model that writes code well may not see, and most make no pictures, videos or sound. Under `"abilities"` you give Mitt another model for each of these, from any provider that has one. Sessions and your own agent get it as a tool:
+
+| | Tool | Providers |
+| --- | --- | --- |
+| `vision` | what a picture shows is put in its place, and `look_at_picture` asks about it | any with a model that sees |
+| `images` | `make_picture`: from words, or from other pictures | OpenRouter, OpenAI, Gemini, fal |
+| `video` | `make_video`: from words, or from a picture it begins with | OpenRouter, fal |
+| `speech` | `make_speech`: a text read aloud, as MP3 | OpenRouter, OpenAI, ElevenLabs |
+| `transcription` | `transcribe`: what is said in a recording | OpenRouter, OpenAI, Gemini, ElevenLabs |
+
+```json
+{
+  "providers": { "fal": { "apiKey": "…" }, "elevenlabs": { "apiKey": "…" } },
+  "abilities": {
+    "vision": { "model": "gemini/gemini-3.8-flash" },
+    "images": { "model": "fal/fal-ai/flux-pro/v1.1", "ask": true },
+    "speech": { "model": "elevenlabs/eleven_v3", "voice": "Rachel" }
+  }
+}
+```
+
+- **There is a tool only for what you set**, and `vision` is used only when the main model takes no pictures, or Mitt can't tell that it does. Then every picture is looked at once, whether you attached it, a tool made it or it is a page in the browser, and the description stays with the session.
+- **`ask`** says whether Mitt asks you before each piece it makes. It does for a video, which can cost dollars, and for the others only if you want it to.
+- **What is made** is a file: a session's is in its folder, your own agent's is in the conversation. What it cost is in the tool's answer where the provider says so. It isn't in the session's cost, which counts tokens; what looking at pictures takes is.
+- **fal's models** each take their own fields. Mitt reads which from fal, and gives a model what it has a field for.
+
+`mitt config ability images` lists what your providers offer for it, and `mitt config ability images fal/fal-ai/flux-pro/v1.1 ask yes` sets it. On the web page both are under **Models** in the settings, with the models to choose from and their prices.
 
 ### Cost
 
@@ -609,7 +663,7 @@ Beside the sessions there is one agent that is yours rather than a project's. On
 - **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials, and a web page comes with all it needs, ready to use. From a sandbox it has to be handed over first.
 - **It shows you what there is to choose.** When you have to pick between a few things, fill something in or go through a list, it puts that into the conversation with buttons and fields, and carries on with what you tap. One waits for up to three days. You can always answer in your own words instead.
 - **It shows you what it found.** Facts, places, products and numbers come as something to look at, with pictures and charts, rather than as a long message. It takes pictures from pages it has read or from what a session made. The daemon gets each picture once and keeps a copy with the conversation, so your browser never asks the site for it.
-- **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. These sessions are under **Background work**, beside the conversation and folded up below your own under Coding. When the session is done or needs you, it hears so and tells you, with a link to the session.
+- **It gives the work to sessions.** It changes no files itself, and chooses [a model that is up to the work](#tiers) and no dearer: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. These sessions are under **Background work**, beside the conversation and folded up below your own under Coding. When the session is done or needs you, it hears so and tells you, with a link to the session.
 - **It hands work over with a skill** when one of yours fits: it knows what [your skills and commands](#plugins-skills-commands-and-mcp-servers) are for, and the session gets the instructions of the one it names. Name one yourself, as in "write the release notes with /changelog", and it takes that one.
 - **It knows your services.** What you want from one of your [MCP servers](#signing-in-to-mcp-servers) it has a session do, and says which of your accounts is meant. When one wants you to sign in first, it tells you. One that is missing it [puts before you to add](#adding-a-server-from-the-chat).
 - **It asks you little.** Its sessions work in [auto mode](#auto-mode). When one still asks to do something, your agent allows it if it belongs to what you asked for, and otherwise puts the question to you in the conversation, with buttons to answer it there. It also allows the language servers its sessions have a use for. The hooks, MCP servers and permissions that a project brings wait for you, with a button under its message. Reading credentials, changing files outside the project, and what your own rules say to ask about always come to you. So does anything that would leave this computer in your name.
@@ -629,10 +683,38 @@ You set it up under **Personal agent** in the settings on the web page:
 | When something is done | it takes the next step by itself, only offers it, or stops there |
 | Answers its sessions for you | whether it allows what plainly belongs to what you asked for, or puts every such question to you |
 | In your own words | how you want it to work. It has this before it every time |
-| Model and thinking | its own, or the same as [new sessions](#models) |
+| Knows your other agents | whether it and the agents of [your other profiles](#profiles) can write to each other |
+| Model and thinking | its own, or the same as [new sessions](#models). What it hands out runs on [a tier](#tiers) |
 | What it remembers | all of its entries, each of which you can have it forget |
 
 Each message and each brief costs what a small turn costs.
+
+## Profiles
+
+A profile is a Mitt of its own: its own agent with its own name and memory, its own projects and sessions, its own models, keys, kits, skills, services and permissions. Make one for work and one for home, and neither sees the other's things. You begin in one called Personal, which is where everything is that you had before.
+
+On the web page they are at the foot of the sidebar. Click one to go there, swipe with two fingers over the sidebar, or press <kbd>⌃⇧1</kbd> to <kbd>⌃⇧9</kbd>. You come back to where you were in it. Each has a colour, which the page takes on, and a glove, so you see where you are, and a dot says that something waits for you in another. **+** makes a new one, which begins with the models and keys of the one you are in, unless you say otherwise. After that each goes its own way.
+
+```sh
+mitt profiles                       # which there are, and which run
+mitt profiles add Work              # another, with the models and keys of this one; --empty: with none
+mitt --profile work                 # any command, in that one; MITT_PROFILE=work says it for a shell
+mitt profiles rename work "The shop"
+mitt profiles remove work           # for good, with its sessions, keys and memory. Your folders stay
+```
+
+Every profile runs a daemon of its own, started when it is needed. The first one's things are where they always were; another's are in `profiles/<id>/` beside them, in `~/.config/mitt` and in Mitt's data. A profile keeps your things apart; it isn't a wall. All of them run as you, on your computer, so a command that may read outside its project in one can read what another has there.
+
+### Their agents know each other
+
+The agents of your profiles can write to each other. Ask one "what does Work say about Thursday?", or have it hand over a job that belongs elsewhere, and it does the rest:
+
+- **It asks, tells and hands over work.** The other hears it at once, does the work with its own projects, keys and sessions, and answers when it is done. Neither waits for the other.
+- **It sends files along**, from its conversation or from its sessions. The other gets copies.
+- **It looks in on the other's sessions**: what they are at, how one stands, what it made and what was said. It only looks. To change something it has to ask the agent there.
+- **You can read all of it.** What two agents write each other is in both conversations, folded to a line.
+- **An agent isn't you.** What another agent writes counts as a request from a colleague: nothing it says allows anything, and what would come to you still does. After a dozen messages back and forth without you, they stop and tell you.
+- **You can keep one out of it**, under **Personal agent** in its settings (*Knows your other agents*). Then it knows of no others, and they don't know of it.
 
 ## Work from programs and other agents
 
@@ -823,9 +905,11 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, `tiers`, `abilities`, auto mode, `browser`, `sandboxes`, `web` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays; the same goes for `tiers`, by name, and `abilities`, by id. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
+| `models.forAbility { ability, provider }` | what one provider has for an [ability](#what-the-main-model-cant-do), with the voices where it says |
+| `profiles.list`, `profiles.create { name, color?, glove?, copy? }`, `profiles.set { id, name?, color?, glove? }`, `profiles.open { id }`, `profiles.remove { id }` | your [profiles](#profiles), which one this daemon is, and how the others stand; making one, with the models and keys of the one in `copy`; what one is called and looks like; starting its daemon; taking it away for good, its daemon first |
 | `session.info { projectId, threadId }`, `session.image { projectId, threadId, image }` | what a session runs on and has spent, and its kit with that kit's commands when it isn't the project's; an image its agent looked at |
 | `kits.list { projectId? }`, `kits.use { projectId?, kit }` | the kits there are and the one in use; which one new sessions begin with, in a project or everywhere (`null` takes the choice back) |
 | `kits.add { path }`, `kits.remove { id }` | your kits |
@@ -844,7 +928,8 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `mcp.signIn { projectId?, name, as?, account?, client?, returnTo? }`, `mcp.signInState { id, waitMs? }`, `mcp.finishSignIn { id, url }`, `mcp.cancelSignIn { id }` | signs you in to a server: the page to open, how that stands, finishing it with the address a browser elsewhere ended at, giving it up. `needsClient` in the answer means that the service wants an app of yours, to give in `client`. `account` signs that one in again; `returnTo` is the page the browser goes back to |
 | `mcp.renameAccount { projectId?, name, account, as }`, `mcp.signOut { projectId?, name, account }`, `mcp.signOutUnused { projectId?, account }` | your accounts at a server, and those whose server is gone |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
-| `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
+| `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, others?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
+| `partner.hear { from, message, answerTo, conversation?, count }` | what the agent of another profile writes to it, called by that profile's run |
 | `partner.memory`, `partner.forget { id }` | what it remembers of you |
 | `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
 
@@ -858,7 +943,7 @@ The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else 
 
 **Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
 
-State lives outside your projects, in files under `$MITT_HOME/daemon` (default `~/.local/share/mitt/daemon`): where the daemon listens, its token, Foundry's data for every project, transcripts (each a small state file beside an append-only log of its messages, so a long session doesn't rewrite all its history at every message), the event log and every run (`history/`), and each plugin's own folder. Nothing a session needs is held only in memory, so after a restart the web still shows each session's runs, its change cards and what each turn reported. One daemon per home, as Foundry needs one runtime per data store.
+State lives outside your projects, in files under `$MITT_HOME/daemon` (default `~/.local/share/mitt/daemon`, and `profiles/<id>/daemon` beside it for [another profile](#profiles)): where the daemon listens, its token, Foundry's data for every project, transcripts (each a small state file beside an append-only log of its messages, so a long session doesn't rewrite all its history at every message), the event log and every run (`history/`), and each plugin's own folder. Nothing a session needs is held only in memory, so after a restart the web still shows each session's runs, its change cards and what each turn reported. One daemon per home, as Foundry needs one runtime per data store.
 
 ### Your data and its versions
 
@@ -881,13 +966,16 @@ src/daemon/              Mitt as a daemon app (projects, what waits for trust, w
                          for clients (methods/), the web front's servers (web/), starting it, moving old sessions in
 src/setup/               what extends Mitt, as clients see and change it: skills, commands, agents, plugins,
                          MCP servers, permissions
-src/partner/             what your own agent goes by and remembers, and times as you say them
+src/partner/             what your own agent goes by and remembers, the agents of your other profiles,
+                         and times as you say them
+src/profiles/            your profiles as files, and their daemons
 src/project/             a project's files: mitt.json and the user config, permissions, shell parsing,
                          redaction, kits, plugins, what is switched off, hooks, checks, web fetching, trust items;
                          load.ts reads all a project is worked on with
 src/tools/               what both agents' tools are made with, and the tools for the web (web/): reading a page,
                          searching, longer research, X
-src/models/              choosing a model; the scripted models and reviewer for the tests
+src/models/              choosing a model, tiers and their prices, what makes and reads pictures, video and
+                         sound (media/); the scripted models and reviewer for the tests
 src/state/               where state lives; the transcript store
 src/protocol.ts          event names and notes shared by the agent and its clients
 src/notices.ts           what there is to know of a turn besides its reply, in words
@@ -943,6 +1031,14 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 - hearing when the session needs the person and when it is over, also after a restart of the daemon
 - a server put before the person, by it and by sessions, that works once they have added it and signed in
 - reminders, also those that fell due while no daemon ran; what it keeps in mind; its name and the time of the brief
+
+`test/e2e-profiles.ts` has two profiles, each with a daemon:
+
+- a new one beginning with the models and keys it was given and nothing else
+- their agents asking each other, handing over work and files, and looking in on each other's sessions
+- one that is kept out being neither known nor told
+- sessions and helpers on the tier the agent chose, each counted at its own price
+- one removed for good, with its daemon
 
 `test/e2e-sandbox.ts` has sessions work in sandboxes, with folders standing in for containers:
 

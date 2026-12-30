@@ -4,7 +4,7 @@ import { InvalidRequestError, NotFoundError, replacePrivate } from "mitt-daemon"
 import { ConfigDocument, globalConfigPath, readUserConfig, type MittConfig } from "../project/config.js";
 import { parseJson } from "../project/json.js";
 import { FIRST_PROFILE, configDir, configRoot, dataDir, isProfileId, profilesIn } from "../state/profile.js";
-import { FIRST, NewProfile, Profile, ProfileDocument, idFor, type ProfileChange } from "./profile.js";
+import { FIRST, NewProfile, PROFILE_COLORS, Profile, ProfileDocument, idFor, type ProfileChange, type ProfileColor } from "./profile.js";
 
 /** The person's profiles, as files: each has a folder for its config, with `profile.json` in it, and one for its data. */
 
@@ -65,14 +65,17 @@ const requireNew = (all: ReadonlyArray<KnownProfile>, name: string, but?: string
 /** What of a config a new profile can begin with: the models, and the keys they are called with. What a project may do, and what extends Mitt, is each profile's own. */
 const TO_BEGIN_WITH = ["model", "thinking", "providers", "models", "tiers", "abilities", "auto", "web"] as const satisfies ReadonlyArray<keyof MittConfig>;
 
+/** One that no other profile has, while there is one, so they are told apart without the person choosing. */
+const freeColor = (all: ReadonlyArray<KnownProfile>): ProfileColor => PROFILE_COLORS.find((color) => color !== "plain" && !all.some((other) => other.color === color)) ?? "plain";
+
 /** Makes one, with nothing in it but what is copied. Changes to profiles come one at a time, from the person. */
 export async function createProfile(given: NewProfile): Promise<KnownProfile> {
-  const { name, color = "plain", glove, copy } = NewProfile.parse(given);
+  const { name, color, glove, copy } = NewProfile.parse(given);
   const all = await listProfiles();
   requireNew(all, name);
   const config = copy === undefined ? undefined : await readUserConfig((await profileCalled(copy)).id);
   const id = idFor(name, new Set([...all.map((profile) => profile.id), ...(await readdir(profilesIn(configRoot())).catch(() => []))]));
-  const profile: Profile = { name, color, ...(glove ? { glove } : {}), createdAt: new Date().toISOString() };
+  const profile: Profile = { name, color: color ?? freeColor(all), ...(glove ? { glove } : {}), createdAt: new Date().toISOString() };
   // One that was removed under this id may have left something that couldn't go then.
   await rm(dataDir(id), { recursive: true, force: true });
   await mkdir(configDir(id), { recursive: true, mode: 0o700 });

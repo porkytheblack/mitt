@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { gloveOf, type Glove } from "./mitt/gloves";
 import { curve, reducedMotion } from "./motion";
+import { FIRST_PROFILE, IN_PROFILE, LOOKS_KEPT, WENT, keptIn } from "./profile";
 
 // Layout preferences live in localStorage and on <html> as data attributes,
 // set before first paint by the script in the layout, so the page never
@@ -50,7 +51,16 @@ export const useShownTheme = (): "light" | "dark" =>
 /** What is chosen now, for what asks only now and then. */
 export const preferenceNow = (name: keyof typeof PREFERENCES): string => document.documentElement.getAttribute(PREFERENCES[name].attribute) ?? PREFERENCES[name].fallback;
 
-/** The glove the person chose, wherever one is on the page. */
+/** The glove chosen for this browser, which a profile without one of its own wears. */
+export function glovesHere(): Glove {
+  try {
+    return gloveOf(localStorage.getItem(PREFERENCES.glove.key) ?? undefined);
+  } catch {
+    return gloveOf(undefined);
+  }
+}
+
+/** The glove on the page: the profile's, or the one chosen for this browser. */
 export const gloveNow = (): Glove => gloveOf(document.documentElement.getAttribute(PREFERENCES.glove.attribute));
 export const useGlove = (): Glove => useSyncExternalStore(onGlove, gloveNow, () => gloveOf(undefined));
 
@@ -63,13 +73,18 @@ d.setAttribute("data-theme",t);
 d.setAttribute("data-sidebar",s.getItem("${PREFERENCES.sidebar.key}")||(innerWidth<820?"closed":"${PREFERENCES.sidebar.fallback}"));
 d.setAttribute("data-zen",s.getItem("${PREFERENCES.zen.key}")||"${PREFERENCES.zen.fallback}");
 d.setAttribute("data-mitt",s.getItem("${PREFERENCES.mitt.key}")||"${PREFERENCES.mitt.fallback}");
-d.setAttribute("data-glove",s.getItem("${PREFERENCES.glove.key}")||"${PREFERENCES.glove.fallback}");
+var m=${IN_PROFILE}.exec(location.pathname),l={};try{l=JSON.parse(s.getItem("${LOOKS_KEPT}"))[m?m[1]:"${FIRST_PROFILE}"]||l}catch(e){}
+d.setAttribute("data-profile",l.color||"plain");
+d.setAttribute("data-glove",l.glove||s.getItem("${PREFERENCES.glove.key}")||"${PREFERENCES.glove.fallback}");
 d.setAttribute("data-alerts",s.getItem("${PREFERENCES.alerts.key}")||"${PREFERENCES.alerts.fallback}");
 d.setAttribute("data-saver",s.getItem("${PREFERENCES.saver.key}")||"${PREFERENCES.saver.fallback}");
 d.setAttribute("data-scene",s.getItem("${PREFERENCES.scene.key}")||"${PREFERENCES.scene.fallback}");
 d.setAttribute("data-music",s.getItem("${PREFERENCES.music.key}")||"${PREFERENCES.music.fallback}");
 var p=s.getItem("${PREFERENCES.panel.key}");if(!p||p==="open")p=innerWidth<1180?"closed":"${PREFERENCES.panel.fallback}";
-d.setAttribute("data-panel",p);}catch(e){}})();`;
+d.setAttribute("data-panel",p);
+addEventListener("pagereveal",function(e){var v=e.viewTransition;if(!v)return;var k=sessionStorage,w=k.getItem("${WENT}");k.removeItem("${WENT}");
+if(!w||matchMedia("(prefers-reduced-motion: reduce)").matches)return v.skipTransition();
+var o=function(){d.removeAttribute("data-went")};d.setAttribute("data-went",w);v.finished.then(o,o)});}catch(e){}})();`;
 
 function apply(name: keyof typeof PREFERENCES, value: string): void {
   const attribute = PREFERENCES[name].attribute;
@@ -168,7 +183,7 @@ function useKept(key: string): [ReadonlySet<string> | undefined, (change: (kept:
 
 /** The sessions the person pinned to the top of the list, by id. */
 export function usePinned(): [ReadonlySet<string>, (id: string) => void] {
-  const [pinned, change] = useKept("mitt:pinned");
+  const [pinned, change] = useKept(keptIn("mitt:pinned"));
   const toggle = useCallback((id: string) => change((kept) => void (kept.delete(id) || kept.add(id))), [change]);
   return [pinned ?? NONE, toggle];
 }

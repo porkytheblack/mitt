@@ -60,6 +60,9 @@ export async function send(model: AbilityModel, { url, method, json, form, timeo
     throw new Error(scrub(`${name} didn't answer: ${timeout.aborted ? `nothing within ${Math.round(timeoutMs / 1000)} s` : reasonOf(error)}.`, model), { cause: error });
   }
   if (response.ok) return response;
+  // Where something made is kept elsewhere, it is got there without the key.
+  const elsewhere = response.status >= 300 && response.status < 400 && !body && !withoutKey ? response.headers.get("location") : null;
+  if (elsewhere) return send(model, { url: new URL(elsewhere, url).href, timeoutMs, withoutKey: true }, { signal, fetch: ask });
   throw new Error(scrub(failure(name, response.status, model, await response.text().catch(() => "")), model));
 }
 

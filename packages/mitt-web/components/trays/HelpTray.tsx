@@ -23,6 +23,7 @@ const KEYS: ReadonlyArray<readonly [group: string, keys: ReadonlyArray<readonly 
       ["⌘ .", "Session details"],
       ["⌘ \\", "Zen: only the thread"],
       ["⌘ ,", "Settings"],
+      ["⌃ ⇧ 1", "Your first profile; 2 for the second"],
       ["?", "These keys"],
       ["Esc", "Stop the work"],
     ],

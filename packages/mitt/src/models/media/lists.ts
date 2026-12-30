@@ -57,9 +57,14 @@ async function read<T>(url: string, headers: Record<string, string> = {}): Promi
   return body as Promise<T>;
 }
 
-const short = (text: string | undefined): string | undefined => (text && text.length > ABOUT ? `${text.slice(0, ABOUT).trimEnd()}…` : text) || undefined;
+/** The start of a description, which some providers write in Markdown. */
+export function shortOf(text: string | undefined): string | undefined {
+  const plain = text?.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "").replace(/(^|\s)[*_](\S[^*_\n]*)[*_](?=\W|$)/g, "$1$2").replace(/\s+/g, " ").trim();
+  return (plain && plain.length > ABOUT ? `${plain.slice(0, ABOUT).trimEnd()}…` : plain) || undefined;
+}
+
 const choice = (provider: string, model: string, name?: string, about?: string, voices?: ReadonlyArray<Voice>): AbilityChoice => {
-  const said = short(about);
+  const said = shortOf(about);
   return { id: `${provider}/${model}`, ...(name && name !== model ? { name } : {}), ...(said ? { about: said } : {}), ...(voices?.length ? { voices } : {}) };
 };
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { driverOf } from "./drivers";
 import { pictureOf } from "./mitt/canvas";
 import { gloveNow, usePreference } from "./preferences";
+import type { ProfilesHere } from "./profiles";
 import { isFromIt, wordsOf, type FromIt, type Partner } from "./partner";
 import type { ListedSession } from "./types";
 
@@ -145,4 +146,20 @@ export function usePartnerAlerts(
     told.current = news.length;
     if (on && !isLooking()) for (const { letter, threadId, index } of news.slice(before)) tellOf(letter, threadId, index);
   });
+}
+
+/** Tells when something in a profile the page isn't in begins to wait for the person. */
+export function useProfileAlerts(profiles: ProfilesHere | undefined, on: boolean): void {
+  const waited = useRef<ReadonlyMap<string, number>>(undefined);
+  useEffect(() => {
+    if (!profiles) return;
+    const before = waited.current;
+    waited.current = new Map(profiles.profiles.map(({ id, waiting }) => [id, waiting]));
+    if (!before || !on || isLooking()) return;
+    for (const { id, name, waiting } of profiles.profiles) {
+      // Of this one the page tells itself.
+      if (id === profiles.here.id || waiting <= (before.get(id) ?? 0)) continue;
+      tell({ title: `${name} needs your answer`, body: waiting === 1 ? "Something waits for you there." : `${waiting} things wait for you there.`, mood: "ask", tag: `profile ${id} ${waiting}` }, () => profiles.go(id));
+    }
+  }, [profiles, on]);
 }

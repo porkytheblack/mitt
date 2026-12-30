@@ -114,6 +114,75 @@
   animation: rise 0.5s var(--spring) 0.14s backwards;
 }
 
+/* What it and another agent wrote each other goes by in a line. */
+.between {
+  max-width: 86%;
+  border-radius: 14px;
+  color: var(--text-2);
+  font-size: 13.5px;
+  transition: background 0.2s ease;
+}
+
+.between[data-fresh] {
+  animation: rise 0.5s var(--spring) backwards;
+}
+
+.between:has([aria-expanded="true"]) {
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.between-line {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 14px;
+  text-align: left;
+}
+
+.between-line:hover {
+  background: var(--bg-hover);
+}
+
+.between-who {
+  flex-shrink: 0;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.between-words {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  transition: opacity 0.2s ease;
+}
+
+.between-line[aria-expanded="true"] .between-words {
+  opacity: 0;
+}
+
+.between-whole {
+  display: grid;
+  gap: 10px;
+  padding: 4px 16px 14px 43px;
+}
+
+.between-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .letter-files {
   width: min(560px, 100%);
 }

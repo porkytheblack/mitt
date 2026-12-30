@@ -89,9 +89,10 @@ export function Mitt({ mood, scale = 2, grounded = true, thread, glove, classNam
   );
 }
 
-/** The glove the person chose, standing still and cropped to itself: the mark beside a name. */
-export function MittMark({ scale = 1 }: { scale?: number }) {
-  const glove = useGlove();
+/** The glove the person chose, or another, standing still and cropped to itself: the mark beside a name. */
+export function MittMark({ scale = 1, glove: other }: { scale?: number; glove?: Glove }) {
+  const chosen = useGlove();
+  const glove = other ?? chosen;
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (canvas.current) draw(canvas.current, { ...REST, eyes: "happy", mouth: "smile" }, false, undefined, glove);

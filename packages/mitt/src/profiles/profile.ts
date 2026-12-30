@@ -44,7 +44,7 @@ export type NewProfile = z.input<typeof NewProfile>;
 
 /** An id for a name, which none of `taken` has. */
 export function idFor(name: string, taken: ReadonlySet<string>): string {
-  const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24).replace(/^-+|-+$/g, "") || "profile";
+  const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-/, "").replace(/^(.{1,24})(?:-.*|)$|^(.{24}).*$/, "$1$2").replace(/-+$/, "") || "profile";
   const isFree = (id: string) => id !== FIRST_PROFILE && !taken.has(id);
   let id = plain;
   for (let count = 2; !isFree(id); count++) id = `${plain}-${count}`;

@@ -7,7 +7,7 @@ import { Icon, Tile } from "../ui/Icon";
 import { countOf, needsLook, SECTION, SECTION_GROUPS } from "./sections";
 
 /** The settings' sections, in the sidebar's place. */
-export function SettingsNav({ place, setup, onGo, onBack }: { place: SettingsPlace; setup: Setup | undefined; onGo: (place: Place) => void; onBack: () => void }) {
+export function SettingsNav({ place, setup, hasProfiles, onGo, onBack }: { place: SettingsPlace; setup: Setup | undefined; /** Without any, there is nothing to say of them. */ hasProfiles: boolean; onGo: (place: Place) => void; onBack: () => void }) {
   return (
     <div className="set-nav">
       <div className="side-head">
@@ -21,7 +21,7 @@ export function SettingsNav({ place, setup, onGo, onBack }: { place: SettingsPla
         {SECTION_GROUPS.map(([name, sections]) => (
           <div className="session-group" key={name}>
             <h2 className="group-label">{name}</h2>
-            {sections.map((section) => {
+            {sections.filter((section) => section !== "profiles" || hasProfiles).map((section) => {
               const { label, kind, icon } = SECTION[section];
               const count = countOf(section, setup);
               return (

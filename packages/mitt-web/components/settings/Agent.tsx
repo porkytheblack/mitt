@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useState, type FormEvent, type ReactNode } f
 import { api } from "@/lib/api";
 import { bareModel } from "@/lib/models";
 import type { Initiative, Partner, PartnerChange, PartnerView, Remembered } from "@/lib/partner";
+import type { ProfilesHere } from "@/lib/profiles";
 import { THINKING_LEVELS, type ConfigView } from "@/lib/types";
 import { Segmented, Swap, Unfold, type Segment } from "../motion";
 import { ModelList, ThinkingChoice } from "../trays/ModelTray";
@@ -117,8 +118,8 @@ function Memory({ name, busy }: { name: string; busy: boolean }) {
   );
 }
 
-function About({ view, config, running, onChange }: { view: PartnerView; config: ConfigView | undefined; running: boolean; onChange: Partner["change"] }) {
-  const { name, person = "", timeZone, brief, briefOn, model, thinking, initiative, answers, instructions = "" } = view;
+function About({ view, config, profiles, running, onChange }: { view: PartnerView; config: ConfigView | undefined; profiles: ProfilesHere | undefined; running: boolean; onChange: Partner["change"] }) {
+  const { name, person = "", timeZone, brief, briefOn, model, thinking, initiative, answers, others, instructions = "" } = view;
   const { busy, problem, run } = useSaving();
   const save = (change: PartnerChange) => void run(() => onChange(change));
   const tray = useTray("agent-model");
@@ -150,6 +151,11 @@ function About({ view, config, running, onChange }: { view: PartnerView; config:
         <Line label="Answers its sessions for you" about="When one asks to do what you plainly asked for, it says yes itself. Off, each question comes to you, with buttons to answer.">
           <Switch on={answers} label="Answers its sessions for you" onChange={(next) => save({ answers: next })} />
         </Line>
+        {profiles && others !== undefined ? (
+          <Line label="Knows your other agents" about="It and the agents of your other profiles can write each other, pass files on and look in on each other's work. Off, they don't hear of it, nor it of them.">
+            <Switch on={others} label="Knows your other agents" onChange={(next) => save({ others: next })} />
+          </Line>
+        ) : null}
         <Instructions value={instructions} busy={busy} onSave={(next) => save({ instructions: next })} />
       </Group>
       <Group title="Morning brief">
@@ -202,7 +208,7 @@ function About({ view, config, running, onChange }: { view: PartnerView; config:
 }
 
 /** The person's own agent: what it goes by, each change saved at once, and what it keeps of them. */
-export function AgentSection({ partner: { view, state, change }, config }: { partner: Partner; config: ConfigView | undefined }) {
+export function AgentSection({ partner: { view, state, change }, config, profiles }: { partner: Partner; config: ConfigView | undefined; profiles: ProfilesHere | undefined }) {
   if (view === null) return <Behind error="it has no personal agent" />;
-  return view ? <About view={view} config={config} running={state.running} onChange={change} /> : null;
+  return view ? <About view={view} config={config} profiles={profiles} running={state.running} onChange={change} /> : null;
 }

@@ -520,3 +520,59 @@ button.thing-main:hover .set-label {
     grid-column: 1 / -1;
   }
 }
+
+/* ── A role a model besides the main one has ──────────────────────────────── */
+
+.role-line:not([data-set]) > .tile {
+  opacity: 0.5;
+}
+
+.role-model {
+  display: grid;
+  justify-items: end;
+  flex-shrink: 0;
+  max-width: 46%;
+  padding: 7px 13px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  text-align: right;
+  transition: transform 0.35s var(--spring), background 0.15s ease;
+}
+
+.role-model:hover {
+  background: var(--bg-press);
+}
+
+.role-model:active {
+  transform: scale(0.97);
+}
+
+.role-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.role-price {
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* There may be more providers than fit side by side. */
+.role-from {
+  padding: 0 12px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.role-from .segmented {
+  max-width: none;
+}
+
+.role-key {
+  margin-bottom: 12px;
+}

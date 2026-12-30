@@ -9,7 +9,7 @@ import { fromTranscript } from "../lib/timeline";
 import type { ListedSession, Run, StoredMessage } from "../lib/types";
 import { withMessageOf } from "../lib/waiting";
 
-const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${isFromIt(letter) ? wordsOf(letter) : letter.item.text}`);
+const words = (letters: ReadonlyArray<Letter>) => letters.map((letter) => `${letter.kind}: ${isFromIt(letter) ? wordsOf(letter) : letter.kind === "between" ? `${letter.way} ${letter.other.name} in ${letter.other.in}: ${letter.text}` : letter.item.text}`);
 const user = (text: string, more: object = {}) => ({ sender: "user", text, ...more }) as StoredMessage;
 const calls = (id: string, tool: string, input: object) => ({ sender: "agent", text: "", tool_calls: [{ id, tool_name: tool, input_args: input }] }) as unknown as StoredMessage;
 const answers = (id: string, result: object) => user("tool results", { tool_results: [{ call_id: id, result }] });
@@ -62,6 +62,40 @@ test("an answer it only wrote is its message, once the turn that sent nothing is
   assert.deepEqual(seen([user("Hey"), agent("Hey."), note("unanswered"), calls("1", "send_message", { text: "Hello!" }), answers("1", { status: "success", data: {} })]), ["said: Hey", "sent: Hello!"]);
   assert.deepEqual(seen([user("Hey"), note("unanswered"), agent("Hey.")]), ["said: Hey", "sent: Hey."]);
   assert.deepEqual(seen([user("Where?"), agent("At http://localhost:1."), note("dead-link"), agent("It's being started.")]), ["said: Where?", "sent: It's being started."]);
+});
+
+test("what it and the agents of other profiles write each other is there to read, and isn't taken for a message to the person", () => {
+  const heard = (words: string) =>
+    user(
+      `<events count="1">\n<event id="e" source="mitt:agent">\n${`<from-agent profile="work" in="Work &amp; play" name="Ada" conversation="c2">\n${words}\n</from-agent>\nWhen it asks something of you, answer with message_agent.`
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")}\n</event>\n</events>`,
+    );
+  const letters = lettersOf(
+    fromTranscript([
+      user("Ask Ada when the shop opens"),
+      calls("1", "message_agent", { agent: "Work", message: "When does the shop open?", files: ["plan.md"] }),
+      answers("1", { status: "success", data: { profile: "work", in: "Work & play", name: "Ada", files: ["plan.md"] } }),
+      calls("2", "message_agent", { agent: "Nobody", message: "Hello?" }),
+      answers("2", { status: "error", message: "It wasn't sent: there is no such agent." }),
+      calls("3", "send_message", { text: "I asked." }),
+      answers("3", { status: "success", data: {} }),
+      heard('At "nine" <sharp>.'),
+      calls("4", "send_message", { text: "At nine." }),
+      answers("4", { status: "success", data: {} }),
+    ]),
+  );
+  assert.deepEqual(words(letters), ["said: Ask Ada when the shop opens", "between: to Ada in Work & play: When does the shop open?", "sent: I asked.", 'between: from Ada in Work & play: At "nine" <sharp>.', "sent: At nine."]);
+  assert.deepEqual(letters.map((letter) => letter.kind === "between" && [letter.other.profile, letter.files]).filter(Boolean), [["work", ["plan.md"]], ["work", []]]);
+  assert.equal(letters.filter(isFromIt).length, 2);
+});
+
+test("files of its own come with a message that is about no session", () => {
+  const file = { id: "o1", name: "logo.png", version: 1, bytes: 12, mediaType: "image/png" };
+  const [letter] = lettersOf(fromTranscript([calls("1", "send_message", { text: "Here.", files: ["logo.png"] }), answers("1", { status: "success", data: { files: [file], keptIn: "c1" } })]));
+  assert.deepEqual(letter?.kind === "sent" && [letter.keptIn, letter.files, letter.session], ["c1", [file], undefined]);
 });
 
 test("a message that couldn't be sent, or is still on its way, isn't shown as sent", () => {

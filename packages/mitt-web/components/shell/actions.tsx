@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
+import { doingIn, type ProfilesHere } from "@/lib/profiles";
 import type { Section } from "@/lib/routes";
 import type { PageAction } from "@/lib/suggestions";
 import { nextMode, type ListedSession, type Mode } from "@/lib/types";
 import { Icon, NameTile } from "../ui/Icon";
 import type { Command } from "./Palette";
+import { ProfileFace } from "./Profiles";
 
 // What the page can do, written once: the composer offers these by `/name`,
 // the palette by what they do.
@@ -87,8 +89,8 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
 
 const OF_SETTINGS: ReadonlySet<string> = new Set(["mcp", "skills", "plugins", "permissions", "settings"]);
 
-/** The palette's list: the page's actions, then every session. */
-export function usePalette(actions: ReadonlyArray<PageAction>, sessions: ReadonlyArray<ListedSession> | undefined, onOpen: (session: ListedSession) => void): ReadonlyArray<Command> {
+/** The palette's list: the page's actions, every session, and the other profiles. */
+export function usePalette(actions: ReadonlyArray<PageAction>, sessions: ReadonlyArray<ListedSession> | undefined, onOpen: (session: ListedSession) => void, profiles: ProfilesHere | undefined, onNewProfile: () => void): ReadonlyArray<Command> {
   return useMemo(() => {
     const command = (group: Command["group"]) => (action: PageAction): Command => ({
       id: action.name,
@@ -111,7 +113,17 @@ export function usePalette(actions: ReadonlyArray<PageAction>, sessions: Readonl
           run: () => onOpen(session),
         }),
       ),
+      ...(profiles
+        ? [
+            ...profiles.profiles.flatMap((profile, index): Command[] =>
+              profile.id === profiles.here.id
+                ? []
+                : [{ id: `p:${profile.id}`, label: `Go to ${profile.name}`, detail: doingIn(profile), ...(index < 9 ? { hint: `⌃⇧${index + 1}` } : {}), group: "Profiles", mark: <ProfileFace profile={profile} />, run: () => profiles.go(profile.id) }],
+            ),
+            { id: "new-profile", label: "Make a new profile", group: "Profiles", mark: <Icon name="plus" />, run: onNewProfile } as const,
+          ]
+        : []),
       ...actions.filter((action) => OF_SETTINGS.has(action.name)).map(command("Settings")),
     ];
-  }, [actions, sessions, onOpen]);
+  }, [actions, sessions, onOpen, profiles, onNewProfile]);
 }

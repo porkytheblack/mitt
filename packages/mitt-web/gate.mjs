@@ -1,5 +1,5 @@
 // What stands between the browser and the daemon. The page's requests to
-// /api/mitt/* go through here with the daemon's token added, so the
+// /api/mitt/* (/api/p/<profile>/mitt/* in another profile) go through here with the daemon's token added, so the
 // browser never sees the token, and nobody but the page gets through.
 
 import { readFile } from "node:fs/promises";
@@ -39,19 +39,38 @@ function withAnswer(headers, sent) {
 }
 
 /**
+ * What a request to `/api/…` is for: the daemon of a profile, and what to ask
+ * it. The first profile's is at `/api/mitt/…`, another's at
+ * `/api/p/<id>/mitt/…`. Undefined when it is for no daemon.
+ */
+export function forDaemon(url) {
+  const [, profile = FIRST_PROFILE, path] = /^\/api\/(?:p\/([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)\/)?mitt(?=\/|$)(.*)$/s.exec(url) ?? [];
+  return path === undefined ? undefined : { profile, path: path || "/" };
+}
+
+/** The profile there is from the start. The others' things are in `profiles/<id>/` beside its own. */
+export const FIRST_PROFILE = "default";
+
+/**
  * A web page a session handed over is the exception: it runs, at an address
- * of its own, `v2-<result>.<session>.localhost`, which browsers look for on
+ * of its own, `v2-<result>.<session>.localhost`, or in a profile that isn't
+ * the first `….<session>.p-<id>.localhost`, which browsers look for on
  * this computer. To the browser that is another site than Mitt's, so what the
  * page does there reaches nothing here.
  */
-const RESULT_PAGE = /^v([1-9]\d{0,8})-([a-z0-9]{1,48})\.([a-z0-9-]{1,63})\.localhost$/;
+const RESULT_PAGE = /^v([1-9]\d{0,8})-([a-z0-9]{1,48})\.([a-z0-9-]{1,63})(?:\.p-([a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?))?\.localhost$/;
+const pageAt = ({ headers }, port) => RESULT_PAGE.exec((headers.host ?? "").slice(0, -`:${port}`.length)) ?? [];
+
+/** The profile whose session made the page at that address. */
+export const pageProfile = (request, port) => pageAt(request, port)[4] ?? FIRST_PROFILE;
 
 /** Whether a request is for one of those addresses, whichever it names. */
 export const isForPage = ({ headers }, port) => (headers.host ?? "").endsWith(`.localhost:${port}`);
 
 /** What the daemon is asked for when a browser asks for this of a result's page; undefined when it is no address of one. */
-export function pageFile({ headers, url = "/" }, port) {
-  const [, version, id, threadId] = RESULT_PAGE.exec((headers.host ?? "").slice(0, -`:${port}`.length)) ?? [];
+export function pageFile(request, port) {
+  const { url = "/" } = request;
+  const [, version, id, threadId] = pageAt(request, port);
   if (!threadId) return undefined;
   try {
     const path = decodeURIComponent(url.split(/[?#]/, 1)[0]).replace(/^\/+/, "");

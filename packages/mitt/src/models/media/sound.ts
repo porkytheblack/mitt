@@ -19,11 +19,21 @@ export const MOST_SPOKEN = 4_000;
 /** Has the person's model for speech read a text aloud, as an MP3. */
 export async function speak(model: AbilityModel, { text, voice = model.voice ?? USUAL_VOICE[model.provider], how }: SpeechRequest, asking: Asking = {}): Promise<Made> {
   if (model.provider === "elevenlabs") {
-    const url = `${model.baseURL}/v1/text-to-speech/${encodeURIComponent(voice!)}?output_format=mp3_44100_128`;
+    const url = `${model.baseURL}/v1/text-to-speech/${encodeURIComponent(await voiceId(model, voice!, asking))}?output_format=mp3_44100_128`;
     return { ...(await madeOf(await send(model, { url, json: { text, model_id: model.model }, timeoutMs: TIMEOUT_MS }, asking))), type: "audio/mpeg" };
   }
   const json = { model: model.model, input: text, ...(voice ? { voice } : {}), ...(how ? { instructions: how } : {}), response_format: "mp3" };
   return { ...(await madeOf(await send(model, { url: `${model.baseURL}/audio/speech`, json, timeoutMs: TIMEOUT_MS }, asking))), type: "audio/mpeg" };
+}
+
+/** ElevenLabs takes a voice by its id, and people know it by its name: `Rachel`, listed as `Rachel - calm and clear`, say. */
+async function voiceId(model: AbilityModel, voice: string, asking: Asking): Promise<string> {
+  if (/^[A-Za-z0-9]{20}$/.test(voice)) return voice;
+  const { voices = [] } = await sendForJson<{ voices?: ReadonlyArray<{ readonly voice_id: string; readonly name: string }> }>(model, { url: `${model.baseURL}/v2/voices?page_size=100` }, asking);
+  const wanted = voice.toLowerCase();
+  const found = voices.find(({ name }) => name.toLowerCase() === wanted) ?? voices.find(({ name }) => name.toLowerCase().split(/\s+-\s+/)[0] === wanted);
+  if (!found) throw new Error(`ElevenLabs has no voice called ${JSON.stringify(voice)} for this key. It has: ${voices.slice(0, 20).map(({ name }) => name).join(", ") || "none"}.`);
+  return found.voice_id;
 }
 
 export interface Recording {

@@ -19,7 +19,7 @@ const { DaemonClient } = await import("mitt-daemon/client");
 const { runDaemon } = await import("../src/daemon/launch.js");
 const { connectDaemon, runningDaemon, stopRunningDaemon } = await import("../src/client/local.js");
 const { listProfiles } = await import("../src/profiles/store.js");
-const { priceUsage } = await import("../src/models/cost.js");
+const { FileStore } = await import("../src/state/file-store.js");
 
 const configs = join(scratch, "config", "mitt");
 const own = { model: "ollama/large", providers: { ollama: { baseURL: "http://127.0.0.1:9" } }, tiers: { light: { model: "ollama/small", thinking: "off" }, strong: { model: "ollama/large" } }, models: { "ollama/small": { pricing: { input: 0.1, output: 0.4 }, contextWindow: 32_000, thinking: true } } };
@@ -129,8 +129,8 @@ try {
   await check("a helper does a task on its tier while the agent waits, and its tokens are counted under its own model", async () => {
     const [said] = await answers(first, 1, "have the light helper say hello");
     assert.match(said!, /^It said: \S/, said);
-    const usage = await first.callApp<{ usage: Awaited<ReturnType<typeof priceUsage>> }>("session.info", { projectId: PARTNER, threadId: await threadOf(first) }).catch(() => undefined);
-    if (usage) assert.ok(usage.usage.lines.some(({ model }) => model === "ollama/small"), JSON.stringify(usage));
+    const usage = (await FileStore.open(await threadOf(first))).getUsage();
+    assert.ok(usage["ollama/small"]?.requests, JSON.stringify(usage));
   });
 
   await check("two agents that only answer each other come to an end", async () => {
