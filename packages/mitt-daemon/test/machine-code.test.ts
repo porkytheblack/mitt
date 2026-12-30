@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { test, type TestContext } from "node:test";
 import { thisComputer, type Computer } from "../src/computer/index.js";
-import { ProjectRepo } from "../src/git/index.js";
+import { carryCommits, ProjectRepo } from "../src/git/index.js";
 import { ThreadCode, withoutSignIn } from "../src/plugins/machines/code.js";
 import { commit, folder, repository, run } from "./fixtures/git.js";
 
@@ -224,11 +226,42 @@ test("what a machine sends is looked at, and it can't name what isn't its own", 
   const inner = execFileSync("git", ["mktree"], { ...input, input: `100644 blob ${blob}\tconfig\n` }).trim();
   const tree = execFileSync("git", ["mktree"], { ...input, input: `040000 tree ${inner}\t.git\n` }).trim();
   run(top, "update-ref", "HEAD", run(top, "commit-tree", tree, "-p", base, "-m", "evil"));
-  await assert.rejects(collect(), /git fetch failed:[^]*hasDotgit/);
+  await assert.rejects(collect(), /git index-pack failed:[^]*hasDotgit/);
+  assert.throws(() => run(project, "cat-file", "-e", tree), "nothing of it is kept");
 
   run(project, "branch", "--quiet", "-D", "private");
   assert.equal(run(project, "for-each-ref"), refs);
   assert.notEqual(secret, base);
+});
+
+test("what is looked at arrives whole, in whatever pieces it is read", async (t) => {
+  const project = await repository(t);
+  const other = await folder(t, "other");
+  run(other, "clone", "--quiet", project, ".");
+  await writeFile(join(other, "big"), randomBytes(300_000));
+  const head = commit(other, "big");
+  run(other, "update-ref", "refs/mitt/head", head);
+  // First a byte at a time, so that every place in the heading is cut once.
+  const inPieces = async function* (chunks: AsyncIterable<Buffer>) {
+    let read = 0;
+    for await (const chunk of chunks) {
+      for (let at = 0, size; at < chunk.length; at += size, read += size) yield chunk.subarray(at, at + (size = read < 2_000 ? 1 : 10_000));
+    }
+  };
+  const slow: Computer = {
+    ...thisComputer,
+    async start(command, args, options) {
+      const program = await thisComputer.start(command, args, options);
+      return command === "cat" ? { ...program, stdout: Readable.from(inPieces(program.stdout)) } : program;
+    },
+  };
+  const from = { computer: thisComputer, root: other, refs: "refs/mitt/" };
+  const inner = join(project, "packages", "app");
+  await mkdir(inner, { recursive: true });
+  await carryCommits(from, { computer: slow, root: inner, refs: "refs/arrived/" }, { names: ["head"], known: [run(project, "rev-parse", "HEAD")], inspect: true });
+  assert.equal(run(project, "rev-parse", "refs/arrived/head"), head);
+  run(project, "fsck", "--strict");
+  assert.deepEqual(await readdir(inner), [], "it goes into the repository, not into the folder of it that git runs in");
 });
 
 test("what was sent halfway is sent again", async (t) => {
