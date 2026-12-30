@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { checkedAddresses, classifyAddress, hostAllowed, hostListed, isHostPattern, isNearby, NotPublicError, type AddressRange, type Resolver } from "../src/hosts.js";
+import { checkedAddresses, classifyAddress, hostAllowed, hostListed, isHostPattern, isNearby, isWhoeverAsks, NotPublicError, type AddressRange, type Resolver } from "../src/hosts.js";
 
 describe("classifyAddress", () => {
   const table: Array<[string, AddressRange]> = [
@@ -83,6 +83,11 @@ describe("a list of hosts", () => {
     assert.equal(hostListed("developer.mozilla.org", list), false);
     assert.equal(hostListed("127.0.0.1.nip.io", ["*.nip.io"]), false);
   });
+});
+
+test("a host that means whoever asks leads nobody else anywhere", () => {
+  for (const host of ["localhost", "localhost.", "shop.localhost", "127.0.0.1", "127.8.0.1", "0.0.0.0", "[::1]", "[::]", "[::ffff:7f00:1]"]) assert.equal(isWhoeverAsks(host), true, host);
+  for (const host of ["shop.example", "localhost.example", "192.168.1.20", "10.0.0.7", "[2606:4700:4700::1111]"]) assert.equal(isWhoeverAsks(host), false, host);
 });
 
 test("this computer and its neighbours are nearby, however public their addresses look", () => {

@@ -91,6 +91,12 @@ const app: DaemonApp = {
       const { projectId, threadId } = params as { projectId: string; threadId: string };
       return (await call.thread(projectId, threadId)).settings;
     },
+    /** Where a thread is, known by nothing but its id, and what else is there. */
+    "thread.whereabouts": async (params, call) => {
+      const { instance, thread } = await call.find((params as { threadId: string }).threadId);
+      const [projects, threads] = await Promise.all([call.instances(), call.threads(instance.id)]);
+      return { root: instance.root, id: thread.id, projects: projects.map(({ id }) => id), threads: threads.map(({ id }) => id) };
+    },
     "settings.refuse": async () => {
       throw new Error("refused for the test");
     },
@@ -312,6 +318,10 @@ describe("threads", () => {
     assert.deepEqual(thread.settings, {});
     assert.deepEqual((await client.configureThread(id, thread.id, { mode: "auto", at: 1 })).settings, { mode: "auto", at: 1 });
     assert.deepEqual(await client.callApp("thread.settings", { projectId: id, threadId: thread.id }), { mode: "auto", at: 1 }, "the app's methods read them");
+    const { projects, threads, ...found } = await client.callApp<{ projects: string[]; threads: string[] }>("thread.whereabouts", { threadId: thread.id });
+    assert.deepEqual(found, { root: project, id: thread.id });
+    assert.ok(projects.includes(id) && threads[0] === thread.id, "the newest first");
+    await assert.rejects(client.callApp("thread.whereabouts", { threadId: "thread-none" }), (error: unknown) => error instanceof DaemonError && error.status === 404);
     assert.deepEqual((await client.configureThread(id, thread.id, { at: null, mode: "build" })).settings, { mode: "build" });
     assert.deepEqual((await client.threads(id)).find((item) => item.id === thread.id)!.settings, { mode: "build" });
     assert.deepEqual((await client.thread(id, thread.id)).settings, { mode: "build" });
