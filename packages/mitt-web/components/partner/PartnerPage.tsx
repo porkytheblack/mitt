@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useFollow } from "@/lib/follow";
 import type { HubStatus } from "@/lib/hub";
 import { useMoments, useMood } from "@/lib/moments";
@@ -10,6 +10,8 @@ import { titleOf, type Output } from "@/lib/results";
 import type { LetterTrust } from "@/lib/trust";
 import { useDrop } from "@/lib/use-drop";
 import type { PageAction } from "@/lib/suggestions";
+import { withCalls } from "@/lib/voice/calls";
+import type { Talking } from "@/lib/voice/use-talking";
 import type { Spot } from "@/lib/writing";
 import { ModelWaits } from "../chat/ModelWaits";
 import { Latest } from "../dock/Latest";
@@ -20,6 +22,9 @@ import { Nothing } from "../settings/parts";
 import { Connection } from "../shell/Connection";
 import { Icon } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
+import { CallBox } from "../voice/CallBox";
+import { CallStrip } from "../voice/CallStrip";
+import { PastCall } from "../voice/PastCall";
 import { Conversations, NewConversation } from "./Conversations";
 import { LetterBox, type LetterBoxHandle } from "./LetterBox";
 import { LetterView, type LetterSessions } from "./LetterView";
@@ -48,6 +53,8 @@ interface PartnerPageProps extends LetterSessions {
   readonly anyFile: boolean;
   readonly onMenu: () => void;
   readonly onSettings: () => void;
+  /** Talking with it, besides writing. */
+  readonly talking: Talking;
 }
 
 /** The conversation with the person's own agent, once it is there. */
@@ -57,7 +64,7 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, profiles, view, sides, box, trust, hub, works, glove, actions, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+function Conversation({ partner, profiles, view, sides, box, trust, hub, works, glove, actions, anyFile, onMenu, onSettings, talking, ...sessions }: PartnerPageProps & { view: PartnerView }) {
   const { threadId = "", letters, state, loading, open, send, stop, again, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow(threadId);
@@ -105,9 +112,20 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
     [show],
   );
 
+  // ── Talking with it ────────────────────────────────────────────────────
+  const { desk, past } = talking;
+  const call = talking.here ? desk.call : undefined;
+  const all = useMemo(() => withCalls(letters, state.marks, past), [letters, state.marks, past]);
+  // The call takes room from the messages: the latest stay in sight.
+  const { jump } = follow;
+  const onCall = call !== undefined;
+  useEffect(() => {
+    if (onCall) jump("instant");
+  }, [onCall, jump]);
+
   const Terminal = useMemo(() => terminalView(terminals), [terminals]);
 
-  const isNew = !loading && !letters.length;
+  const isNew = !loading && !all.length;
   return (
     <div className="bench">
       <header className="topbar">
@@ -138,9 +156,13 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
             {isNew && !running ? (
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
-            {letters.map((letter) => (
-              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} profiles={profiles} onAgain={again} {...sessions} />
-            ))}
+            {all.map((letter) =>
+              letter.kind === "call" ? (
+                <PastCall key={letter.key} call={letter.call} agent={view.name} />
+              ) : (
+                <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} profiles={profiles} onAgain={again} {...sessions} />
+              ),
+            )}
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (
                 <SessionCard key={id} about={{ projectId: instance.id, id, ...(title ? { title } : {}) }} {...sessions} />
@@ -160,7 +182,7 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
         </div>
         <div className="dock" ref={dock}>
           <Latest away={follow.away} running={running} onJump={() => follow.jump()} />
-          {isNew ? (
+          {isNew && !call ? (
             <div className="letter-starters">
               {STARTERS.map((text) => (
                 <button key={text} type="button" className="button small" onClick={() => box.current?.fill(text)}>
@@ -171,22 +193,28 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
             </div>
           ) : null}
           <div className="dock-stack" data-dropping={dropping ? "" : undefined}>
-            {glove ? <MittStage ref={mitt} mood={mood} scale={mittScale(MITT_IN_SESSION)} thread={undefined} /> : null}
-            <LetterBox
-              ref={box}
-              draft={threadId}
-              name={view.name}
-              busy={running}
-              actions={actions}
-              anyFile={anyFile}
-              onSend={(text, attachments) => {
-                sentFrom.current = dock.current?.getBoundingClientRect();
-                follow.jump("instant");
-                send(text, attachments);
-              }}
-              onStop={stop}
-              onWriting={onWriting}
-            />
+            {call ? <CallBox call={call} works={works} /> : null}
+            {glove && !call ? <MittStage ref={mitt} mood={mood} scale={mittScale(MITT_IN_SESSION)} thread={undefined} /> : null}
+            <CallStrip desk={desk} />
+            {/* What was begun in it is still there after the call. */}
+            <div hidden={onCall}>
+              <LetterBox
+                ref={box}
+                draft={threadId}
+                name={view.name}
+                busy={running}
+                actions={actions}
+                anyFile={anyFile}
+                onSend={(text, attachments) => {
+                  sentFrom.current = dock.current?.getBoundingClientRect();
+                  follow.jump("instant");
+                  send(text, attachments);
+                }}
+                onStop={stop}
+                onWriting={onWriting}
+                onCall={desk.call ? undefined : talking.onCall}
+              />
+            </div>
           </div>
         </div>
       </div>
