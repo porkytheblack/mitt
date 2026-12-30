@@ -6,6 +6,8 @@ import { hash, type Field } from "./field";
 import { Passage } from "./passage";
 import type { Moment, Scene, Show, Size, Work } from "./scene";
 import { DEEP } from "./scenes/deep";
+import { DRIVE } from "./scenes/drive";
+import { FLIGHT } from "./scenes/flight";
 import { RAIN } from "./scenes/rain";
 import { TOWER } from "./scenes/tower";
 import { TRAIN } from "./scenes/train";
@@ -17,7 +19,7 @@ import { WORLDS } from "./scenes/worlds";
 // every step lights a window or lets a marble go. Nothing here knows of the
 // page, so all of it can be painted and tested without one.
 
-export const SAVERS = [TRAIN, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
+export const SAVERS = [TRAIN, DRIVE, FLIGHT, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
 export type Saver = (typeof SAVERS)[number];
 export type SaverId = Saver["id"];
 /** One of them, or on and on from one to another. */

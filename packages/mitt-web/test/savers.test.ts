@@ -8,6 +8,9 @@ import { Passage } from "../lib/savers/passage";
 import { kindAt, Pieces } from "../lib/savers/pieces";
 import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
 import type { Moment, Show, Size } from "../lib/savers/scene";
+import { FAR } from "../lib/savers/scenes/aloft";
+import { FLIGHT } from "../lib/savers/scenes/flight";
+import { Ground, LAND, LANDS } from "../lib/savers/scenes/ground";
 import { isTime } from "../lib/savers/use-saver";
 import { MANNERS } from "../lib/sound/sound";
 import type { Item, ToolItem } from "../lib/timeline";
@@ -136,6 +139,54 @@ for (const saver of SAVERS) {
     });
   });
 }
+
+test("one gets out of a seat to travel, and sits in it again as before", () => {
+  const seats = SAVERS.filter((saver) => saver.begin(DESK, MITT, 1).seat);
+  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight"]);
+  for (const saver of seats) for (const size of [DESK, PHONE]) {
+    const show = saver.begin(size, MITT, 4);
+    play(show, 12);
+    const [sat, out, back] = [1, 0, 1].map((share) => {
+      show.seat!(share);
+      const field = new Field(size.width, size.height);
+      show.paint(field, false);
+      assert.equal(clear(field), 0, `${saver.id} at ${share}`);
+      return { cells: field.cells, foot: show.glove.y };
+    });
+    assert.deepEqual(sat, back);
+    assert.ok(out!.foot > size.height, saver.id);
+    assert.ok(out!.cells.filter((cell, index) => cell !== sat!.cells[index]).length > (size.width * size.height) / 4, saver.id);
+  }
+});
+
+test("the airplane is never flown into a mountain", () => {
+  const show = FLIGHT.begin(DESK, MITT, 9);
+  const plane = show as unknown as { readonly x: number; readonly y: number; readonly high: number; readonly ground: Ground };
+  const over = new Set<string>();
+  play(show, 1_800, {
+    dt: 0.1,
+    each: (t) => {
+      over.add(plane.ground.land(plane.y).id);
+      assert.ok(plane.high - plane.ground.at(plane.x, plane.y) > 6, `at ${t.toFixed(1)}`);
+    },
+  });
+  assert.equal(over.size, LANDS.length);
+});
+
+test("the land is the same from wherever one comes, and one land goes over into the next", () => {
+  const [one, two] = [new Ground(5), new Ground(5)];
+  const [x, y] = [700, LAND - 40];
+  one.see(x, y, 0, 1, FAR);
+  for (const [from, to] of [[x - 300, y - 500], [x, y]] as const) two.see(from, to, 0.3, 1, FAR);
+  two.see(x, y, 0, 1, FAR);
+  assert.notEqual(one.land(y), one.land(y + LAND));
+  for (let ahead = 0; ahead < 300; ahead += 3) for (let side = -30; side < 30; side += 3) {
+    const place = one.index(x + side, y + ahead);
+    assert.equal(one.high[place], two.high[place]);
+    assert.equal(one.ink[place], two.ink[place]);
+    assert.notEqual(one.ink[place], 0);
+  }
+});
 
 describe("which one is on", () => {
   const moment = (dt: number): Moment => ({ t: 0, dt, beat: 0, pace: 1, say: () => undefined, work: { seconds: 0, steps: 0, edits: 0 } });
