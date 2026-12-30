@@ -64,6 +64,11 @@ test("what was asked for on a call isn't shown as written, and what came of it s
   assert.deepEqual(shown(messages, [call("a", 10)]), ["said Good morning", "sent Morning.", "sent Ordered."], "while it is on");
 });
 
+test("a call that came to nothing stands before a later one that something came of", () => {
+  const messages = [user("Good morning"), ...sends("1", "Morning."), user(fromCall("b", "asked", "Order three sensors")), ...sends("2", "Ordered.")];
+  assert.deepEqual(shown(messages, [call("a", 5, 6), call("b", 10, 14), call("c", 20, 21)]), ["said Good morning", "sent Morning.", "call a", "call b", "sent Ordered.", "call c"]);
+});
+
 test("an answer to what was asked on a call that was only written is shown as well", () => {
   const messages = [user(fromCall("a", "asked", "Order three sensors")), { sender: "agent", text: "I'll order them." } as StoredMessage, ...sendsNothing("1")];
   assert.deepEqual(shown(messages, [call("a", 10, 14)]), ["call a", "sent I'll order them."]);

@@ -11,8 +11,8 @@ export type FromCall =
   | { readonly t: "hearing"; readonly text: string }
   | { readonly t: "utterance"; readonly text: string }
   /** The next words of what it says. */
-  | { readonly t: "speech"; readonly turnId: string; readonly text: string }
-  | { readonly t: "speech_end"; readonly turnId: string }
+  | { readonly t: "speech"; readonly turnId: number; readonly text: string }
+  | { readonly t: "speech_end"; readonly turnId: number }
   | { readonly t: "tool"; readonly name: string; readonly phase: ToolPhase }
   /** Passed on to the personal agent, or word from it. */
   | { readonly t: "mitt"; readonly phase: "asked" | "told"; readonly text: string }
@@ -21,8 +21,8 @@ export type FromCall =
 
 export type ToCall = { readonly t: "say"; readonly text: string } | { readonly t: "barge_in" } | { readonly t: "end" };
 
-/** What each must have, in words, to be believed. */
-const WORDS: Readonly<Record<FromCall["t"], ReadonlyArray<string>>> = {
+/** What each must have, in words unless it is a turn's number, to be believed. */
+const NEEDED: Readonly<Record<FromCall["t"], ReadonlyArray<string>>> = {
   ready: [],
   state: ["state"],
   hearing: ["text"],
@@ -45,6 +45,6 @@ export function readMessage(data: string): FromCall | undefined {
   }
   if (!said || typeof said !== "object") return undefined;
   const message = said as Record<string, unknown>;
-  const words = typeof message["t"] === "string" && Object.hasOwn(WORDS, message["t"]) ? WORDS[message["t"] as FromCall["t"]] : undefined;
-  return words?.every((word) => typeof message[word] === "string") ? (message as unknown as FromCall) : undefined;
+  const needed = typeof message["t"] === "string" && Object.hasOwn(NEEDED, message["t"]) ? NEEDED[message["t"] as FromCall["t"]] : undefined;
+  return needed?.every((name) => typeof message[name] === (name === "turnId" ? "number" : "string")) ? (message as unknown as FromCall) : undefined;
 }

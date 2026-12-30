@@ -36,6 +36,8 @@ export const NEW_TALK: Talk = { stage: "calling", state: "listening", captions: 
 const KEPT = 6;
 /** What the person says, while it is being said. */
 const LIVE = "live";
+/** What the voice says in one turn. */
+const turnKey = (turnId: number): string => `turn:${turnId}`;
 
 /** With this caption changed, or added at the end. */
 function captioned(captions: ReadonlyArray<Caption>, caption: Caption): ReadonlyArray<Caption> {
@@ -62,11 +64,12 @@ export function hear(talk: Talk, message: FromCall, id: () => string): Talk {
       return { ...talk, trouble: undefined, captions: live < 0 ? captioned(captions, said) : captions.map((was, at) => (at === live ? said : was)) };
     }
     case "speech": {
-      const was = captions.find(({ key }) => key === message.turnId);
-      return { ...talk, captions: captioned(captions, { key: message.turnId, who: "it", text: (was?.text ?? "") + message.text, open: true }) };
+      const key = turnKey(message.turnId);
+      const was = captions.find((caption) => caption.key === key);
+      return { ...talk, captions: captioned(captions, { key, who: "it", text: (was?.text ?? "") + message.text, open: true }) };
     }
     case "speech_end":
-      return { ...talk, captions: captions.map((caption) => (caption.key === message.turnId ? settled(caption) : caption)) };
+      return { ...talk, captions: captions.map((caption) => (caption.key === turnKey(message.turnId) ? settled(caption) : caption)) };
     case "clear": {
       // Its words come before its voice, so they may all be here though it was stopped halfway.
       const last = captions.findLast(({ key }) => key !== LIVE);

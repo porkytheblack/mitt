@@ -12,7 +12,8 @@ import { ended, hear, lineChanged, NEW_TALK, type Talk } from "../lib/voice/talk
 
 test("a message is believed when it has what it must have", () => {
   assert.deepEqual(readMessage('{"t":"state","state":"thinking"}'), { t: "state", state: "thinking" });
-  for (const odd of ["", "null", "[]", '{"t":"state"}', '{"t":"terminal","call":{}}', '{"t":"constructor"}', '{"t":"speech","turnId":3,"text":"a"}']) assert.equal(readMessage(odd), undefined, odd);
+  assert.deepEqual(readMessage('{"t":"speech","turnId":3,"text":"Hi"}'), { t: "speech", turnId: 3, text: "Hi" });
+  for (const odd of ["", "null", "[]", '{"t":"state"}', '{"t":"terminal","call":{}}', '{"t":"constructor"}', '{"t":"speech","turnId":"3","text":"a"}', '{"t":"speech","turnId":3}']) assert.equal(readMessage(odd), undefined, odd);
 });
 
 const talkOf = (messages: ReadonlyArray<FromCall>, from: Talk = NEW_TALK): Talk => {
@@ -28,13 +29,13 @@ test("what the person says grows while it is heard, and is one line in the end",
 });
 
 test("its words come in pieces of a turn, and the turn is one line", () => {
-  const talk = talkOf([{ t: "ready" }, { t: "utterance", text: "Hello" }, { t: "speech", turnId: "a", text: "Hi, " }, { t: "speech", turnId: "a", text: "there." }]);
+  const talk = talkOf([{ t: "ready" }, { t: "utterance", text: "Hello" }, { t: "speech", turnId: 1, text: "Hi, " }, { t: "speech", turnId: 1, text: "there." }]);
   assert.deepEqual(words(talk), ["you: Hello", "it: Hi, there.…"]);
-  assert.deepEqual(words(talkOf([{ t: "speech_end", turnId: "a" }], talk)), ["you: Hello", "it: Hi, there."]);
+  assert.deepEqual(words(talkOf([{ t: "speech_end", turnId: 1 }], talk)), ["you: Hello", "it: Hi, there."]);
 });
 
 test("the person can talk while it talks: only `clear` is an interruption", () => {
-  const both = talkOf([{ t: "ready" }, { t: "state", state: "speaking" }, { t: "speech", turnId: "a", text: "The report " }, { t: "hearing", text: "uh huh" }, { t: "speech", turnId: "a", text: "is in." }]);
+  const both = talkOf([{ t: "ready" }, { t: "state", state: "speaking" }, { t: "speech", turnId: 1, text: "The report " }, { t: "hearing", text: "uh huh" }, { t: "speech", turnId: 1, text: "is in." }]);
   assert.deepEqual(words(both), ["it: The report is in.…", "you: uh huh…"]);
   assert.equal(both.state, "speaking");
   assert.deepEqual(words(talkOf([{ t: "clear" }], both)), ["it: The report is in. ✂", "you: uh huh…"]);

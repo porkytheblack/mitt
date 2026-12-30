@@ -101,12 +101,14 @@ export function withCalls(letters: ReadonlyArray<Letter>, marks: ReadonlyArray<R
   if (!over.length) return letters;
   const starts = startTimes(letters.map((letter) => (letter.kind === "said" ? letter.item.text : undefined)), marks);
   const before = new Map<number, CallLetter[]>();
-  for (const call of over) {
+  // From the last to the first: one made earlier never stands after a later one.
+  let latest = letters.length;
+  for (const call of [...over].sort((one, other) => Date.parse(other.startedAt) - Date.parse(one.startedAt))) {
     const at = Date.parse(call.startedAt);
     const next = starts.findIndex((start) => start > at);
     const cameOfIt = letters.findIndex(({ key }) => key === firstAfter.get(call.id));
-    const place = Math.min(...[next, cameOfIt].filter((index) => index >= 0), letters.length);
-    before.set(place, [...(before.get(place) ?? []), { kind: "call", key: `call:${call.id}`, call }]);
+    latest = Math.min(...[next, cameOfIt].filter((index) => index >= 0), latest);
+    before.set(latest, [{ kind: "call", key: `call:${call.id}`, call }, ...(before.get(latest) ?? [])]);
   }
   return [...letters, undefined].flatMap((letter, index) => [...(before.get(index) ?? []), ...(letter ? [letter] : [])]);
 }
