@@ -39,6 +39,7 @@ import type { Sandbox, SandboxSource, SandboxWork } from "./sandbox";
 import type { OwnClient, SignInAnswer, SignInState } from "./sign-in";
 import type { StorageReport } from "./storage";
 import type { Decision, FileMatch, PermissionsView, ServerDefinition, ServerView, Setup, SuggestedServer, SuggestionView, WrittenKind } from "./setup";
+import type { PastCall, StartedCall, VoiceChoices, VoiceNow } from "./voice/calls";
 
 /** Everything goes through the web front's own server, which adds the token of the daemon of the profile the page is in. */
 const BASE = daemonBase(profileHere());
@@ -108,11 +109,14 @@ async function app<T>(method: string, params: Record<string, unknown> = {}): Pro
   return result;
 }
 
-/** The same of the first profile's daemon, which is there for as long as Mitt is. */
-async function first<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-  const { result } = await call<{ result: T }>(`/daemon/app/${enc(method)}`, post({ params }), daemonBase(FIRST_PROFILE));
+/** The same of another profile's daemon. */
+async function appIn<T>(profile: string, method: string, params: Record<string, unknown> = {}): Promise<T> {
+  const { result } = await call<{ result: T }>(`/daemon/app/${enc(method)}`, post({ params }), daemonBase(profile));
   return result;
 }
+
+/** The same of the first profile's, which is there for as long as Mitt is. */
+const first = <T>(method: string, params: Record<string, unknown> = {}): Promise<T> => appIn<T>(FIRST_PROFILE, method, params);
 
 type Which = Pick<SuggestedServer, "threadId" | "id">;
 
@@ -171,6 +175,15 @@ export const api = {
   partnerMemory: () => app<Remembered[]>("partner.memory"),
   /** Answers with what is left. */
   forget: (id: string) => app<Remembered[]>("partner.forget", { id }),
+  // ── Talking with it (lib/voice/) ─────────────────────────────────────────
+  voice: () => app<VoiceNow>("voice.get"),
+  /** Some of a service's voices: those that match, where there are many. */
+  voices: (service: string, query?: string) => app<VoiceChoices>("voice.voices", { service, ...(query ? { query } : {}) }),
+  startCall: (threadId: string) => app<StartedCall>("voice.start", { threadId }),
+  /** A call goes on while the person is in another profile, so it can be ended from there. */
+  endCall: (id: string, profile: string) => appIn<unknown>(profile, "voice.end", { id }),
+  /** The calls begun from a conversation, oldest first. */
+  calls: (threadId: string) => app<{ readonly calls: ReadonlyArray<PastCall> }>("voice.calls", { threadId }).then(({ calls }) => calls),
   // ── What Mitt can use (lib/setup.ts) ──────────────────────────────────
   setup: (projectId: string | null) => app<Setup>("setup.get", within(projectId)),
   /** The markdown behind a skill, command or agent. */

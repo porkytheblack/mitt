@@ -15,12 +15,13 @@ import type { Talk } from "./talk";
 // over the line or because of a sound, and is worked out from those and the
 // time alone: no canvas and no DOM, so a test can watch it.
 
-export const SCENE = { width: 168, height: 76 } as const;
+/** Its last row is the edge they all stand on. */
+export const SCENE = { width: 168, height: 72 } as const;
 
 /** The front one's fingers, and those of the one at the desk. */
 const NEAR = { x: 66, y: 71 } as const;
 const FAR = { x: 126, y: 54 } as const;
-const DESK = { from: 103, to: 163, top: 55, foot: 67 } as const;
+const DESK = { from: 103, to: 163, top: 55 } as const;
 const MIC = 4;
 
 /** How long each part of handing something over takes. */
@@ -45,6 +46,9 @@ export interface Sounds {
   readonly playing: boolean;
 }
 
+/** The part of it that the one in front has, for where there is only room for that. */
+export const NEAR_PART = { x: 41, y: 20, width: 51, height: 52 } as const;
+
 /** The page's colours that are in it: they aren't the glove's. */
 export interface SceneLook {
   readonly page: Paint;
@@ -59,8 +63,7 @@ interface Flight {
 }
 
 const SKIN = Object.fromEntries(Object.entries(INK).flatMap(([ink, value]) => (value?.startsWith("#") ? [[ink, paint(value)]] : []))) as Readonly<Record<string, Paint>>;
-/** The shadow under it, and the light of the lamp: what is there shows through. */
-const SHADOW = 0x290c1c34;
+/** The light of the lamp: what is behind it shows through. */
 const LIGHT = 0x4a15b4f7;
 
 const landsAt = ({ at }: Flight): number => at + HAND.write + HAND.fly;
@@ -179,7 +182,6 @@ export class Scene {
     this.desk(now, look);
     this.microphone(you, look);
     this.cord(doing, pose, now, sounds, look);
-    this.shadow(NEAR.x, NEAR.y + 1, 11);
     if (!pose.headset) field.art(HEADSET, NEAR.x - 27, NEAR.y - HEADSET.length + 1, { ...SKIN, p: this.inks.get("p")!, q: this.inks.get("q")! });
     this.body(pose, NEAR.x, NEAR.y);
     this.signs(doing, pose, now);
@@ -187,7 +189,7 @@ export class Scene {
     if (this.still) return 160;
     const moving = doing !== "listening" && doing !== "muted";
     const flying = this.flights.some((flight) => now < landsAt(flight) + HAND.caught);
-    return moving || flying || you > 0.02 || this.lean > 0.02 ? 33 : this.atDesk(now) === "busy" ? 60 : 110;
+    return moving || flying || you > 0.02 || this.lean > 0.02 ? 33 : 50;
   }
 
   // ── The one in front ─────────────────────────────────────────────────────
@@ -212,8 +214,8 @@ export class Scene {
         return this.hearing(now) ? { ...this.ear(), stand: this.lean > 0.45 ? -1 : 0, mouth: "o" } : { look: [-1, 0] };
       case "thinking": {
         if (this.still) return { look: [1, -1], mouth: "flat" };
-        const { prop: _prop, ...pose } = poseAt(wayOf(this.glove, "think"), now - this.stateAt).pose;
-        return pose;
+        // Its hands are free: what it holds when it thinks by itself stays away.
+        return { ...poseAt(wayOf(this.glove, "think"), now - this.stateAt).pose, prop: undefined };
       }
       case "speaking":
         // Both at once: it talks on, with its hand at its ear.
@@ -283,8 +285,7 @@ export class Scene {
     const at = this.atDesk(now);
     if (at !== "busy") this.busySince = now;
     const lit = at !== "resting" && this.stage !== "over";
-    for (const x of [DESK.from + 4, DESK.to - 6]) field.rect(x, DESK.top + 3, 2, DESK.foot - DESK.top - 2, SKIN["M"]!);
-    this.shadow((DESK.from + DESK.to) / 2, DESK.foot + 1, 27);
+    for (const x of [DESK.from + 4, DESK.to - 6]) field.rect(x, DESK.top + 3, 2, NEAR.y - DESK.top - 2, SKIN["M"]!);
     if (lit) {
       // The lamp's light, as far as it falls.
       for (let y = 36; y < DESK.top; y++) {
@@ -299,7 +300,7 @@ export class Scene {
     this.body(this.far(at, now), FAR.x, FAR.y);
     // Further away, so there is more air before it; with its lamp on it stands out.
     const air = lit ? 0.08 : 0.5;
-    for (let y = 0; y <= DESK.foot; y++) for (let x = DESK.from - 8; x < SCENE.width; x++) if (field.at(x, y) >>> 24 === 0xff) field.tint(x, y, look.page, air);
+    for (let y = 0; y < SCENE.height; y++) for (let x = DESK.from - 8; x < SCENE.width; x++) if (field.at(x, y) >>> 24 === 0xff) field.tint(x, y, look.page, air);
   }
 
   private far(at: AtDesk, now: number): Pose {
@@ -337,7 +338,6 @@ export class Scene {
   private microphone(loud: number, look: SceneLook): void {
     // It lights up from below, as far as the voice is loud.
     const row = (index: number): Paint => (this.muted || this.stage === "over" ? SKIN["Z"]! : loud * 4.6 > 3.4 - index ? look.you : SKIN["A"]!);
-    this.shadow(MIC + 4, NEAR.y + 1, 6);
     this.field.art(MICROPHONE, MIC, NEAR.y - MICROPHONE.length + 1, { ...SKIN, 0: row(0), 1: row(1), 2: row(2), 3: row(3) });
   }
 
@@ -427,10 +427,5 @@ export class Scene {
     const drawn = paintPose(pose, false, this.glove.dress);
     for (let row = 0; row < FRAME.height; row++) for (let column = 0; column < FRAME.width; column++) this.frame.cells[row * FRAME.width + column] = this.inks.get(drawn.at(column, row)) ?? 0;
     this.field.stamp(this.frame, x - MIDDLE, y - FRAME.ground);
-  }
-
-  private shadow(x: number, y: number, half: number): void {
-    this.field.run(x - half, x + half, y, SHADOW);
-    this.field.run(x - half + 2, x + half - 2, y + 1, SHADOW);
   }
 }

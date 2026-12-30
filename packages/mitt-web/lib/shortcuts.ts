@@ -9,6 +9,8 @@ export interface Shortcuts {
   readonly panel: () => void;
   readonly settings: () => void;
   readonly newSession: () => void;
+  /** Calls the person's own agent, or goes to the call they are on. */
+  readonly call: (() => void) | undefined;
   /** ⌃⇧1 to ⌃⇧9: the first, the second… of the profiles. */
   readonly profile: (index: number) => void;
   /** `?` outside any box: what the keys are. */
@@ -38,7 +40,8 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         return does.profile(Number(digit) - 1);
       }
       const run =
-        command && key === "k" ? does.palette
+        command && event.shiftKey && key === "k" && does.call ? does.call
+        : command && key === "k" ? does.palette
         : command && key === "b" ? does.sidebar
         : command && key === "\\" ? does.zen
         : command && key === "." ? does.panel

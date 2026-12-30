@@ -27,7 +27,7 @@ export interface Talk {
   /** Something was passed on to the personal agent, and no word has come back yet. */
   readonly asked: boolean;
   /** What went wrong last, though the call goes on. */
-  readonly trouble?: string;
+  readonly trouble?: string | undefined;
 }
 
 export const NEW_TALK: Talk = { stage: "calling", state: "listening", captions: [], tools: [], asked: false };
@@ -43,7 +43,7 @@ function captioned(captions: ReadonlyArray<Caption>, caption: Caption): Readonly
   return index < 0 ? [...captions, caption].slice(-KEPT) : captions.map((was, at) => (at === index ? caption : was));
 }
 
-const settled = ({ open: _open, ...caption }: Caption): Caption => caption;
+const settled = ({ key, who, text, cut }: Caption): Caption => ({ key, who, text, ...(cut ? { cut } : {}) });
 const without = (tools: ReadonlyArray<string>, name: string): ReadonlyArray<string> => tools.filter((_, index) => index !== tools.indexOf(name));
 
 export function hear(talk: Talk, message: FromCall, id: () => string): Talk {
@@ -58,9 +58,8 @@ export function hear(talk: Talk, message: FromCall, id: () => string): Talk {
       return message.text.trim() ? { ...talk, captions: captioned(captions, { key: LIVE, who: "you", text: message.text, open: true }) } : talk;
     case "utterance": {
       const said: Caption = { key: id(), who: "you", text: message.text };
-      const { trouble: _trouble, ...rest } = talk;
       const live = captions.findIndex(({ key }) => key === LIVE);
-      return { ...rest, captions: live < 0 ? captioned(captions, said) : captions.map((was, at) => (at === live ? said : was)) };
+      return { ...talk, trouble: undefined, captions: live < 0 ? captioned(captions, said) : captions.map((was, at) => (at === live ? said : was)) };
     }
     case "speech": {
       const was = captions.find(({ key }) => key === message.turnId);

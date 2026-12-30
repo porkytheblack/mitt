@@ -9,7 +9,7 @@
 import { IN_PROFILE, baseOf, profileHere } from "./profile";
 
 /** In the order the settings list them. */
-export const SECTIONS = ["model", "agent", "profiles", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "storage", "daemon"] as const;
+export const SECTIONS = ["model", "agent", "voice", "profiles", "auto", "permissions", "kits", "servers", "skills", "plugins", "browser", "sandboxes", "look", "drivers", "storage", "daemon"] as const;
 export type Section = (typeof SECTIONS)[number];
 
 export type StagePlace =

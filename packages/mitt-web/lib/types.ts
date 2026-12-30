@@ -171,6 +171,8 @@ export interface ConfigView {
   /** The names tiers usually have, and what each is for. */
   readonly usualTiers?: Readonly<Record<string, string>>;
   readonly abilities?: ReadonlyArray<AbilityView>;
+  /** What there is to talk with; absent from an older daemon. */
+  readonly voice?: VoiceView;
   readonly auto: AutoView;
   /** Mitt's own browser; absent from an older daemon. */
   readonly browser?: BrowserView;
@@ -183,6 +185,31 @@ export interface ConfigView {
   readonly remotes?: ReadonlyArray<RemoteView>;
   /** Where this one listens, for others to reach it. */
   readonly server?: { readonly host?: string; readonly port?: number; readonly tokenSet: boolean };
+}
+
+/** One of the services a call can go through. All of them hear and speak; they differ in who thinks. */
+export interface VoiceServiceView {
+  /** A provider's id: it goes by that provider's key. */
+  readonly id: string;
+  readonly name: string;
+  /** How it works, in a line. */
+  readonly about: string;
+  readonly hasKey: boolean;
+  /** The voice the person chose, by its id there. */
+  readonly voice?: string;
+  /** The speech model it uses. */
+  readonly speech?: string;
+  /** `mitt`: a model of the person's choice thinks. `itself`: the service does. */
+  readonly thinks: "mitt" | "itself";
+}
+
+export interface VoiceView {
+  /** The one calls go through. */
+  readonly use?: string;
+  /** What thinks on a call where the service leaves that to Mitt. */
+  readonly model?: string;
+  readonly modelProblem?: string;
+  readonly services: ReadonlyArray<VoiceServiceView>;
 }
 
 export interface BrowserView {
@@ -294,6 +321,8 @@ export interface ConfigChange {
   readonly tiers?: Readonly<Record<string, { readonly model?: string; readonly thinking?: Thinking | null; readonly about?: string | null } | null>>;
   /** `null` turns one off, or puts a setting of it back. */
   readonly abilities?: { readonly [Id in AbilityId]?: { readonly model?: string; readonly ask?: boolean | null; readonly voice?: string | null } | null };
+  /** `null` puts a setting back to its default. */
+  readonly voice?: { readonly use?: string | null; readonly model?: string | null; readonly voices?: Readonly<Record<string, string | null>> };
   /** `null` puts a setting back to the profile's. */
   readonly auto?: {
     readonly profile?: AutoProfileName | null;

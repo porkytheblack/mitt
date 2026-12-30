@@ -150,8 +150,10 @@ if (typeof registerProcessor === "function") {
     "mitt-hears",
     class extends Processor {
       line = new ToLine(sampleRate);
+      silence = new Float32Array(128);
       process([input]) {
-        if (input[0]) for (const { pcm, level } of this.line.push(input[0])) this.port.postMessage({ pcm: pcm.buffer, level }, [pcm.buffer]);
+        // Without a microphone it hears silence: the other end counts on steady sound.
+        for (const { pcm, level } of this.line.push(input[0] ?? this.silence)) this.port.postMessage({ pcm: pcm.buffer, level }, [pcm.buffer]);
         return this.on;
       }
     },
