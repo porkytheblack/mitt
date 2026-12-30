@@ -41,6 +41,29 @@ export const modeOf = (value: unknown): Mode | undefined => (value === "build" |
  */
 export const PERSON_SOURCE = "mitt:person";
 
+/** The source of the event by which the person asks to try again: a run that waits for its model does so at once, and work that was cut off goes on. */
+export const AGAIN_SOURCE = "mitt:again";
+/** The note that a run begun by it opens with. */
+export const AGAIN_NOTE = "again";
+
+/** The event by which a run says that it waits for its model, and once more, with nothing in it, when it has it back. */
+export const MODEL_WAIT_EVENT = "mitt.model.wait";
+
+/**
+ * What keeps a run from its model, if it is something that passes: this
+ * computer has no network, or has one and finds no way to the provider; the
+ * provider has too much to do, or fails.
+ */
+export type ModelTrouble = "offline" | "unreachable" | "busy" | "failing";
+
+export interface ModelWaitEvent {
+  readonly trouble?: ModelTrouble;
+  /** From when the event was sent until the next try. */
+  readonly delayMs?: number;
+  /** What the last try failed with. */
+  readonly error?: string;
+}
+
 /** What marks a message as one the person sends while Mitt works, in this mode. */
 export const asPerson = (mode: Mode) => ({ source: PERSON_SOURCE, metadata: { mode } });
 
@@ -58,8 +81,12 @@ export const PARTNER = "partner";
 export const SEND_MESSAGE_TOOL = "send_message";
 /** Its last words in a turn that the person needn't know of. */
 export const NOTHING_TO_TELL = "(nothing)";
+/** Whether what it wrote says no more than that, however it wrote it. */
+export const tellsNothing = (text: string): boolean => /^(?:\(?nothing\)?\.?)?$/i.test(text.trim());
 /** The note that sends it back within a turn: its last words had a link that leads nowhere, and aren't its message. */
 export const DEAD_LINK_NOTE = "dead-link";
+/** The other one that does: the person wrote to it, and nothing it did or said is an answer they would see. */
+export const UNANSWERED_NOTE = "unanswered";
 /** Glove's tool that opens a terminal: something for the person to look at, choose from or fill in. Its result's `renderData.terminal` says where the daemon has it. */
 export const OPEN_TERMINAL_TOOL = "glove_terminal_open";
 /** The source of the event that tells it that what it goes by has changed. */

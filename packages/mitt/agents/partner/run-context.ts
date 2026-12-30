@@ -19,6 +19,7 @@ import { makeRedactor, secretValues, type Redactor } from "../../src/project/red
 import { PARTNER, type Workplace } from "../../src/protocol.js";
 import { scratchDir, uploadsDir } from "../../src/state/paths.js";
 import { dueNow, ownSchedules, type OwnSchedules } from "./schedules.js";
+import { Word } from "./word.js";
 
 /** How it is told of its sessions. What only the person may allow, the daemon keeps for them, whatever they let it answer. */
 export const listenerOf = ({ answers, initiative }: PartnerPreferences): Listener => ({ approve: answers, initiative });
@@ -55,8 +56,8 @@ export interface PartnerContext {
   preferences(): Promise<PartnerPreferences>;
   /** The conversation they are in, which needn't be this one. */
   conversation(): Promise<string>;
-  /** Nothing was put before them since the turn began, or since anything reached it: its last words will be. */
-  untold: boolean;
+  /** What they have had of it so far. */
+  readonly word: Word;
 }
 
 const runs = new Map<string, Promise<PartnerContext>>();
@@ -74,9 +75,9 @@ export function partnerContext(ctx: AgentAssemblyContext): Promise<PartnerContex
 /** The same for what knows only the run's id; undefined for a run that hasn't begun or is over. */
 export const contextOf = (runId: string): Promise<PartnerContext> | undefined => runs.get(runId);
 
-/** Something reached the agent in the middle of what this process is at, which is one run. */
-export async function heardMore(): Promise<void> {
-  for (const run of runs.values()) (await run).untold = true;
+/** Something reached the agent, from the person or from elsewhere, in the middle of what this process is at, which is one run. */
+export async function heardMore(fromPerson: boolean): Promise<void> {
+  for (const run of runs.values()) (await run).word.hear(fromPerson);
 }
 
 export const forgetRun = (runId: string): void => void runs.delete(runId);
@@ -115,7 +116,7 @@ async function open(ctx: AgentAssemblyContext): Promise<PartnerContext> {
     due: dueNow(ctx),
     preferences: () => preferencesNow(client),
     conversation: async () => (await stateNow(client)).threadId,
-    untold: true,
+    word: new Word(),
   };
 }
 

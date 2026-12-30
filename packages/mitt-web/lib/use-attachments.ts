@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { AttachmentError, readAttachment, type Attachment } from "./attachments";
+import { useHeldFiles } from "./update";
 
 export interface Attachments {
   readonly list: ReadonlyArray<Attachment>;
@@ -25,6 +26,7 @@ export function useAttachments(whole: boolean): Attachments {
   const [list, setList] = useState<ReadonlyArray<Attachment>>([]);
   const [reading, setReading] = useState(0);
   const [problems, setProblems] = useState<Attachments["problems"]>([]);
+  useHeldFiles(list.length > 0 || reading > 0);
 
   const attach = useCallback(async (files: ReadonlyArray<File>) => {
     setReading((count) => count + files.length);

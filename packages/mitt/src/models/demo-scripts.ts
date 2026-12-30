@@ -8,6 +8,19 @@ import type { DemoStep, DemoTurn } from "./demo-model.js";
 const say = (text: string): DemoStep => ({ say: text });
 const call = (tool: string, input: Record<string, unknown>): DemoStep => ({ call: tool, input });
 
+let outages = 0;
+
+/** A provider with trouble: at "outage" the run's first request fails and it asks to be left alone for minutes, at "refuse" every one does for good. Asked to go on, it does. */
+function trouble({ text }: DemoTurn): DemoStep | undefined {
+  if (/^refuse\b/i.test(text)) throw Object.assign(new Error("400 This request is refused."), { status: 400 });
+  if (/kind="again"/.test(text)) return say("I went on.");
+  if (!/^outage\b/i.test(text)) return undefined;
+  if (outages++ === 0) throw Object.assign(new Error("503 Overloaded."), { status: 503, headers: new Headers({ "retry-after": "240" }) });
+  return say("It's back.");
+}
+
+const outage = (turn: DemoTurn): DemoStep => trouble(turn) ?? say("All is well.");
+
 /** Fix the off-by-sign bug in src/sum.js, then run the tests (a command that asks). */
 function fixSum({ called, lastResult }: DemoTurn): DemoStep {
   const step = called.length;
@@ -224,7 +237,10 @@ function attached({ text, called, results }: DemoTurn): DemoStep {
  * reminds them, changes what it goes by. It answers what a session asks when it may, asks the person
  * the rest, and has nothing for a brief.
  */
-function partner({ text, called, results, lastResult, context }: DemoTurn): DemoStep {
+function partner(turn: DemoTurn): DemoStep {
+  const { text, called, results, lastResult, context } = turn;
+  const troubled = trouble(turn);
+  if (troubled) return troubled;
   const send = (message: string, session?: string, files?: ReadonlyArray<string>) => call("send_message", { text: message, ...(session ? { session } : {}), ...(files ? { files } : {}) });
   const id = /Session \\*"([\w-]+)/.exec([text, ...results].join("\n"))?.[1];
   const steps = ((): ReadonlyArray<DemoStep> => {
@@ -283,6 +299,9 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
     // Answers without sending it.
     const murmur = /^murmur (.+)/i.exec(text)?.[1];
     if (murmur) return [say(murmur)];
+    // Has nothing to say to it, until it is told that they wait.
+    if (/^nod$/i.test(text)) return [say(NOTHING_TO_TELL)];
+    if (/kind="unanswered"/.test(text)) return [say("Any time.")];
     if (/kind="dead-link"/.test(text)) return [send("It isn't running any more.")];
     return [send("I'm here. What can I do for you?")];
   })();
@@ -290,7 +309,7 @@ function partner({ text, called, results, lastResult, context }: DemoTurn): Demo
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, outage, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

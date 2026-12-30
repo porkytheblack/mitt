@@ -7,6 +7,7 @@ import { Computer } from "@/lib/computer";
 import { EventHub, type HubStatus } from "@/lib/hub";
 import { useEndlessMotion } from "@/lib/motion";
 import { placeOf, samePlace, urlOf, type Place } from "@/lib/routes";
+import { Updated, useUpdateCheck } from "@/lib/update";
 import { Loading, Offline } from "./shell/Splash";
 import { Workbench } from "./Workbench";
 
@@ -23,6 +24,7 @@ export function App() {
   const [place, setPlace] = useState<Place>({ kind: "home" });
   const [hubStatus, setHubStatus] = useState<HubStatus>("connecting");
   const hub = useMemo(() => new EventHub(), []);
+  const updated = useUpdateCheck(hub);
   useEndlessMotion();
 
   // ── Boot ────────────────────────────────────────────────────────────────
@@ -78,7 +80,9 @@ export function App() {
   if (boot.kind === "loading") return <Loading />;
   return (
     <Computer.Provider value={web?.remote}>
-      {boot.kind === "offline" ? <Offline reason={boot.reason} onRetry={() => void load()} /> : <Workbench place={place} navigate={navigate} hub={hub} hubStatus={hubStatus} />}
+      <Updated.Provider value={updated}>
+        {boot.kind === "offline" ? <Offline reason={boot.reason} onRetry={() => void load()} /> : <Workbench place={place} navigate={navigate} hub={hub} hubStatus={hubStatus} />}
+      </Updated.Provider>
     </Computer.Provider>
   );
 }

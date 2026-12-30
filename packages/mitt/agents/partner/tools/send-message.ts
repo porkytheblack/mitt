@@ -28,7 +28,7 @@ export function sendMessageTool(run: PartnerContext, runId: string): AnyTool {
         const dead = await deadAddresses(text);
         if (dead.length) throw new NotSent(`nothing answers at ${dead.join(" or ")}, so your user would open nothing. ${INSTEAD_OF_DEAD}`);
         const files = about && names.length ? await filesOf(about, names, run, runId).catch(notSent) : [];
-        run.untold = false;
+        run.word.tell();
         const asks = about?.approvals.map(({ id, reason }) => ({ id, ...(reason ? { reason } : {}) })) ?? [];
         // What it may allow itself, and nothing has a use for, isn't theirs to be asked.
         const untrusted = (about?.untrusted ?? []).filter(({ reserved, wanted }) => reserved || wanted).map(({ key, kind, title, detail, source }) => ({ key, kind, title, detail, source }));

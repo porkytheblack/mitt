@@ -2,8 +2,9 @@ import { isTurnSuspended, type IGloveRunnable } from "glove-core";
 import type { AgentHandlerContext } from "glove-foundry";
 import type { TurnStatus } from "mitt-daemon/client";
 import { KIT_PROBLEM_EVENT, PROMPT_BLOCKED_EVENT, mittNote, type KitProblemEvent, type PromptBlockedEvent } from "../../src/protocol.js";
-import { admit } from "./admit.js";
+import { takeAgain } from "../../src/again.js";
 import { isPerson } from "../../src/events.js";
+import { admit } from "./admit.js";
 import { sessionStartHooks, stopHooks } from "./hooks.js";
 import { takeMessages } from "./joining.js";
 import { ResultRounds } from "./results.js";
@@ -24,6 +25,7 @@ const STOP_ROUNDS = 3;
  */
 export async function mittRun(agent: IGloveRunnable, ctx: AgentHandlerContext): Promise<unknown> {
   const run = await runContext(ctx);
+  takeAgain(ctx);
   if (beginsTurn(ctx)) {
     sayKitProblem(run);
     // How the checks stand before it, found while the agent reads.
@@ -50,8 +52,9 @@ function sayKitProblem({ kit: { kit, problem }, emit }: RunContext): void {
 
 /**
  * Whether the person's message begins a turn here: the run's own, or one that
- * was sent as the last turn ended and comes as an event. Any other event, an
- * approval's answer say, goes on with a turn that waited.
+ * was sent as the last turn ended and comes as an event. Any other event goes
+ * on with a turn that had begun: an approval's answer with one that waited,
+ * and "try again" with one that was cut off.
  */
 const beginsTurn = ({ eventTurn, events = [] }: AgentHandlerContext): boolean => !eventTurn || events.every(isPerson);
 

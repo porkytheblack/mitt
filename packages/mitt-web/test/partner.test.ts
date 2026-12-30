@@ -51,7 +51,7 @@ test("an answer it only wrote is its message, once the turn that sent nothing is
   assert.deepEqual(seen([user("Which one?"), agent("The red one."), user("Thanks"), agent("Any time.")]), ["said: Which one?", "sent: The red one.", "said: Thanks", "sent: Any time."]);
   assert.deepEqual(seen([user("Which one?"), agent("The red one.")], true), ["said: Which one?"], "there may be more to come");
   assert.deepEqual(seen([user("Look"), agent("I'll look."), calls("1", "mitt_look", {}), answers("1", { status: "success", data: "" }), agent("All is well.")]), ["said: Look", "sent: All is well."]);
-  assert.deepEqual(seen([user("Look"), agent("I'll look."), calls("1", "mitt_look", {}), answers("1", { status: "success", data: "" })]), ["said: Look"]);
+  assert.deepEqual(seen([user("Look"), agent("I'll look."), calls("1", "mitt_look", {}), answers("1", { status: "success", data: "" })]), ["said: Look", "sent: I'll look."], "it is never left at nothing when it wrote something");
 
   const news = [user("Do it"), calls("1", "send_message", { text: "On it." }), answers("1", { status: "success", data: {} }), agent("It has begun.")];
   assert.deepEqual(seen([...news, event("It is done."), agent("It's done.")]), ["said: Do it", "sent: On it.", "sent: It's done."], "an afterword is nobody's, news is");
@@ -62,6 +62,21 @@ test("an answer it only wrote is its message, once the turn that sent nothing is
   assert.deepEqual(seen([user("Hey"), agent("Hey."), note("unanswered"), calls("1", "send_message", { text: "Hello!" }), answers("1", { status: "success", data: {} })]), ["said: Hey", "sent: Hello!"]);
   assert.deepEqual(seen([user("Hey"), note("unanswered"), agent("Hey.")]), ["said: Hey", "sent: Hey."]);
   assert.deepEqual(seen([user("Where?"), agent("At http://localhost:1."), note("dead-link"), agent("It's being started.")]), ["said: Where?", "sent: It's being started."]);
+});
+
+test("what the person says has an answer whenever it wrote one, though it ended with nothing to say", () => {
+  const agent = (text: string) => ({ sender: "agent", text }) as StoredMessage;
+  const event = (source: string, text: string) => user(`<events count="1">\n<event id="e" source="${source}">\n${text}\n</event>\n</events>`);
+  const work = (text: string) => [agent(text), calls("1", "mitt_send", {}), answers("1", { status: "success", data: "" })];
+  const seen = (messages: ReadonlyArray<StoredMessage>) => words(lettersOf(fromTranscript(messages)));
+
+  assert.deepEqual(seen([user("Make it blue"), ...work("On it."), agent("(nothing)")]), ["said: Make it blue", "sent: On it."]);
+  assert.deepEqual(seen([user("Make it blue"), ...work("On it."), agent("It has begun.")]), ["said: Make it blue", "sent: It has begun."], "its last words say it best");
+  assert.deepEqual(seen([user("Blue"), event("daemon:thread", "It is done."), ...work("On it."), agent("(nothing)")]), ["said: Blue", "sent: On it."], "news that came first is no answer");
+  assert.deepEqual(seen([event("foundry:terminal", "They chose blue."), ...work("Blue it is."), agent("(nothing)")]), ["sent: Blue it is."], "a choice is their word too");
+  assert.deepEqual(seen([event("daemon:thread", "It is done."), ...work("Let me look."), agent("(nothing)")]), [], "news they needn't know of stays quiet");
+  assert.deepEqual(seen([user("Thanks"), agent("(nothing)"), user('<mitt-note kind="unanswered">\nThey see no answer.\n</mitt-note>'), agent("Any time.")]), ["said: Thanks", "sent: Any time."]);
+  assert.deepEqual(seen([user("Fix it"), user('<mitt-note kind="again">\nGo on.\n</mitt-note>'), agent("I fixed it."), calls("1", "remind", {}), answers("1", { status: "success", data: {} }), agent("(nothing)")]), ["said: Fix it", "sent: I fixed it."], "to try again is to ask");
 });
 
 test("a message that couldn't be sent, or is still on its way, isn't shown as sent", () => {
@@ -128,6 +143,7 @@ test("while it is busy the page says with what", () => {
   assert.equal(during("mitt_start"), "Giving a session its work");
   assert.equal(during("mitt_start", [answers("1", { status: "success", data: "" })]), "Thinking");
   assert.equal(during("some_tool_of_a_plugin"), "Thinking");
+  assert.equal(doingOf([{ kind: "notice", key: "n", at: "", notice: { kind: "retry", attempt: 1 } }]), "Trying to reach its model again");
   assert.equal(doingOf([]), "Thinking");
 });
 

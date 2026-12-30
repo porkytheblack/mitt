@@ -204,6 +204,8 @@ export function noteLine(note: MittNote): NoticeLine {
     }
     case "hook":
       return { verb: "Hook said", target: first, status: "done", body: note.text };
+    case "again":
+      return { verb: "Went on", target: "where the work was cut off", status: "done", body: note.text };
     case "session-start":
       return { verb: "Session start", target: first, status: "done", body: note.text };
     default:

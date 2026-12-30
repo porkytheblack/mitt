@@ -4,10 +4,12 @@ import { noticeOf } from "../notices.js";
 import {
   ASK_EVENT,
   CHECKS_EVENT,
+  MODEL_WAIT_EVENT,
   RESULTS_EVENT,
   REVIEW_EVENT,
   type AskEvent,
   type ChecksEvent,
+  type ModelWaitEvent,
   type ResultsEvent,
   type ReviewEvent,
 } from "../protocol.js";
@@ -40,6 +42,8 @@ export interface EventHandlers {
   onResults?(results: ResultsEvent): void;
   /** The model's provider failed a request and Mitt sends it again; what that attempt wrote is dropped. */
   onRetry?(attempt: number, error?: string): void;
+  /** The model can't be reached and the turn waits for it; without a trouble, it is back. */
+  onWait?(wait: ModelWaitEvent): void;
   /** Auto mode's reviewer decided a call: it ran, or it goes to the person. */
   onReview?(review: ReviewEvent): void;
   /** A call went to the person; `allow` holds the command patterns they could always allow in the project. */
@@ -87,6 +91,9 @@ export class TurnEvents {
         });
         break;
       }
+      case MODEL_WAIT_EVENT:
+        handlers.onWait?.(data);
+        break;
       case REVIEW_EVENT:
         handlers.onReview?.(data as unknown as ReviewEvent);
         break;

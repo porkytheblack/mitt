@@ -1,9 +1,11 @@
 import type { TurnHandlers, TurnResult } from "../client/turn.js";
-import { describeFailure, describeSandbox, dim, print, printChecks, printProgress, printResults, printReview, printToolEnd, printToolStart, red, yellow } from "./terminal.js";
+import type { ModelTrouble } from "../protocol.js";
+import { describeFailure, describeSandbox, describeWait, dim, print, printChecks, printProgress, printResults, printReview, printToolEnd, printToolStart, red, yellow } from "./terminal.js";
 
 /** Prints a turn as it happens: the reply as it streams, each tool call, and what Mitt itself did. */
 export function printingHandlers(onApproval: TurnHandlers["onApproval"]): TurnHandlers {
   let atLineStart = true;
+  let waitsFor: ModelTrouble | undefined;
   const newline = () => {
     if (!atLineStart) print("\n");
     atLineStart = true;
@@ -37,6 +39,14 @@ export function printingHandlers(onApproval: TurnHandlers["onApproval"]): TurnHa
     onRetry(attempt, error) {
       newline();
       print(`${dim(`(the model's request failed${error ? `: ${error}` : ""}; trying again, attempt ${attempt})`)}\n`);
+    },
+    onWait({ trouble }) {
+      // Said once: it is one wait, however many tries it takes.
+      if (trouble && trouble !== waitsFor) {
+        newline();
+        print(`${dim(`(${describeWait(trouble)})`)}\n`);
+      }
+      waitsFor = trouble;
     },
     onSandbox(sandbox) {
       const what = describeSandbox(sandbox);

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import type { WaitingApproval } from "mitt-daemon/client";
 import type { CommandInfo } from "mitt-daemon/plugins/commands";
 import type { ToolEnd } from "../src/client/turn-events.js";
-import type { AskEvent, ChecksEvent, ReviewEvent } from "../src/protocol.js";
+import { AGAIN_NOTE, AGAIN_SOURCE, mittNote, type AskEvent, type ChecksEvent, type ModelWaitEvent, type ReviewEvent } from "../src/protocol.js";
 import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { stage } from "./fixtures/stage.js";
 
@@ -289,6 +289,33 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 500));
     const leftover = execFileSync("bash", ["-c", "pgrep -af '[s]leep 30 && touch slept.txt' || true"], { encoding: "utf8" }).trim();
     assert.equal(leftover, "", "no process from the command is left running");
+  });
+
+  await check("a turn waits for a model that is away until it is asked to try, and one that failed goes on where it was", async () => {
+    const session = await mitt.newSession();
+    const again = () => mitt.daemon.foundry.emitEvent({ agentId: mitt.id, conversationId: session.id }, { id: `again-${Date.now()}`, source: AGAIN_SOURCE, content: mittNote(AGAIN_NOTE, "Try again.") }, { whenIdle: "wake" });
+    const waits: ModelWaitEvent[] = [];
+    // The provider asks for four minutes.
+    const result = await turn(session, "outage", "build", "outage", {
+      onWait: (wait) => {
+        waits.push(wait);
+        if (wait.trouble) void again();
+      },
+    });
+    assert.equal(result.text, "It's back.", result.error);
+    assert.deepEqual(waits, [{ trouble: "busy", delayMs: 240_000, error: "503 Overloaded." }, {}]);
+    assert.match((await turn(session, "refuse", "build", "outage")).error ?? "", /refused/);
+    // An event has no context to name the script in, so the daemon is started with it.
+    process.env.MITT_DEMO_SCRIPT = "outage";
+    await restart();
+    const { runId } = await again();
+    let went = await mitt.daemon.foundry.getRun(runId!);
+    for (; ["pending", "running"].includes(went.status); went = await mitt.daemon.foundry.getRun(runId!)) await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(went.status, "completed", went.error);
+    delete process.env.MITT_DEMO_SCRIPT;
+    await restart();
+    const { messages } = await mitt.daemon.foundry.conversationTranscript(mitt.id, session.id);
+    assert.match(messages.slice(-2).map(({ text }) => text).join("\n"), /^<mitt-note kind="again">\nYour last turn was cut off[^]*I went on\.$/);
   });
 
   await check("one command of a turn can be stopped while the turn goes on, and what it leaves running goes on until it is put away", async () => {

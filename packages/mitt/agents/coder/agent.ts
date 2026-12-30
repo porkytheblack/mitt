@@ -1,7 +1,9 @@
 import { useReadSkill } from "glove-core";
 import { defineAgent } from "glove-foundry";
+import { patienceOf } from "../../src/again.js";
 import { demoOf } from "../../src/models/demo.js";
 import { DEFAULT_COMPACT_AT, contextBudget, mittModel } from "../../src/models/index.js";
+import { PatientModel } from "../../src/models/patience.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { lookForNeeds } from "../../src/project/kits/needs.js";
 import { mcpAllowed } from "../../src/project/plugins.js";
@@ -44,13 +46,14 @@ export default defineAgent({
   model: async (_agent, ctx) => {
     const run = await runContext(ctx);
     const demo = demoOf(ctx.request.context);
+    const patience = patienceOf(ctx.runId, ctx.controls.emit);
     if (demo) {
       meterConversation(ctx.conversationId, { model: `demo/${demo}`, cachedInInput: true });
-      return mittModel(run.config, demo);
+      return new PatientModel(mittModel(run.config, demo), patience);
     }
     const session = await sessionModel(run.config, await run.live.get(), ctx.controls.signal);
     meterConversation(ctx.conversationId, { model: session.id, cachedInInput: cachedInInput(session.provider) });
-    return mittModel(run.config, undefined, { model: session.id, thinking: session.thinking, info: session.info });
+    return new PatientModel(mittModel(run.config, undefined, { model: session.id, thinking: session.thinking, info: session.info }), patience);
   },
   systemPrompt: async (_agent, ctx) => {
     const run = await runContext(ctx);

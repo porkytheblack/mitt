@@ -1,6 +1,5 @@
-import type { AgentEvent, IGloveRunnable } from "glove-core";
+import type { AgentEvent } from "glove-core";
 import { OPEN_TERMINAL_TOOL } from "../../src/protocol.js";
-import type { PartnerContext } from "./run-context.js";
 
 /*
  * What it shows the person besides words: options to choose from, a form, a
@@ -13,13 +12,3 @@ export const TERMINAL_TOOLS = [OPEN_TERMINAL_TOOL, "glove_terminal_update", "glo
 
 /** The person answered one, or tapped something on it: their word as much as a message is. */
 export const isTap = ({ source }: AgentEvent): boolean => source === "foundry:terminal";
-
-/** One that is open is in front of the person, as a message is. */
-export function countOpened(agent: IGloveRunnable, run: PartnerContext): void {
-  agent.addSubscriber({
-    async record(type, data) {
-      const { tool_name: tool, result } = data as { readonly tool_name?: string; readonly result?: { readonly status?: string } };
-      if (type === "tool_use_result" && tool === OPEN_TERMINAL_TOOL && result?.status === "success") run.untold = false;
-    },
-  });
-}

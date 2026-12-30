@@ -9,6 +9,7 @@ import { suggestedBy } from "@/lib/suggested-server";
 import { useNow } from "@/lib/time";
 import { isWaiting, turns, type Block, type Item, type NoticeItem, type Turn } from "@/lib/timeline";
 import type { Session, TurnRecord } from "@/lib/types";
+import type { ModelWait } from "@/lib/waits";
 import { Arrive } from "../motion";
 import { ResultCard } from "../results/ResultCard";
 import { SuggestedServerCard } from "../servers/SuggestedServer";
@@ -16,6 +17,8 @@ import { Tile } from "../ui/Icon";
 import { TurnChanges } from "./Changes";
 import { CopyButton } from "./Code";
 import { Markdown } from "./Markdown";
+import { ModelWaits } from "./ModelWaits";
+import { Note } from "./Note";
 import { NoticeRow } from "./Notice";
 import { Said } from "./Said";
 import { ExploreRow, Row, ToolRow, toolStatus } from "./Tool";
@@ -74,7 +77,7 @@ function grouped(blocks: ReadonlyArray<Block>): Group[] {
   return groups;
 }
 
-function BlockView({ block, running }: { block: Block; running: boolean }) {
+function BlockView({ block, running, onAgain }: { block: Block; running: boolean; onAgain: () => void }) {
   if (block.kind === "explore") return <ExploreRow tools={block.tools} sessionRunning={running} />;
   const item = block.item;
   switch (item.kind) {
@@ -100,11 +103,7 @@ function BlockView({ block, running }: { block: Block; running: boolean }) {
         </Row>
       );
     case "note":
-      return (
-        <p className="note" data-tone={item.tone}>
-          {item.text}
-        </p>
-      );
+      return <Note item={item} onAgain={onAgain} />;
     case "notice":
       return <NoticeRow line={noticeLine(item.notice)} />;
     case "mitt-note":
@@ -160,19 +159,25 @@ function busy(turn: Turn, running: boolean): boolean {
   return false;
 }
 
-/** Between one thing and the next: thinking, with how long the work has taken. */
-function Working({ since }: { since: number | undefined }) {
+/** Between one thing and the next: thinking, with how long the work has taken, or what keeps it from its model. */
+function Working({ since, wait, onAgain }: { since: number | undefined; wait: ModelWait | undefined; onAgain: () => void }) {
   const [mounted] = useState(() => Date.now());
   const now = useNow(1000);
   return (
-    <div className="working" role="status">
+    <div className="working" role={wait ? undefined : "status"}>
       <span className="working-dots" aria-hidden>
         <i />
         <i />
         <i />
       </span>
-      <span>Working</span>
-      <span className="working-time">{elapsed(new Date(since ?? mounted).toISOString(), now)}</span>
+      {wait ? (
+        <ModelWaits wait={wait} onTryNow={onAgain} />
+      ) : (
+        <>
+          <span>Working</span>
+          <span className="working-time">{elapsed(new Date(since ?? mounted).toISOString(), now)}</span>
+        </>
+      )}
     </div>
   );
 }
@@ -181,12 +186,17 @@ export function Thread({
   items,
   running,
   waiting,
+  wait,
+  onAgain,
   sentFrom,
   footers,
 }: {
   items: ReadonlyArray<Item>;
   running: boolean;
   waiting: boolean;
+  wait: ModelWait | undefined;
+  /** Tries again: now, if it waits for its model, or where it was cut off. */
+  onAgain: () => void;
   /** Where on the screen the last message was written: it comes up from there. */
   sentFrom: DOMRect | undefined;
   footers?: RunFooters;
@@ -230,7 +240,7 @@ export function Thread({
                   group.kind === "rows" ? (
                     <div className="rows" key={group.key}>
                       {group.blocks.map((block) => (
-                        <BlockView key={block.key} block={block} running={going} />
+                        <BlockView key={block.key} block={block} running={going} onAgain={onAgain} />
                       ))}
                     </div>
                   ) : group.kind === "results" ? (
@@ -240,11 +250,11 @@ export function Thread({
                       ))}
                     </div>
                   ) : (
-                    <BlockView key={group.key} block={group.block} running={going} />
+                    <BlockView key={group.key} block={group.block} running={going} onAgain={onAgain} />
                   ),
                 )}
                 <Footers after={after} footers={footers} />
-                {live && running && !waiting && !busy(turn, running) ? <Working since={since} /> : null}
+                {live && running && (wait || (!waiting && !busy(turn, running))) ? <Working since={since} wait={wait} onAgain={onAgain} /> : null}
               </div>
             ) : null}
           </section>

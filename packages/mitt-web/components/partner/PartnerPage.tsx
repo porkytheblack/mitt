@@ -8,12 +8,15 @@ import { doingOf, workingFor, type Partner, type PartnerView } from "@/lib/partn
 import { titleOf, type Output } from "@/lib/results";
 import type { LetterTrust } from "@/lib/trust";
 import { useDrop } from "@/lib/use-drop";
+import type { PageAction } from "@/lib/suggestions";
 import type { Spot } from "@/lib/writing";
+import { ModelWaits } from "../chat/ModelWaits";
 import { Latest } from "../dock/Latest";
 import { MITT_IN_SESSION, MittStage, mittScale, type MittHandle } from "../mitt/MittStage";
 import { Swap, Unfold } from "../motion";
 import { ResultWhole } from "../panel/ResultsApp";
 import { Nothing } from "../settings/parts";
+import { Connection } from "../shell/Connection";
 import { Icon } from "../ui/Icon";
 import { Tray, useTray } from "../ui/Tray";
 import { Conversations, NewConversation } from "./Conversations";
@@ -36,6 +39,8 @@ interface PartnerPageProps extends LetterSessions {
   readonly works: boolean;
   /** Whether the glove is on the page. */
   readonly glove: boolean;
+  /** What a `/name` does here. */
+  readonly actions: ReadonlyArray<PageAction>;
   /** The daemon can take any file as it is. */
   readonly anyFile: boolean;
   readonly onMenu: () => void;
@@ -49,8 +54,8 @@ export function PartnerPage(props: PartnerPageProps) {
 }
 
 /** As with anybody they write to. */
-function Conversation({ partner, view, sides, box, trust, hub, works, glove, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
-  const { threadId = "", letters, state, loading, open, send, stop, terminals } = partner;
+function Conversation({ partner, view, sides, box, trust, hub, works, glove, actions, anyFile, onMenu, onSettings, ...sessions }: PartnerPageProps & { view: PartnerView }) {
+  const { threadId = "", letters, state, loading, open, send, stop, again, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow(threadId);
   const dock = useRef<HTMLDivElement>(null);
@@ -109,11 +114,7 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, any
         {sides}
         <Conversations partner={partner} view={view} />
         <span className="spacer" />
-        {hub === "retrying" ? (
-          <span className="pill" data-tone="sun" role="status">
-            Reconnecting…
-          </span>
-        ) : null}
+        <Connection hub={hub} />
         {/* One in which nothing was said yet is as new as it gets. An older daemon has no others. */}
         {view.threads && letters.length > 0 ? (
           <NewConversation
@@ -135,7 +136,7 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, any
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
             {letters.map((letter) => (
-              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} {...sessions} />
+              <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} onAgain={again} {...sessions} />
             ))}
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (
@@ -143,13 +144,13 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, any
               ))}
             </Unfold>
             <Unfold open={running}>
-              <p className="letter-doing" role="status">
+              <p className="letter-doing" role={state.wait ? undefined : "status"}>
                 <span className="working-dots" aria-hidden>
                   <i />
                   <i />
                   <i />
                 </span>
-                <Swap>{doingOf(items)}</Swap>
+                {state.wait ? <ModelWaits wait={state.wait} onTryNow={again} /> : <Swap>{doingOf(items)}</Swap>}
               </p>
             </Unfold>
           </div>
@@ -173,6 +174,7 @@ function Conversation({ partner, view, sides, box, trust, hub, works, glove, any
               draft={threadId}
               name={view.name}
               busy={running}
+              actions={actions}
               anyFile={anyFile}
               onSend={(text, attachments) => {
                 sentFrom.current = dock.current?.getBoundingClientRect();

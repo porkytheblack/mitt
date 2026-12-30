@@ -5,12 +5,14 @@ import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import type { IGloveRunnable } from "glove-core";
 import type { ThreadState } from "mitt-daemon/client";
 import type { Delivery, Output } from "mitt-daemon/plugins/outputs";
 import { deadAddresses } from "../agents/partner/addresses.js";
 import type { PartnerContext } from "../agents/partner/run-context.js";
 import { sendMessageTool } from "../agents/partner/tools/send-message.js";
-import type { SentMessage } from "../src/protocol.js";
+import { Word } from "../agents/partner/word.js";
+import { OPEN_TERMINAL_TOOL, type SentMessage } from "../src/protocol.js";
 
 /* What the person's agent sends them: the thing itself, and no link that leads nowhere. */
 
@@ -34,7 +36,7 @@ function sending(untrusted?: ThreadState["untrusted"]) {
       return { output: { id: "r1", name: params.source ?? "session", version: 1 } as Output };
     },
   };
-  const run = { daemon, untold: true } as unknown as PartnerContext;
+  const run = { daemon, word: new Word() } as unknown as PartnerContext;
   const tool = sendMessageTool(run, "run-1");
   const send = async (text: string, files: string[] = []) => {
     const { status, message, data } = await tool.do({ text, session: "s1", files }, undefined as never, undefined as never);
@@ -60,7 +62,7 @@ test("a link to this computer goes only when something answers there", async () 
   const refused = await send(`It runs at http://localhost:${shut}.`);
   assert.equal(refused.status, "error");
   assert.ok(refused.message!.startsWith(`It wasn't sent: nothing answers at http://localhost:${shut}, `), refused.message);
-  assert.ok(run.untold, "they still wait to hear");
+  assert.ok(run.word.untold, "they still wait to hear");
   assert.equal((await send(`It runs at http://localhost:${open}/shop, see [here](http://127.0.0.1:${open}).`)).status, "success");
   assert.deepEqual(
     await deadAddresses(`http://127.0.0.1:${shut}/a http://127.0.0.1:${shut}/b http://localhost:99999 https://localhost.example.com http://localhost-shop.example http://example.com:${shut}`),
@@ -84,4 +86,27 @@ test("a message brings along what the session went without, unless its agent may
   const { data } = await send("It's done.");
   assert.deepEqual(data?.untrusted, [{ key: "wanted", ...item }, { key: "hooks", ...item }]);
   assert.equal((await sending().send("It's done.")).data?.untrusted, undefined);
+});
+
+test("the person waits from what they say until there is something they will see", async () => {
+  const word = new Word();
+  const hears: Array<(type: string, data: unknown) => Promise<void>> = [];
+  word.follow({ addSubscriber: ({ record }: { record: (typeof hears)[number] }) => void hears.push(record) } as unknown as IGloveRunnable);
+  const write = async (text: string) => hears[0]!("model_response_complete", { text });
+
+  word.hear(false);
+  assert.deepEqual([word.untold, word.owed], [true, false], "news needs no answer");
+  word.hear(true);
+  for (const text of ["(nothing)", "Nothing.", " ", ""]) await write(text);
+  await hears[0]!("compaction_start", {});
+  await write("They said hello, and wait.");
+  await hears[0]!("compaction_end", {});
+  await hears[0]!("tool_use_result", { tool_name: OPEN_TERMINAL_TOOL, result: { status: "error" } });
+  word.hear(false);
+  assert.ok(word.owed, "none of these is an answer");
+  await write("On it.");
+  assert.deepEqual([word.untold, word.owed], [true, false]);
+  word.hear(true);
+  await hears[0]!("tool_use_result", { tool_name: OPEN_TERMINAL_TOOL, result: { status: "success" } });
+  assert.deepEqual([word.untold, word.owed], [false, false]);
 });

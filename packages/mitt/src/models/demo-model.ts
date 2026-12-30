@@ -61,6 +61,7 @@ async function stream(message: Message, notify?: NotifySubscribersFunction): Pro
     await new Promise((resolve) => setTimeout(resolve, 15));
   }
   for (const call of message.tool_calls ?? []) await notify("tool_use", { id: call.id ?? call.tool_name, name: call.tool_name, input: call.input_args });
+  await notify("model_response_complete", { text: message.text, tool_calls: message.tool_calls });
 }
 
 /** The event inside an inbound <transmission> message. */

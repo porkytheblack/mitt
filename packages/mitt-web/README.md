@@ -55,6 +55,8 @@ pnpm typecheck && pnpm lint && pnpm test
 - **What runs can be seen and stopped.** Commands and subagents of the turn, and what a session left running after it, are in the strip over the message box and under Tasks, each with its Stop (`lib/commands.ts`, `components/panel/Going.tsx`).
 - **You don't wait for a download.** A repository that isn't on this computer yet is copied while you write. What you send stays in line until it is there, and goes back to the box when you give the copy up (`lib/start.ts`, `lib/repositories.ts`).
 - **What you wrote isn't lost.** A message sent while the agent works is only an outline until the agent has read it (`lib/waiting.ts`). If the work is stopped first, the daemon goes away, or the message can't be sent, it goes back to the box with its files. One that a hook of yours refuses stays in the thread with the reason.
+- **A wait says what for.** When the model can't be reached, the busy line says what is in the way and when it is tried next, with **Try now**. Work that was cut off says why at the end of the thread, with **Try again** (`lib/waits.ts`).
+- **It keeps up with updates.** A page that is open while Mitt is updated goes on as it was. It says so at the top, and loads itself again once it is out of sight, unless a tray, the settings or a file you attached would be lost by it (`lib/update.ts`).
 - **It rests when you do.** The glove naps after a while, the sky stands still while you use another window, and nothing moves in a hidden tab.
 - **It costs little to leave open.** Chrome restyles the page sixty times a second for an animation that never ends, so ours are written `infinite paused` and `useEndlessMotion` moves them on ten times a second. A test holds the stylesheets to it.
 - **It works without the movement.** With reduced motion everything still happens, at once, and the glove holds the frame that says it best.
@@ -120,7 +122,7 @@ It is one journey without an end. No scene begins again: what comes next is made
 | **Small worlds** | One little planet after the other, of books, of cheese, of clocks, each with somebody living on it | Something grows for every file changed |
 | **The works** | A house full of machines for marbles, hall after hall, playing along | Every step lets a marble go |
 
-- **It comes when nobody is there.** After a minute without a touch while the agent works, or at once with `/saver`. In the chat with your agent that includes the sessions it gave work to. Sent away, it stays away for 10 minutes. Started by hand it also takes the browser's full screen and keeps the display awake.
+- **It comes when nobody is there.** After a minute without a touch while the agent works, or at once with `/saver`, which the chat with your agent takes too. There, the sessions it gave work to count as its work. Sent away, it stays away for 10 minutes. Started by hand it also takes the browser's full screen and keeps the display awake.
 - **A question comes to the middle.** The scene goes dim, the glove leaves it to stand on the card, and <kbd>Y</kbd>, <kbd>N</kbd> and <kbd>A</kbd> answer as they do over the message box. A question of any other session comes up too, with its name.
 - **It ends when the work does**, once it has said how that went. <kbd>Esc</kbd> ends it before, and never stops the work or answers a question. With no question up, any other key does the same.
 - **Arrows go on to another scene, or back, <kbd>M</kbd> is for the music.** Moving the pointer shows what the work is at. The glove can be pressed.

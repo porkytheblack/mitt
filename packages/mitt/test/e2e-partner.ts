@@ -16,7 +16,7 @@ import type { ThreadState } from "mitt-daemon/client";
 import type { SignInState } from "mitt-daemon/plugins/mcp";
 import { fakeService } from "../../mitt-daemon/test/fixtures/fake-service.js";
 import { FolderHost } from "../../mitt-daemon/test/fixtures/folder-host.js";
-import { OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL, asPerson, type SentMessage, type SuggestedServer } from "../src/protocol.js";
+import { AGAIN_NOTE, AGAIN_SOURCE, MODEL_WAIT_EVENT, OPEN_TERMINAL_TOOL, PARTNER, SEND_MESSAGE_TOOL, SUGGEST_SERVER_TOOL, asPerson, mittNote, type ModelWaitEvent, type SentMessage, type SuggestedServer } from "../src/protocol.js";
 import type { SignInAnswer } from "../src/setup/accounts.js";
 import type { SuggestionView } from "../src/setup/types.js";
 import { fakeRegistry } from "./fixtures/fake-registry.js";
@@ -97,6 +97,12 @@ async function opened(): Promise<{ readonly id: string; readonly url: string }> 
   assert.equal(result?.status, "success", JSON.stringify(result));
   return (result!.renderData as { terminal: { id: string; url: string } }).terminal;
 }
+/** What a turn ended with. */
+async function reply(run: Awaited<ReturnType<typeof say>>): Promise<unknown> {
+  const { status, output, error } = await run.wait({ timeoutMs: 40_000 });
+  assert.equal(status, "completed", error);
+  return (output as { value?: unknown }).value;
+}
 /** Has it put a bus before the person, whose button gives `value`. */
 const offers = (value: string) =>
   say(`let me choose: ${JSON.stringify({ title: "Which bus?", tabs: [{ id: "early", label: "6:30 departure", buttons: [{ id: "pick", label: "Pick this one", value }] }, { id: "late", label: "8:00 departure", buttons: [{ id: "pick", label: "Pick this one", value: "KQ-0800" }] }] })}`);
@@ -136,6 +142,38 @@ try {
     const again = await turn("murmur It runs at http://localhost:1.");
     assert.match(again[1]!.text, /kind="dead-link"[^]*nothing answers at http:\/\/localhost:1\. mitt_look/);
     assert.deepEqual(texts((await sent()).slice(before)), ["It isn't running any more."]);
+  });
+
+  await check("what the person writes gets an answer, also when it first has nothing to say", async () => {
+    const run = await say("nod");
+    assert.equal(await reply(run), "Any time.");
+    const { messages } = await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 });
+    const all = messages.map(({ text }) => text);
+    const turn = all.slice(all.lastIndexOf("nod"));
+    assert.equal(turn.length, 4, JSON.stringify(turn));
+    assert.match(turn[2]!, /kind="unanswered"/);
+  });
+
+  await check("a turn waits for a model that is away, tries at once when asked to, and goes on where one was cut off", async () => {
+    const again = () => client.foundry.emitEvent({ agentId: PARTNER, conversationId: threadId }, { id: `again-${Date.now()}`, source: AGAIN_SOURCE, content: mittNote(AGAIN_NOTE, "Try again.") }, { whenIdle: "wake" });
+    const waits = async (runId: string) => {
+      const events = await fetch(`${daemon.url}/v1/runs/${runId}/events`, { headers: { authorization: `Bearer ${daemon.token}` } });
+      return ((await events.json()) as Array<{ type: string; data: ModelWaitEvent }>).flatMap(({ type, data }) => (type === `agent.${MODEL_WAIT_EVENT}` ? [data] : []));
+    };
+    // The provider asks for four minutes.
+    const run = await say("outage");
+    await until("the wait", async () => (await waits(run.id)).length === 1);
+    const told = await again();
+    assert.equal(await reply(run), "It's back.");
+    assert.ok(told.runId === undefined || told.runId === run.id, "it is told to the turn that waits");
+    assert.deepEqual(await waits(run.id), [{ trouble: "busy", delayMs: 240_000, error: "503 Overloaded." }, {}]);
+    await idle();
+    const refused = await say("refuse");
+    await assert.rejects(reply(refused), /refused/);
+    await idle();
+    const { runId } = await again();
+    await until("the turn that goes on", async () => (await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 })).messages.at(-1)?.text === "I went on.");
+    assert.ok(runId, "no turn was under way, so one began");
   });
 
   await check("what it opens for the person needs no words beside it, and it goes on with what they choose", async () => {

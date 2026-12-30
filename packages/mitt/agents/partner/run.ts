@@ -1,29 +1,45 @@
 import type { IGloveRunnable } from "glove-core";
 import type { AgentHandlerContext } from "glove-foundry";
+import { takeAgain } from "../../src/again.js";
+import { isAgain, isPerson } from "../../src/events.js";
 import { shownIn } from "../../src/partner/clock.js";
-import { DEAD_LINK_NOTE, mittNote } from "../../src/protocol.js";
+import { DEAD_LINK_NOTE, UNANSWERED_NOTE, mittNote } from "../../src/protocol.js";
 import { INSTEAD_OF_DEAD, deadAddresses } from "./addresses.js";
 import { BRIEF, isBriefHere } from "./brief.js";
 import { contextOf, forgetRun, type PartnerContext } from "./run-context.js";
-import { countOpened } from "./terminals.js";
+import { isTap } from "./terminals.js";
 
 /**
  * One turn: begun by the person, by the clock, or by news of a session. What
- * it says last reaches the person when it sent and opened nothing for them:
- * it is sent back once if that has a link that leads nowhere.
+ * it says last reaches the person when it sent and opened nothing for them.
+ * It is sent back once if that has a link that leads nowhere, and once if the
+ * person said something and would see no answer.
  */
 export async function partnerRun(agent: IGloveRunnable, ctx: AgentHandlerContext): Promise<unknown> {
   // The tools were made with it, so it is there.
   const run = (await contextOf(ctx.runId))!;
-  countOpened(agent, run);
+  const { word } = run;
+  takeAgain(ctx);
+  word.follow(agent);
+  if (isFromPerson(ctx)) word.hear(true);
+  const sendBack = (kind: string, why: string) => lastWords(ctx.defaultRun(mittNote(kind, why), { from: "host" }));
   try {
-    const result = await begin(run, ctx);
-    const dead = run.untold ? await deadAddresses(result ?? "") : [];
-    return dead.length ? await ctx.defaultRun(mittNote(DEAD_LINK_NOTE, `Your user hasn't got what you said last: nothing answers at ${dead.join(" or ")}. ${INSTEAD_OF_DEAD} Then tell them.`), { from: "host" }) : result;
+    let result = await begin(run, ctx);
+    const dead = word.untold ? await deadAddresses(result ?? "") : [];
+    if (dead.length) {
+      // It had something for them, which they don't get like this.
+      word.hear(true);
+      result = await sendBack(DEAD_LINK_NOTE, `Your user hasn't got what you said last: nothing answers at ${dead.join(" or ")}. ${INSTEAD_OF_DEAD} Then tell them.`);
+    }
+    return word.owed ? await sendBack(UNANSWERED_NOTE, "Your user wrote to you and sees no answer. Give them one, however short.") : result;
   } finally {
     forgetRun(ctx.runId);
   }
 }
+
+/** Whether the person began it: by a message, by one that came too late for the turn before, on a terminal, or by asking to try again. */
+const isFromPerson = ({ eventTurn, events = [], request: { source } }: AgentHandlerContext): boolean =>
+  eventTurn ? events.some((event) => isPerson(event) || isTap(event) || isAgain(event)) : (source?.kind ?? "direct") === "direct";
 
 /** Runs the turn, and gives back what it said last. */
 async function begin(run: PartnerContext, ctx: AgentHandlerContext): Promise<string | null> {

@@ -9,6 +9,7 @@ import { Gauge, SpendTray, type Context } from "../trays/SpendTray";
 import { Icon } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { useTray } from "../ui/Tray";
+import { Connection } from "./Connection";
 
 /** A session's title. Double-click it, or ask from a menu, to change it in place. */
 function Title({ title, onRename, asked }: { title: string; onRename: ((title: string) => void) | undefined; asked: number }) {
@@ -108,11 +109,7 @@ export function TopBar({ sides, title, driver, onRename, renameAsked, menu, cont
       ) : null}
       {menu.length ? <Menu label="Session actions" items={menu} width={250} /> : null}
       <span className="spacer" />
-      {hub === "retrying" ? (
-        <span className="pill" data-tone="sun" role="status">
-          Reconnecting…
-        </span>
-      ) : null}
+      <Connection hub={hub} />
       <Spend context={context} usage={usage} />
       {onPanel ? (
         <button type="button" className="icon-button panel-button" onClick={onPanel} title="Session details (⌘.)" aria-label="Show or hide session details">

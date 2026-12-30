@@ -141,6 +141,20 @@ A reply may hold up to the model's output limit from its list, capped at 32,768 
 
 After each turn the terminal prints the session's tokens and what they cost at list price; `/cost` breaks it down by model. The web shows it in the session's header, with the breakdown on hover. Mitt keeps a ledger in each session's transcript: requests, input read in full, input read from and written to the provider's cache, and output, by model. Compaction doesn't reset it. A model with no known price is counted but not priced, and named as such.
 
+### When the model can't be reached
+
+A turn waits for its model and tries again, after a second at first and then twice as long each time, up to a minute.
+
+| What is in the way | How long it tries |
+|---|---|
+| this computer has no network | until it has one, and then it goes on at once. A turn ends after four hours in any case |
+| the provider can't be found, though there is a network | about two hours |
+| the provider is busy (429, 503, 529) or fails (408 and other 5xx, a connection that is refused or breaks off) | ten times, about five minutes. A provider that says when to come back is asked again then, after five minutes at most |
+
+A wrong key, a refused request or an account without credit isn't tried again: you are told at once. After the computer slept for a moment, the waits begin again from a second, and a request that was on its way is sent anew. A longer sleep, of more than about 15 seconds, cuts a turn off.
+
+The web and the terminal say what a turn waits for. In the web you see when it tries next, and **Try now** doesn't wait for that. A turn that was cut off, since the provider went on failing, Mitt was stopped or the computer slept, says why at the end of the thread, also when you open it later. **Try again** has it go on from there, without doing again what is done. In the terminal, ask it to continue.
+
 ## Configure
 
 `mitt.json` at the project root, laid over `~/.config/mitt/config.json`:
@@ -798,7 +812,7 @@ The plugins (`mitt-daemon/plugins/*`) are the daemon's, not the agent's:
 
 The coder sees them only through a small host interface (`agents/coder/host.ts`): a turn started, files changed, a turn ended, MCP tools, results. Run without the daemon (as Foundry's own `glove foundry dev` would), every one of those is a no-op and MCP servers start in the run, so the definition stays a plain Foundry agent. A plugin is an object with optional hooks (`provision`, `trustItems`, `onTurnStart`, `onFilesChanged`, `onTurnEnd`) and named methods; see the daemon's README.
 
-The person's own agent is one of the daemon's **standing agents**: an instance without a project, with a thread for each conversation. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells the thread that gave a session work when it is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. In a turn that sent and opened nothing, its last words are its message, unless they are `(nothing)`. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
+The person's own agent is one of the daemon's **standing agents**: an instance without a project, with a thread for each conversation. It drives sessions with the tools that `mitt mcp --approve` gives other agents, except that it doesn't wait: the daemon tells the thread that gave a session work when it is done or needs someone. Its messages to you are its calls of `send_message`, which a client picks out of the transcript, with the results and the approvals that go with each. In a turn that sent and opened nothing, its last words are its message, unless they are `(nothing)`. What you write is always answered: when a turn ends with nothing you would see, the agent is sent back once for an answer. What it goes by is on its instance, what it remembers in `memory.sqlite` in Mitt's data, and its reminders are Foundry's schedules.
 
 ### What clients can call
 
