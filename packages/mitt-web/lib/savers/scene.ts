@@ -38,6 +38,8 @@ export interface Show {
   readonly glove: { readonly x: number; readonly y: number };
   /** The person pressed the glove. */
   poke(): void;
+  /** Where one sits in something: how much of one's seat there is, 0 to 1. One gets out of it to go elsewhere. */
+  seat?(share: number): void;
 }
 
 export interface Size {

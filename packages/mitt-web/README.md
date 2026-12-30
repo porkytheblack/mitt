@@ -112,6 +112,8 @@ It is one journey without an end. No scene begins again: what comes next is made
 | Scene | What is to be seen | What the work does |
 | --- | --- | --- |
 | **The long way round** | A steam train through fifteen countries, over viaducts, through tunnels cut open, up into the clouds | The whistle goes for every step |
+| **Are we there yet** | A road trip from the driver's seat, along the sea and under it, over the pass, through a city in the rain and a giant's garden, with the wipers in time | Every step is a mile on the clock, and every file changed a card behind the visor |
+| **Above it all** | From the seat of an open airplane: islands, alps, a sea of cloud and a land that somebody sewed, through rings of stars and right through a cloud | A balloon goes up for every step, and a pin into the map for every file changed |
 | **Rain on the roofs** | A walk over the roofs of a city that has no edge, through rain, snow and clear nights | Somebody puts a lamp on for every step |
 | **Down there** | A yellow submarine over reefs, wrecks and towns, under ice, and where the fish bring their own lamps | A light more swims along for every step |
 | **The long build** | A tower up through storms, islands, stars and a sea that hangs in the air, and no roof in sight | Every file changed is another floor |
@@ -125,7 +127,7 @@ It is one journey without an end. No scene begins again: what comes next is made
 
 Settings → Appearance says when one comes on, whether it stays in one scene or goes on through all of them, and when it plays.
 
-A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/pieces.ts` makes what is ahead from its number, so that nothing is kept and nothing comes round, and `lib/savers/passage.ts` with `between.ts` is what lies between two scenes. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
+A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/pieces.ts` makes what is ahead from its number, so that nothing is kept and nothing comes round, and `lib/savers/passage.ts` with `between.ts` is what lies between two scenes. A scene one sits in has a `seat`: the glove gets out of it to travel, and into it when it comes. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
 
 ### What is heard
 

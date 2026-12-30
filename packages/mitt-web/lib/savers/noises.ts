@@ -9,7 +9,9 @@ export type Noise =
   | "step" | "hammer" | "tap" | "buzz" | "squash" | "yoyo" | "spin" | "motor" | "rev" | "ride" | "plane" | "throw" | "climb" | "land"
   | "hello" | "glad" | "giggle" | "key" | "page" | "snore" | "flag" | "code" | "leap"
   // The worlds'.
-  | "whistle" | "joint" | "bubble" | "whale" | "chime" | "marble" | "bell" | "clank" | "drop" | "thunder" | "neon" | "bird" | "gull" | "owl" | "sprout" | "crane" | "set" | "comet" | "cat" | "horn" | "splash" | "steam";
+  | "whistle" | "joint" | "bubble" | "whale" | "chime" | "marble" | "bell" | "clank" | "drop" | "thunder" | "neon" | "bird" | "gull" | "owl" | "sprout" | "crane" | "set" | "comet" | "cat" | "horn" | "splash" | "steam"
+  // And of what one is at the wheel of.
+  | "whoosh" | "pass" | "lamp" | "wiper" | "tick";
 
 export interface Heard {
   /** 0 to 1; 1 unless said. */

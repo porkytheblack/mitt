@@ -15,9 +15,11 @@ import type { SaverId } from "./savers";
 // middle of it, until the next one is there.
 
 /** From the highest to the lowest. */
-const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, tower: 1, train: 2, rain: 2, deep: 3, works: 4 };
+const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, flight: 1, tower: 2, train: 3, rain: 3, drive: 3, deep: 4, works: 5 };
 /** What there is on the way down from one to the other. */
 function below(from: SaverId, to: SaverId): Stuff[] {
+  if (from === "worlds" && to === "flight") return ["stars"];
+  if (from === "flight") return to === "tower" ? ["sky"] : ["clouds", ...(to === "deep" ? ["sea" as const] : to === "works" ? ["earth" as const] : [])];
   if (from === "worlds") return to === "tower" ? ["stars", "sky"] : [...(["stars", "sky", "clouds"] as const), ...(to === "deep" ? ["sea" as const] : to === "works" ? ["earth" as const] : [])];
   if (from === "tower") return ["house", to === "deep" ? "sea" : to === "works" ? "earth" : "clouds"];
   if (from === "deep") return ["earth"];
@@ -107,6 +109,7 @@ export class Passage {
     this.y = this.began.y;
     this.actor = new Actor(glove, [], { x: this.x, seed: seed + 11 });
     this.actor.act("hello");
+    to.show.seat?.(0);
     for (const show of [from.show, to.show]) this.lookAt(show);
   }
 
@@ -161,6 +164,9 @@ export class Passage {
     const left = far - this.gone;
     const pace = Math.min(slow(this.t / start), slow(left / (speed * start * 0.55)));
     this.gone = Math.min(far, this.gone + pace * speed * dt);
+    // Out of the seat it sat in, and at the end into the other.
+    this.shows.from.seat?.(1 - ease(this.t / (start * 0.6)));
+    this.shows.to.seat?.(ease(1 - (far - this.gone) / (speed * start * 0.5)));
 
     const here = this.here;
     const next = this.t > (this.quick ? 0.2 : 0.7) ? rideFor(here, way, this.seed, this.ride) : undefined;

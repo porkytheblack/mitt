@@ -1,4 +1,4 @@
-import { clamp, ease, hash, lerp, mix, paint, type Field, type Paint, type Stop } from "./field";
+import { clamp, ease, hash, lerp, mix, paint, wrap, type Field, type Paint, type Stop } from "./field";
 
 // A day over a landscape: what the sky and the air look like at each hour,
 // where the sun and the moon stand, and how dark it is.
@@ -71,12 +71,12 @@ export function stars(field: Field, t: number, much: number, { bottom = field.he
 const SUN = [paint("#fffbe0"), paint("#ffe9a0"), paint("#ffc25a")];
 const MOON = [paint("#fdf6dc"), paint("#ddd2b4"), paint("#c3b795")];
 
-/** The sun by day and the moon by night, each on its way over. */
-export function sunAndMoon(field: Field, day: number, horizon: number): { x: number; y: number; day: boolean } {
+/** The sun by day and the moon by night, each on its way over. `turned`: so many cells to the right, for who looks another way. */
+export function sunAndMoon(field: Field, day: number, horizon: number, turned = 0): { x: number; y: number; day: boolean } {
   const at = ((day % 1) + 1) % 1;
   const isDay = at < 0.63;
   const way = isDay ? (at + 0.03) / 0.66 : (at - 0.63) / 0.4;
-  const x = field.width * (0.08 + way * 0.84);
+  const x = turned ? wrap(field.width * (0.28 + way * 0.84) + turned, field.width * 1.4) - field.width * 0.2 : field.width * (0.08 + way * 0.84);
   const y = horizon - Math.sin(way * Math.PI) * horizon * 0.8 + 8;
   if (isDay) {
     field.glow(x, y, 74, SUN[1]!, 0.5);

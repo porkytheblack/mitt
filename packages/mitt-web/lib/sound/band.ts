@@ -10,7 +10,7 @@ import type { Bar, Chord, Drum, Note, Tone as Played } from "./tunes";
 const hertz = (pitch: number): number => 440 * 2 ** ((pitch - 69) / 12);
 
 /** What is heard of the place itself, under everything. */
-export type Air = "rain" | "sea" | "rails" | "space" | "wind" | "room";
+export type Air = "rain" | "sea" | "rails" | "space" | "wind" | "room" | "road" | "aloft";
 const AIRS: Readonly<Record<Air, { readonly low: number; readonly high: number; readonly loud: number; readonly sway: number; readonly every: number }>> = {
   rain: { low: 1_100, high: 7_000, loud: 0.072, sway: 0.18, every: 23 },
   sea: { low: 80, high: 520, loud: 0.09, sway: 0.4, every: 9 },
@@ -18,6 +18,8 @@ const AIRS: Readonly<Record<Air, { readonly low: number; readonly high: number; 
   space: { low: 120, high: 620, loud: 0.07, sway: 0.5, every: 19 },
   wind: { low: 260, high: 1_300, loud: 0.09, sway: 0.65, every: 13 },
   room: { low: 80, high: 700, loud: 0.09, sway: 0.2, every: 11 },
+  road: { low: 70, high: 480, loud: 0.1, sway: 0.25, every: 7 },
+  aloft: { low: 110, high: 900, loud: 0.095, sway: 0.5, every: 10 },
 };
 
 interface Tone {
@@ -563,6 +565,21 @@ export class Band {
         return hiss({ from: 1_900, to: 600, q: 0.6, long: 0.4, loud: 0.2, attack: 0.02 });
       case "steam":
         return hiss({ from: 3_600, to: 2_400, q: 0.6, long: 0.7, loud: 0.09, attack: 0.05 });
+      case "whoosh":
+        hiss({ from: 300, to: 900, q: 0.5, kind: "lowpass", long: 1.1, loud: 0.26, attack: 0.3 });
+        return ring({ from: note(0, 38), long: 0.9, loud: 0.08, attack: 0.2 });
+      case "pass":
+        // It comes, and as it goes it is lower.
+        ring({ from: note(step % 3, 50), to: note(step % 3, 50) * 0.84, glide: 0.24, long: 0.7, loud: 0.05, attack: 0.16, wave: "sawtooth", under: 620 });
+        return hiss({ from: 1_500, to: 420, q: 0.6, long: 0.8, loud: 0.2, attack: 0.16 });
+      case "lamp":
+        ring({ from: note(0, 43), long: 0.24, loud: 0.09, attack: 0.03 });
+        return hiss({ from: 700, to: 300, q: 0.8, long: 0.2, loud: 0.12, attack: 0.05 });
+      case "wiper":
+        hiss({ from: 900, to: 1_500, q: 1.6, long: 0.42, loud: 0.13, attack: 0.12 });
+        return ring({ from: 150, to: 96, long: 0.07, loud: 0.12, late: 0.4 });
+      case "tick":
+        return ring({ from: note(step ? 2 : 0, 84), long: 0.03, loud: 0.08, wave: "triangle" });
     }
   }
 

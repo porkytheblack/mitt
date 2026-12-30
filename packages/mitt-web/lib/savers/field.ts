@@ -184,8 +184,10 @@ export class Field {
     const [x0, x1] = [Math.max(0, Math.floor(cx - r)), Math.min(this.width - 1, Math.ceil(cx + r))];
     const [y0, y1] = [Math.max(0, Math.floor(cy - r * squash)), Math.min(this.height - 1, Math.ceil(cy + r * squash))];
     for (let y = y0; y <= y1; y++) {
-      for (let x = x0; x <= x1; x++) {
-        const far = Math.hypot(x - cx, (y - cy) / squash) / r;
+      const down = ((y - cy) / squash) ** 2;
+      const half = Math.sqrt(Math.max(0, r * r - down));
+      for (let x = Math.max(x0, Math.floor(cx - half)); x <= Math.min(x1, cx + half + 1); x++) {
+        const far = Math.sqrt((x - cx) * (x - cx) + down) / r;
         if (far >= 1) continue;
         const level = Math.floor((1 - far) * (1 - far) * 5 + dither(x, y)) / 5;
         if (level <= 0) continue;

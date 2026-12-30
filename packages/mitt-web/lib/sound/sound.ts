@@ -10,6 +10,8 @@ import { Composer, type Bar, type Chord, type Manner } from "./tunes";
 /** How it sounds in each of the scenes. */
 export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air }>> = {
   train: { key: 7, modes: ["major", "lydian", "dorian"], tempo: 78, leads: ["horn", "kalimba", "flute", "guitar"], arps: ["guitar", "kalimba"], busy: 0.7, swing: 0.62, air: "rails" },
+  drive: { key: 4, modes: ["major", "dorian", "lydian"], tempo: 84, leads: ["guitar", "vibes", "horn", "kalimba"], arps: ["guitar", "vibes"], busy: 0.8, swing: 0.6, air: "road" },
+  flight: { key: 10, modes: ["lydian", "major"], tempo: 74, leads: ["flute", "glass", "horn", "bells"], arps: ["guitar", "glass", "box"], busy: 0.55, swing: 0.57, air: "aloft" },
   deep: { key: 2, modes: ["dorian", "minor", "lydian"], tempo: 66, leads: ["glass", "bells", "vibes"], arps: ["box", "glass", "vibes"], busy: 0.25, swing: 0.56, air: "sea" },
   tower: { key: 5, modes: ["major", "lydian"], tempo: 82, leads: ["kalimba", "bells", "horn", "guitar"], arps: ["kalimba", "guitar", "box"], busy: 0.8, swing: 0.6, air: "wind" },
   rain: { key: 9, modes: ["minor", "dorian"], tempo: 70, leads: ["horn", "vibes", "flute", "guitar"], arps: ["vibes", "guitar"], busy: 0.65, swing: 0.63, air: "rain" },
