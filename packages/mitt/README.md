@@ -370,12 +370,17 @@ Changes to your project are in your working tree when the work is done. When wha
 
 A folder with an `index.html` is a web page: you see it work, with its styles, scripts and pictures, and can open it in a tab of its own. For that it has an address on this computer, `http://v1-….localhost:4151/`, apart from Mitt's own page. An HTML file that needs others beside it isn't handed over without them.
 
-You can say beforehand what you want back: on the web with "Ask for something back" beside the message box, or as `expects` from a program or another agent. A file is asked for by patterns for its name, data by a JSON Schema:
+**What isn't a file** is handed over too: a site that was deployed, a repository, a pull request, an app that was built in the project. Such a result says where it is, at one place or several, each a button that opens it. Beside a folder or a repository are the branch and the commit it was at, and what of it wasn't committed or pushed then. It also has what somebody needs to go on with it, such as how it is deployed and the names of the settings it uses. A session can only hand over an address that came up in it, never one that leads to this computer alone, and never a key or a password. Mitt doesn't open the address to check it.
+
+**Carry on from this** on a result starts a new session that has it: a file as a copy, and a place with all that is known of it. When Mitt knows the project its code is in, the session starts there. Sessions can also look up what others in their project handed over.
+
+You can say beforehand what you want back: on the web with "Ask for something back" beside the message box, or as `expects` from a program or another agent. A file is asked for by patterns for its name, data by a JSON Schema, and something that is somewhere by what is there (`site`, `repository`, `pull-request`, `release`, `package`, `document`, `folder` or `other`):
 
 ```json
 [
   { "name": "model", "kind": "file", "match": ["*.glb"], "description": "the lamp, in metres" },
-  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } }
+  { "name": "size", "kind": "json", "schema": { "type": "object", "properties": { "height": { "type": "number" } }, "required": ["height"] } },
+  { "name": "shop", "kind": "place", "what": "site" }
 ]
 ```
 
@@ -635,6 +640,7 @@ Beside the sessions there is one agent that is yours rather than a project's. On
 - **You can start afresh.** **New conversation** gives you an empty one, and the title of the one you are in opens a list of the others, which says where something new came. It remembers the same in all of them, and what a session has to say comes to the conversation it was started from.
 - **It sends you messages.** Those are all you see of its work, with a line that says what it is doing, and the sessions that are at work for it.
 - **Files go both ways.** Attach, paste or drop files into the box, and it can pass them on to a session. Ask for something a session made, and it comes with the message, to look at there or to save. A file that a session only left in its folder can be sent too, unless it may hold credentials, and a web page comes with all it needs, ready to use. From a sandbox it has to be handed over first.
+- **It goes on from what is there.** Ask it to add a contact form to the site from last week, and the new session gets [what the earlier one handed over](#results): where the site and its code are, and how it is deployed.
 - **It shows you what there is to choose.** When you have to pick between a few things, fill something in or go through a list, it puts that into the conversation with buttons and fields, and carries on with what you tap. One waits for up to three days. You can always answer in your own words instead.
 - **It shows you what it found.** Facts, places, products and numbers come as something to look at, with pictures and charts, rather than as a long message. It takes pictures from pages it has read or from what a session made. The daemon gets each picture once and keeps a copy with the conversation, so your browser never asks the site for it.
 - **It gives the work to sessions.** It changes no files itself: it starts a session in one of your projects or repositories on GitHub, in a sandbox where this computer can have them and otherwise in a worktree. What belongs to no project gets [a new folder](#a-new-folder). Then it carries on. These sessions are under **Background work**, beside the conversation and folded up below your own under Coding. When the session is done or needs you, it hears so and tells you, with a link to the session.
@@ -680,11 +686,11 @@ Settings on the web page, under Other agents, has the line for these and for oth
 | Tool | |
 | --- | --- |
 | `mitt_projects` | the projects, kits and latest sessions, and which folders it may start in |
-| `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, a kit, plan mode, a worktree or a sandbox of its own |
-| `mitt_send` | more to do, or an answer. While the session works, its agent reads it at its next step |
+| `mitt_start` | work for a new session: a message, and if wanted a project, files, `expects`, results of other sessions to go on from (`from`), a kit, plan mode, a worktree or a sandbox of its own |
+| `mitt_send` | more to do, or an answer, also with files and `from`. While the session works, its agent reads it at its next step |
 | `mitt_wait` | waits until the session is done or needs something, 45 seconds unless told otherwise, and says how it stands and what to do next |
 | `mitt_read` | what was said and done, page by page from the end; or all of a long command that waits for an answer, of which the other tools show how it begins |
-| `mitt_output` | one result: a text or a picture as it is, anything else saved to a file |
+| `mitt_output` | one result: a text or a picture as it is, where something is with all that is known of it, anything else saved to a file |
 | `mitt_stop` | stops what the session is doing, or with `command` one of the commands it left running |
 | `mitt_answer` | answers what the session asks, in your place. It is there only with `--approve` |
 
@@ -714,7 +720,7 @@ else console.log(reply);
 for (const { output, path, problem } of await session.saveAll("results")) console.log(output.name, path ?? problem);
 ```
 
-`session.follow({ onText, onToolStart, onApproval, … })` tells you what happens as it happens and answers as `wait` does, `session.send` gives it more to do, and `mitt.session(id)` is any session by its id. With `workspace: "sandbox"` in `start` the work is done in [a sandbox](#a-sandbox), and `state` and `wait` have its branch as `machine`. Until Mitt is published, a program outside this repository imports `packages/mitt/src/client/index.ts` by its path.
+`session.follow({ onText, onToolStart, onApproval, … })` tells you what happens as it happens and answers as `wait` does, `session.send` gives it more to do, and `mitt.session(id)` is any session by its id. `from: [{ session, result }]` in `start` and `send` goes on from what another session handed over. With `workspace: "sandbox"` in `start` the work is done in [a sandbox](#a-sandbox), and `state` and `wait` have its branch as `machine`. Until Mitt is published, a program outside this repository imports `packages/mitt/src/client/index.ts` by its path.
 
 ### Anything that speaks HTTP
 
@@ -874,6 +880,9 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
 | `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
 | `partner.memory`, `partner.forget { id }` | what it remembers of you |
+| `results.find { from }` | results by their session and name, `from: [{ session, result, version? }]`, and the project to go on in, when they say where their code is |
+| `results.handOn { threadId, from }` | gives a session such results, and answers with the texts to put beside the words of the message that tells it, as `beside` |
+| `results.earlier { threadId }` | what the other sessions of its project handed over, the latest first |
 | `permissions.get { projectId? }`, `permissions.set { projectId?, edit?, command? }` | what edits and commands may do. With a project, `set` only adds and removes commands always allowed there |
 
 No answer holds the value of a key, an `env` variable or a header, not even part of one: clients get their names, and whether a key is set. A command, argument or address that looks like it carries a key shows `[redacted]` in its place, and a server saved back that way keeps what it had. Only the trust list has a project's commands whole, because there you decide whether they run.
@@ -882,7 +891,7 @@ A call that goes to the person arrives on the run's stream as `mitt.ask`, with w
 
 From Glove it uses tool permission gates, the task list (`glove_update_tasks`), compaction near the model's window with instructions on what to keep, a read-only `explorer` subagent and plugins' agents, content skills, `/name` directives for plugins' commands, and per-request runtime context (git status), all per run.
 
-The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server [running](#what-is-running)), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `web_fetch`, `find_servers` and `suggest_server` for [servers to add](#adding-a-server-from-the-chat), the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
+The tools are `read_file`, `list` (honours `.gitignore`), `grep` (ripgrep, else `git grep`, else `grep`), `write_file`, `edit_file` (exact, unique replacement), `bash` (own process group, timeout, output capped head and tail; what a command leaves running in the background is stopped when it ends, and `background: true` keeps a server [running](#what-is-running)), `bash_output`, `run_checks`, `view_image`, `deliver` (hands over a [result](#results)), `earlier_results` (what other sessions in the project handed over), `web_fetch`, `find_servers` and `suggest_server` for [servers to add](#adding-a-server-from-the-chat), the `browser_*` tools when the daemon runs a browser and, for the [services](#searching-and-research) you set up, `web_search`, `research_start`, `research_result`, `x_search` and `x_read`. Every path resolves inside the session's root, through symlinks too; `view_image` also reads from scratch directories such as `/tmp`, where screenshots go. Each session has a scratch folder of its own in the system's temporary folder, and the prompt tells the model to put downloads, screenshots and dumps there rather than in the project. A turn may run for four hours; waiting on you counts toward that, unless the wait runs long enough that the run suspends.
 
 **Seeing.** `view_image` shows the model an image (PNG, JPEG, GIF or WebP, up to 5 MB) on its next step, so it can check visual work by looking: render a page to a screenshot, view it, compare it with the reference, and fix what differs. The image rides on that one model call; the transcript keeps a line about it, not the bytes. The daemon keeps a copy of each image as the model saw it, named by its content, under the session (`images/<session>/`), and the web page shows it under the call, full size on a click. An image far longer one way than the other comes with a note that the model sees it shrunk and should crop it to check details. Mitt finds a headless browser (Chrome, Chromium, Edge or Brave) and tells the model how to take screenshots with it. The model must accept images; MiMo v2.6-pro does. In auto mode, a command that only writes to a scratch directory, such as a screenshot or a downloaded reference, is the reviewer's to decide rather than always yours, unless the project itself lives there or the path leads out through a link. Commands get your environment, minus the model provider keys Mitt itself holds and a test runner's `NODE_TEST_CONTEXT` (which makes `node --test` exit 0 whatever its tests do).
 
@@ -957,6 +966,7 @@ The end-to-end tests run a real daemon, a real Foundry runtime, real run process
 
 - work given with files, waited for, and its results fetched, each version as it was handed over
 - a result that doesn't fit refused, and the agent sent back for one that is missing, twice at most
+- something that isn't a file handed over as where it is, and another session going on from it in the project its code is in
 - a file handed in being the agent's to read, and nothing else of the daemon's
 - approvals waiting for the person, a driver that may answer answering all but what is theirs, and hearing when they were first
 - a session leaving auto mode for a driver that may not answer, also in the middle of a turn
