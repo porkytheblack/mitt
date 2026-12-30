@@ -61,7 +61,8 @@ const results = new RunResults({
     return { output: { name: delivery.name ?? "result", version: 1 } as Output, expects: [] };
   },
 });
-const tool = deliverTool(new Places(await Workspace.open(root), [join(base, "scratch"), join(base, "uploads")]), results);
+const places = new Places(await Workspace.open(root), [join(base, "scratch"), join(base, "uploads")]);
+const tool = deliverTool({ places, project: root, redact: (text) => text, messages: async () => [] }, results);
 /** What the model reads of it. */
 const deliver = async (input: Parameters<typeof tool.do>[0]) => {
   const { status, data, message } = await tool.do(input, undefined as never, undefined as never);
@@ -131,8 +132,9 @@ describe("handing something over", () => {
     assert.deepEqual(kept, [{ value: { files: 3 } }, { value: { files: 3 }, name: "stats.json" }, { text: "# The plan", name: "plan.md" }, { value: "done" }]);
     kept = [];
     assert.match(await deliver({ value: "glTF", name: "lamp.glb" }), /^error: A \.glb file isn't text/);
-    assert.match(await deliver({ value: 3, path: "lamp" }), /^error: Give a path or a value, not both\./);
+    assert.match(await deliver({ value: 3, path: "lamp" }), /^error: Give a path, a value or places, and one of them only\./);
     assert.match(await deliver({}), /^error: Say what to hand over/);
+    assert.match(await deliver({ path: "lamp/base.glb", facts: { start: "npm start" } }), /^error: facts and carryOn go with places\./);
     assert.deepEqual(kept, []);
   });
 });

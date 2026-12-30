@@ -115,6 +115,32 @@ export const maskedUrl = (url: string): string => hideInUrl(url, mask);
 /** A whole command line in one piece: a hook's command, or a server's when more than the program was written there. */
 export const maskedLine = (line: string): string => hideInLine(line, mask);
 
+/** Kinds of credentials that can be told by how they begin. */
+const KNOWN_KEY = /\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|glpat-[\w-]{16,}|sk-[\w-]{16,}|[rs]k_(?:live|test)_\w{10,}|whsec_\w{10,}|xox[abeprs]-[\w-]{10,}|AKIA[0-9A-Z]{16}|AIza[\w-]{30,}|npm_\w{30,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,})|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+const LOGIN_IN_ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@:]*:[^\s/@]+@/i;
+const ASSIGNED = /([A-Za-z_][\w-]*)["']?\s*[=:]\s*["']?([^\s"',;]+)/g;
+/** Letters and digits mixed, as a word seldom has them, and no version. */
+const looksSet = (value: string): boolean => /^(?=.*\d)(?=.*[a-z])[\w+/=.~-]{8,}$/i.test(value) && !/^v?\d+(?:\.\d+)+/.test(value);
+
+/**
+ * Whether a text that somebody else is to read holds a credential, by its
+ * looks: a known kind of key, an address with a password, or a value under a
+ * credential's name. `name` is what the text itself goes by. An id or a
+ * commit's hash is none.
+ */
+export function holdsSecret(text: string, name = ""): boolean {
+  if (KNOWN_KEY.test(text) || LOGIN_IN_ADDRESS.test(text)) return true;
+  if (namesCredential(name) && (looksSet(text.trim()) || text.split(/[\s,;]+/).some(looksRandom))) return true;
+  return [...text.matchAll(ASSIGNED)].some(([, called, value]) => namesCredential(called!) && looksSet(value!));
+}
+
+/** Whether what an address says after its path opens something: a token, or a signature. */
+export function opensSomething(address: string): boolean {
+  const { searchParams, hash } = new URL(address);
+  const named = [...searchParams, ...new URLSearchParams(hash.replace(/^#/, ""))];
+  return named.some(([name, value]) => value !== "" && (namesCredential(name) || /^sig$|signature$/i.test(name)));
+}
+
 /** The secrets in how a server starts: what the masks stand for. */
 export function secretsIn(where: { readonly command?: string; readonly args?: ReadonlyArray<string>; readonly url?: string }): string[] {
   const secrets: string[] = [];

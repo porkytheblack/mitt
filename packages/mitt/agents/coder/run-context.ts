@@ -33,6 +33,8 @@ type Emit = (event: { type: string; data: unknown }) => void;
 
 export interface RunContext {
   readonly ws: Workspace;
+  /** The project's own folder on the person's computer: a session in a worktree or a sandbox works on a copy of it. */
+  readonly project: string;
   /** The branch the session works on, when it has a machine of its own. */
   readonly branch?: string;
   /** Where the agent may look: the project, its scratch folder, the files it was handed and its skills. */
@@ -160,7 +162,7 @@ export function runContext(ctx: Assembly): Promise<RunContext> {
       const viewer = new ImageViewer((bytes, mediaType) => keepImage(ctx.conversationId, bytes, mediaType));
       let background: Promise<Background | undefined> | undefined;
       return {
-        ws, config, kit, mode, live, waiting, redact, catalogue, trusted, host, hooks, emit, scratch, uploads,
+        ws, project: projectRoot(ctx), config, kit, mode, live, waiting, redact, catalogue, trusted, host, hooks, emit, scratch, uploads,
         ...(sandbox && typeof given?.detail?.branch === "string" ? { branch: given.detail.branch } : {}),
         bringUploads: async (signal) => sandbox?.bringUploads(signal),
         places: new Places(ws, [scratch, uploads, ...(config.skillFolders ?? [])]),

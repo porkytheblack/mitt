@@ -80,7 +80,9 @@ export default defineAgent({
     const run = await runContext(ctx);
     const own = await ownTools(run, run.viewer);
     const results = await run.results();
-    const handing = results ? [redacting(deliverTool(run.places, results), run.redact)] : [];
+    const handing = [
+      ...(results ? [redacting(deliverTool({ places: run.places, project: run.project, redact: run.redact, messages: async () => (await ctx.store?.getMessages()) ?? [] }, results), run.redact)] : []),
+    ];
     const servers = run.host.servers ? serverTools({ desk: run.host.servers, threadId: ctx.conversationId, projectId: ctx.agentId }).map((tool) => redacting(tool, run.redact)) : [];
     const tools = [...own, ...handing, ...servers, ...(await run.mcp()).tools, ...((await run.browser())?.tools ?? [])];
     return guardedTools(tools, run, ctx, ctx.controls.signal);

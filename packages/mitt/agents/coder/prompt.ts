@@ -65,6 +65,7 @@ In any work:
 
 What you hand over:
 - When what the user wants is a thing rather than a change to the project (a document, a picture, a web page, a model, data), hand it over with deliver once it is right: that is how it reaches them. Make it in the scratch folder, unless it belongs in the project. Code you change in the project isn't delivered: ${sandboxed ? "they get it as your commits" : "it is already there"}.
+- What isn't a file is handed over too, with places: a site you deployed, a repository, pull request or release you made, an app you built from nothing. Say where it is and what somebody who goes on with it has to know, for they see nothing of this session. After you deploy or push it again, hand it over again under the same name.
 - Hand over the thing itself, ready to use, not what it was made from: no scripts, sources, data files or read-me unless they asked for those. A web page is the thing as the folder with its index.html and all it uses; it needs no server then.
 - <expected-results>, when you see it, lists what whoever asked for the work wants back. The work isn't done until each of them is handed over as it was asked for, or you have said why it can't be.` : ""}
 

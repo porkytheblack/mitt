@@ -4,6 +4,7 @@ import { sniffImage, type ThreadState } from "mitt-daemon/client";
 import { openOutput } from "../../src/client/save.js";
 import { parseFetchUrl, safeFetch, type SafeFetchOptions } from "../../src/project/net.js";
 import { PICTURES_HOST } from "../../src/protocol.js";
+import { toldByTool } from "../../src/seen.js";
 import { keepImage } from "../../src/state/images.js";
 import { filesOf } from "./files.js";
 import type { PartnerContext } from "./run-context.js";
@@ -36,24 +37,8 @@ const isAddress = (text: string): boolean => /^https?:\/\//i.test(text);
  * itself is only said back to it.
  */
 export function wasFound(address: string, messages: ReadonlyArray<Message>): boolean {
-  const calls = new Map(messages.flatMap(({ tool_calls: made = [] }) => made.map((call) => [call.uid ?? call.id, JSON.stringify(call.input_args ?? "")] as const)));
   const forms = [...new Set([address, address.replaceAll("(", "%28").replaceAll(")", "%29"), address.replaceAll("&", "&amp;")])];
-  return messages.some(({ tool_results: results = [] }) =>
-    results.some(({ tool_name: tool, call_uid: uid, call_id: id, result }) => {
-      if (!WEB_TOOLS.has(tool) || result.status !== "success") return false;
-      if (calls.get(uid ?? id)?.includes(address)) return false;
-      const text = `${typeof result.data === "string" ? result.data : JSON.stringify(result.data ?? "")}\n${result.message ?? ""}`;
-      return forms.some((form) => holds(text, form));
-    }),
-  );
-}
-
-/** Whole, not as the beginning of a longer one. A full stop after it ends the sentence. */
-function holds(text: string, address: string): boolean {
-  for (let at = text.indexOf(address); at >= 0; at = text.indexOf(address, at + 1)) {
-    if (/^(?:[.,;:!?]*(?:$|[\s"'<>)\]}\\|*]))/.test(text.slice(at + address.length, at + address.length + 8))) return true;
-  }
-  return false;
+  return toldByTool(forms, messages, (tool) => WEB_TOOLS.has(tool));
 }
 
 export interface PictureSource {

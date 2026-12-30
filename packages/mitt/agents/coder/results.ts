@@ -71,9 +71,14 @@ export class RunResults {
 }
 
 /** `"renders" (at least 3 files called *.png, if you can)`: what it goes by and what it must be. */
-function described({ name, kind, match, atLeast = 1, required }: ExpectationView): string {
-  const what = kind === "json" ? "JSON" : `${atLeast > 1 ? `at least ${atLeast} files` : "a file"}${match ? ` called ${match.join(" or ")}` : ""}`;
-  return `"${name}" (${what}${required === false ? ", if you can" : ""})`;
+function described(one: ExpectationView): string {
+  return `"${one.name}" (${mustBe(one)}${one.required === false ? ", if you can" : ""})`;
+}
+
+function mustBe({ kind, match, atLeast = 1, what }: ExpectationView): string {
+  if (kind === "json") return "JSON";
+  if (kind === "place") return what ? `where the ${what} is, with places` : "where it is, with places";
+  return `${atLeast > 1 ? `at least ${atLeast} files` : "a file"}${match ? ` called ${match.join(" or ")}` : ""}`;
 }
 
 const progress = ({ have, atLeast = 1 }: ExpectationView): string => (have > 0 ? `${have} of ${atLeast} handed over` : "not handed over");
