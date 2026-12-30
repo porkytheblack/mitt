@@ -92,12 +92,13 @@ test("the person waits from what they say until there is something they will see
   const word = new Word();
   const hears: Array<(type: string, data: unknown) => Promise<void>> = [];
   word.follow({ addSubscriber: ({ record }: { record: (typeof hears)[number] }) => void hears.push(record) } as unknown as IGloveRunnable);
-  const write = async (text: string) => hears[0]!("model_response_complete", { text });
+  const write = async (text: string, calls: ReadonlyArray<object> = []) => hears[0]!("model_response_complete", { text, tool_calls: calls });
 
   word.hear(false);
   assert.deepEqual([word.untold, word.owed], [true, false], "news needs no answer");
   word.hear(true);
   for (const text of ["(nothing)", "Nothing.", " ", ""]) await write(text);
+  await write("I'll have a look.", [{ tool_name: "mitt_projects" }]);
   await hears[0]!("compaction_start", {});
   await write("They said hello, and wait.");
   await hears[0]!("compaction_end", {});

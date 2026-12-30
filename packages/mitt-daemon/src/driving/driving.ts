@@ -36,7 +36,7 @@ export interface Answered {
 }
 
 export interface Waiting extends Patience {
-  /** Approvals whoever waits knows of and won't answer: they are no reason to stop waiting. */
+  /** What whoever waits knows of: approvals they won't answer, and turns that ended. Those are no reason to stop waiting. */
   readonly known?: ReadonlyArray<string>;
   /** Whether it is also a reason to stop that the thread would use something that isn't allowed, unless `known` has its key. */
   readonly wants?: true;
@@ -203,7 +203,8 @@ export class Driving {
     const look = () => this.looks.at(threadId);
     const known = new Set(waiting?.known);
     const wantsMore = () => waiting?.wants === true && [...this.wants.of(threadId)].some((key) => !known.has(key));
-    const settled = ({ state, approvals }: Look) => (state !== "working" && !(state === "waiting" && approvals.every(({ id }) => known.has(id)))) || wantsMore();
+    const isNew = ({ state, run, approvals }: Look) => (state === "waiting" ? approvals.some(({ id }) => !known.has(id)) : !(run && known.has(run.id)));
+    const settled = (seen: Look) => (seen.state !== "working" && isNew(seen)) || wantsMore();
     const seen = await (waiting ? waitUntil(look, settled, runtime, waiting) : look());
     const { instance, thread } = await threads.find(threadId);
     const described = await describe(this.services, instance, thread, seen, this.wants.of(threadId));

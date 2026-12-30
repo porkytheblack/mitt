@@ -124,6 +124,27 @@ function commits({ text, called, lastResult }: DemoTurn): DemoStep {
   return (left ? commit : fix)[called.length] ?? say(left ? "Committed." : /pass 1/.test(lastResult) ? "Fixed `sum`: its test passes." : `The test still fails: ${lastResult.slice(0, 400)}`);
 }
 
+/**
+ * Writes two notes by a list of its own, or only the first when the message
+ * says to wait with the second, and marks nothing until Mitt asks: then what
+ * is done, going by the list as it is told of it. To "how is it going?" it
+ * only looks.
+ */
+function chores({ text, called, context }: DemoTurn): DemoStep {
+  const LATER = "Write the second note once they say what of";
+  const list = (items: ReadonlyArray<string>, status: string) => call("glove_update_tasks", { todos: items.map((content) => ({ content, activeForm: content, status })) });
+  const write = (path: string) => call("write_file", { path, content: "# A note\n" });
+  if (/how is it going/i.test(text)) return called.length === 0 ? call("read_file", { path: "first.md" }) : say("The first is there.");
+  if (text.includes('<mitt-note kind="tasks">')) {
+    if (context.includes(LATER)) return say("The first is written. What is the second to be of?");
+    const listed = [...context.matchAll(/^- \[\w+\] (.+)$/gm)].map(([, item]) => item!);
+    return called.length === 0 ? list(listed, "completed") : say("Both notes are written.");
+  }
+  const wait = /wait with the second/i.test(text);
+  const steps = [list(["Write the first note", wait ? LATER : "Write the second note"], "pending"), write("first.md"), ...(wait ? [] : [write("second.md")])];
+  return steps[called.length] ?? say("There you are.");
+}
+
 /** Runs the message as a command, and says what it printed. What Mitt has to say of that changes nothing. */
 function shell({ text, called, lastResult }: DemoTurn): DemoStep {
   if (text.startsWith("<mitt-note")) return say("That is on purpose.");
@@ -329,7 +350,7 @@ function partner(turn: DemoTurn): DemoStep {
 }
 
 const SCRIPTS: Record<string, (turn: DemoTurn) => DemoStep> = {
-  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, outage, partner,
+  "fix-sum": fixSum, plan, denied, slow, auto, waits, mcp, accounts, connects, verify, commits, chores, shell, reply, look, deliver, gallery, mistake, expect: expected, attached, outage, partner,
 };
 
 export function demoScript(name: string): (turn: DemoTurn) => DemoStep {

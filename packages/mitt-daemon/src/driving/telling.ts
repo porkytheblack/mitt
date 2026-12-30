@@ -26,15 +26,17 @@ interface Watch {
   readonly threadId: string;
   /** The thread that is told, and the instance it is of. */
   readonly to: { readonly agentId: string; readonly conversationId: string };
-  /** What waits for an answer that it was told of already. */
+  /** What it was told of already: what waits for an answer, and the turn that ended. */
   readonly told: ReadonlyArray<string>;
+  /** The thread stopped short of being done, so there is nothing to look at until its next turn. */
+  readonly rests?: true;
 }
 
 export interface TellingServices {
   readonly runtime: FoundryRuntime;
   /** A folder of its own: who is to be told outlasts the daemon. */
   readonly dir: string;
-  /** How a thread stands, once it stops working, or asks for or would use something that isn't in `known`. */
+  /** How a thread stands, once a turn that isn't in `known` has ended, or it asks for or would use something that isn't. */
   look(threadId: string, waiting: Patience & { readonly known: ReadonlyArray<string>; readonly wants: true }): Promise<ThreadState>;
   log(line: string): void;
 }
@@ -46,24 +48,31 @@ const LONGEST_RETRY_MS = 5 * 60_000;
 /**
  * Tells one thread's agent how another thread gets on, so whoever gave it work
  * needn't wait: each time it asks for an answer or would use what isn't
- * allowed, and once when it has stopped.
- * The next message sent to it with someone to tell begins that again.
+ * allowed, and when a turn of it ends. Once it is done, that is the end of it,
+ * until the next message sent to it with someone to tell. One that failed or
+ * was stopped isn't done: whoever has it go on, its agent hears how that ends.
  */
 export class Telling {
   private readonly watches: Records<Watch>;
   /** Changes to each thread's watch, one after another. */
   private readonly changes = new InTurn();
-  /** The watches that are looking, each until its thread stops or a newer watch takes over. */
+  /** The watches that are looking, each until a turn of its thread ends or a newer watch takes over. */
   private readonly looking = new Map<string, AbortController>();
   private readonly working = new Set<Promise<void>>();
+  private readonly unsubscribe: () => void;
+  private stopped = false;
 
   constructor(private readonly services: TellingServices) {
     this.watches = new Records<Watch>(services.dir, byThread);
+    this.unsubscribe = services.runtime.observability.subscribe(({ category, data }) => {
+      const threadId = category === "run" ? (data as { readonly conversationId?: unknown }).conversationId : undefined;
+      if (typeof threadId === "string" && !this.looking.has(threadId)) void this.wake(threadId).catch((error: unknown) => this.failed(threadId, error));
+    });
   }
 
   /** Goes on with what the last daemon was watching. */
   async resume(): Promise<void> {
-    for (const watch of await this.watches.all((key, error) => this.services.log(`telling of ${key}: ${error.message}`))) this.look(watch);
+    for (const watch of await this.watches.all((key, error) => this.failed(key, error))) if (!watch.rests) this.look(watch);
   }
 
   /** From now on `to` is told of the thread, instead of whoever was. */
@@ -76,11 +85,29 @@ export class Telling {
   }
 
   async stop(): Promise<void> {
+    this.unsubscribe();
+    this.stopped = true;
     for (const controller of this.looking.values()) controller.abort();
     await Promise.all(this.working);
   }
 
+  /** Something begins or ends in a thread. One that rests may be going on. */
+  private wake(threadId: string): Promise<void> {
+    return this.changes.run(threadId, async () => {
+      const watch = await this.watches.read(threadId);
+      if (!watch?.rests) return;
+      const awake = { threadId, to: watch.to, told: watch.told };
+      await this.watches.write(awake);
+      this.look(awake);
+    });
+  }
+
+  private failed(threadId: string, error: unknown): void {
+    this.services.log(`telling of thread ${threadId}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
   private look(watch: Watch): void {
+    if (this.stopped) return;
     this.looking.get(watch.threadId)?.abort();
     const controller = new AbortController();
     this.looking.set(watch.threadId, controller);
@@ -91,7 +118,7 @@ export class Telling {
     this.working.add(work);
   }
 
-  /** Looks until the thread has stopped, and tells of what is new on the way. */
+  /** Looks until a turn of the thread has ended, and tells of what is new on the way. */
   private async follow(watch: Watch, signal: AbortSignal): Promise<void> {
     const { threadId, to } = watch;
     let { told } = watch;
@@ -102,20 +129,22 @@ export class Telling {
         if (signal.aborted) return;
         const asks = [...state.approvals.map(({ id }) => id), ...(state.untrusted ?? []).flatMap(({ key, wanted }) => (wanted ? [key] : []))];
         const isOver = state.state !== "working" && state.state !== "waiting";
-        if (!isOver && asks.every((id) => told.includes(id))) continue;
-        await this.tell(to, state, asks);
-        told = asks;
+        const news = [...asks, ...(isOver && state.run ? [state.run.id] : [])];
+        const isNew = news.some((id) => !told.includes(id));
+        if (!isOver && !isNew) continue;
+        if (isNew) await this.tell(to, state, asks);
+        told = news;
         retry = RETRY_MS;
         await this.changes.run(threadId, async () => {
           if (signal.aborted) return;
-          await (isOver ? this.watches.remove(threadId) : this.watches.write({ threadId, to, told }));
+          await (state.state === "done" ? this.watches.remove(threadId) : this.watches.write({ threadId, to, told, ...(isOver ? { rests: true } : {}) }));
         });
         if (isOver) return;
       } catch (error) {
         if (signal.aborted) return;
         // The thread is gone, and there is nothing to tell any more.
         if (error instanceof NotFoundError) return this.changes.run(threadId, () => this.watches.remove(threadId));
-        this.services.log(`telling of thread ${threadId}: ${error instanceof Error ? error.message : String(error)}`);
+        this.failed(threadId, error);
         await sleep(retry, undefined, { signal }).catch(() => undefined);
         retry = Math.min(retry * 2, LONGEST_RETRY_MS);
       }

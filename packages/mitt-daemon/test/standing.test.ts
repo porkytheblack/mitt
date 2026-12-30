@@ -90,7 +90,9 @@ const heard = (threadId: string, times: number) =>
     const all = await news(threadId);
     return all.length >= times && all.map(({ state }) => state);
   });
-const nobodyIsTold = () => until("the watches to end", async () => (await readdir(daemonPaths(home).telling)).length === 0);
+/** Whether anybody would still be told of a thread. */
+const isWatched = async (threadId: string) => (await readdir(daemonPaths(home).telling)).includes(`${threadId}.json`);
+const nobodyIsTold = (threadId: string) => until("the watch to end", async () => !(await isWatched(threadId)));
 
 describe("an agent without a project", () => {
   test("is there with one thread, before anybody speaks to it, and is no project", async () => {
@@ -208,13 +210,32 @@ describe("telling one thread of another", () => {
     assert.deepEqual(await heard(thread.id, 1), ["done"]);
     const [first] = await news(thread.id);
     assert.deepEqual([first!.title, first!.approvals], ["say hello", []]);
-    await nobodyIsTold();
+    await nobodyIsTold(thread.id);
 
     await client.say(thread.id, { message: "say something nobody waits for" });
     await client.state(thread.id, { wait: 30 });
     await client.say(thread.id, { message: "fail for a reason", tell: "helper-thread" });
     assert.deepEqual(await heard(thread.id, 2), ["done", "failed"]);
-    await nobodyIsTold();
+  });
+
+  test("of one that stopped short of the end it hears again when it goes on, whoever sees to that", async () => {
+    const { instance, thread } = await client.start({ root: project, message: "fail for a reason", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 1), ["failed"]);
+    await client.say(thread.id, { message: "fail once more" });
+    assert.deepEqual(await heard(thread.id, 2), ["failed", "failed"]);
+    await daemon.stop();
+    await start();
+    assert.ok(await isWatched(thread.id), "it outlasts the daemon");
+    await client.foundry.emitEvent({ agentId: instance.id, conversationId: thread.id }, { id: "go-on", source: "test", content: "say it is there" }, { whenIdle: "wake" });
+    assert.deepEqual(await heard(thread.id, 3), ["failed", "failed", "done"]);
+    await nobodyIsTold(thread.id);
+  });
+
+  test("it is told no more of one that failed once that is deleted", async () => {
+    const { thread } = await client.start({ root: project, message: "fail for good", tell: "helper-thread" });
+    assert.deepEqual(await heard(thread.id, 1), ["failed"]);
+    await client.removeThread(thread.id);
+    await nobodyIsTold(thread.id);
   });
 
   test("it hears of each question, and then of the end", async () => {
@@ -224,7 +245,7 @@ describe("telling one thread of another", () => {
     assert.deepEqual((await news(thread.id))[0]!.approvals, approvals.map(({ id }) => id));
     await client.answer(thread.id, { approvalId: approvals[0]!.id, decision: "approve" });
     assert.deepEqual(await heard(thread.id, 2), ["waiting", "done"]);
-    await nobodyIsTold();
+    await nobodyIsTold(thread.id);
   });
 
   test("it hears in the middle of a turn of what the thread could use, once, and may allow it", async () => {
@@ -241,7 +262,7 @@ describe("telling one thread of another", () => {
     assert.deepEqual(await tidy(), { did: true });
     await writeFile(gate, "");
     assert.deepEqual(await heard(thread.id, 2), ["working", "done"]);
-    await nobodyIsTold();
+    await nobodyIsTold(thread.id);
   });
 
   test("a daemon that starts again goes on with it", async () => {
@@ -253,7 +274,6 @@ describe("telling one thread of another", () => {
     const states = await heard(thread.id, 2);
     assert.equal(states.filter((state) => state === "waiting").length, 1, "the question isn't told again");
     assert.notEqual(states.at(-1), "waiting");
-    await nobodyIsTold();
   });
 
   test("a message that joins the turn has the thread told of too", async () => {

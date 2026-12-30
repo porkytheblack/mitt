@@ -15,8 +15,9 @@ interface Along {
   readonly context?: Readonly<Record<string, unknown>>;
   /**
    * The id of another thread, whose agent is told how this one gets on: each
-   * time it asks for an answer, and once when it has stopped. The daemon tells
-   * it in an event from `daemon:thread`, so nobody has to wait.
+   * time it asks for an answer, and when it is done. One that failed or was
+   * stopped isn't: it is told of that, and of how it ends when it goes on. The
+   * daemon tells it in an event from `daemon:thread`, so nobody has to wait.
    */
   readonly tell?: string;
 }

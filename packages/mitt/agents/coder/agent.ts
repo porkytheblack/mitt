@@ -21,6 +21,7 @@ import { hasExplorer, pluginSubagents, readableSkills } from "./plugins.js";
 import { mittPrompt } from "./prompt.js";
 import { runContext, type RunContext } from "./run-context.js";
 import { mittRun } from "./run.js";
+import { standingTasks } from "./task-list.js";
 import { deliverTool } from "./tools/deliver.js";
 import { WRITE_TOOLS, mittTools, redacting } from "./tools/index.js";
 import type { ImageViewer } from "./tools/vision.js";
@@ -120,6 +121,8 @@ export default defineAgent({
       { provider: (signal?: AbortSignal) => gitStatus(ws, signal), delivery: "request" as const, key: "git-status" },
       { provider: async (signal?: AbortSignal) => (await background())?.standing(signal), delivery: "request" as const, key: "background-commands" },
       { provider: async (signal?: AbortSignal) => (await results())?.standing(signal), delivery: "request" as const, key: "expected-results" },
+      // As it is at each step: it changes while the agent works.
+      { provider: () => standingTasks(ctx.store), delivery: "iteration" as const, key: "task-list" },
     ];
   },
   // One message can be a long piece of work: a slow reasoning model takes most
