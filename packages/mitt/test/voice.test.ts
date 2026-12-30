@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, beforeEach, describe, it, mock } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { Message } from "glove-core";
 import { toBeTold } from "../agents/partner/on-call.js";
 import { changedVoice, VoiceConfig } from "../src/project/voice-config.js";
@@ -57,15 +57,10 @@ describe("what is said, as text", () => {
 });
 
 describe("what is heard", () => {
-  beforeEach((t) => {
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
-    (t as unknown as { after(fn: () => void): void }).after?.(() => mock.timers.reset());
-  });
-  after(() => mock.timers.reset());
+  beforeEach(() => mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 }));
+  afterEach(() => mock.timers.reset());
 
   it("is speech for as long as it takes to play, however fast it was made", () => {
-    mock.timers.reset();
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
     const told: string[] = [];
     const playback = new Playback({ started: () => told.push("started"), stopped: () => told.push("stopped") }, 700);
     playback.play(sound(300, 0), LINE_RATE);
@@ -79,12 +74,9 @@ describe("what is heard", () => {
     assert.ok(Math.abs(playback.heardShare - 0.5) < 0.01, String(playback.heardShare));
     mock.timers.tick(1_250);
     assert.deepEqual(told, ["started", "stopped"]);
-    mock.timers.reset();
   });
 
   it("is over after a rest where nobody marks the end, and quiet at once when it is cleared", () => {
-    mock.timers.reset();
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
     const told: string[] = [];
     const playback = new Playback({ started: () => told.push("started"), stopped: () => told.push("stopped") }, 700);
     playback.play(sound(500), LINE_RATE);
@@ -98,12 +90,9 @@ describe("what is heard", () => {
     playback.clear();
     mock.timers.tick(5_000);
     assert.deepEqual(told, ["started", "stopped", "started"]);
-    mock.timers.reset();
   });
 
   it("is the person's once it is loud for a moment, and one piece until they pause", () => {
-    mock.timers.reset();
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
     const told: string[] = [];
     const listening = new Listening({ started: () => told.push("started"), stopped: (text) => told.push(`stopped: ${text}`) });
     const hear = (ms: number, level: number): void => {
@@ -131,12 +120,9 @@ describe("what is heard", () => {
     const { length } = told;
     hear(5_000, 900);
     assert.equal(told.length, length, "the noise of a room is learned");
-    mock.timers.reset();
   });
 
   it("is a stream without holes, though the page is muted or away", () => {
-    mock.timers.reset();
-    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
     let samples = 0;
     const steady = new Steady((pcm) => (samples += pcm.length));
     steady.push(sound(20));
@@ -153,7 +139,6 @@ describe("what is heard", () => {
     mock.timers.tick(1_000);
     steady.push(sound(20));
     assert.ok(steady.sentMs <= 11_000);
-    mock.timers.reset();
   });
 
   it("comes with the line's samples", () => {

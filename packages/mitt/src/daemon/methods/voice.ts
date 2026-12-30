@@ -63,6 +63,17 @@ async function shownService(config: MittConfig) {
   };
 }
 
+let lastStart: Promise<unknown> = Promise.resolve();
+
+async function startFrom(threadId: string, app: AppCall) {
+  if (await onNow(app)) throw new InvalidRequestError("You are on a call already.");
+  const call = await beginCall({ id: await app.standing.begin(VOICE), threadId });
+  // Foundry keeps it until a run has seen the call to its end: one that is cut off is begun again, and tells what was said.
+  await app.standing.tell(VOICE, { id: randomUUID(), source: CALL_BEGINS_SOURCE, content: "The user calls." }, call.id);
+  app.emit(callEvent(call, "started"));
+  return { id: call.id, threadId, path: `/voice/${call.id}` };
+}
+
 /** Talking with the person's own agent. */
 export const voiceMethods: Readonly<Record<string, AppMethod>> = {
   /** Whether the person can call, with whom, and the call that is on. */
@@ -83,12 +94,10 @@ export const voiceMethods: Readonly<Record<string, AppMethod>> = {
     await requireConversation(threadId, app);
     const problem = whyNoCall(await readUserConfig());
     if (problem) throw new InvalidRequestError(problem);
-    if (await onNow(app)) throw new InvalidRequestError("You are on a call already.");
-    const call = await beginCall({ id: await app.standing.begin(VOICE), threadId });
-    // Foundry keeps it until a run has seen the call to its end: one that is cut off is begun again, and tells what was said.
-    await app.standing.tell(VOICE, { id: randomUUID(), source: CALL_BEGINS_SOURCE, content: "The user calls." }, call.id);
-    app.emit(callEvent(call, "started"));
-    return { id: call.id, threadId, path: `/voice/${call.id}` };
+    // Two pages may ask at once, and there is one call at a time.
+    const starting = lastStart.then(() => startFrom(threadId, app));
+    lastStart = starting.catch(() => undefined);
+    return starting;
   },
   "voice.end": async (params) => {
     const call = paramsOf(Call, params).id;

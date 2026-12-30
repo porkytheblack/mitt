@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -89,7 +90,7 @@ export async function mittApi({ home, projects = {}, threads = [], secrets = [] 
         conversations.push(threadId);
         return standing(id);
       },
-      begin: async (id) => `${id}-${conversations.length + 1}`,
+      begin: async () => `conversation_${randomUUID()}`,
       tell: async (id, news, threadId = standing(id).threadId) => void told.push(news.source === SERVER_SOURCE ? sayNews(threadId === `${id}-thread` ? id : threadId, news) : `${id} ${news.source}`),
     },
     emit: ({ type }) => void told.push(type),

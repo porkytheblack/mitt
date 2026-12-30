@@ -83,9 +83,16 @@ async function until<T>(what: string, look: () => Promise<T | undefined | false>
 
 /** All the person's own agent has in the conversation. */
 const transcript = async () => (await client.foundry.conversationTranscript(PARTNER, threadId, { limit: 500 })).messages;
-const fromCalls = async (kind: "asked" | "over") => (await transcript()).filter(({ sender, text }) => sender === "user" && text.includes(`<${FROM_CALL_TAG} `) && text.includes(`kind="${kind}"`)).map(({ text }) => text);
+/** What it read of calls: each stands in an event, whose text is escaped. */
+const fromCalls = async (kind: "asked" | "over") =>
+  (await transcript())
+    .filter(({ sender, text }) => sender === "user" && text.startsWith("<events"))
+    .flatMap(({ text }) => [...text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').matchAll(new RegExp(`<${FROM_CALL_TAG} id="[^"]*" kind="${kind}">.*?</${FROM_CALL_TAG}>`, "gs"))].map(([one]) => one));
 /** What clients heard of calls. */
-const told = async () => (await client.foundry.getEvents()).flatMap(({ type, conversationId, data }) => (type.endsWith(CALL_EVENT) && conversationId === threadId ? [data as { readonly id: string; readonly phase: string }] : []));
+const told = async () => (await client.foundry.getEvents()).flatMap(({ type, data }) => {
+  const { conversationId, ...call } = data as { readonly conversationId?: string; readonly id: string; readonly phase: string };
+  return type.endsWith(CALL_EVENT) && conversationId === threadId ? [call] : [];
+});
 const turns = async () => (await client.threadRuns(threadId)).length;
 const isIdle = () => until("Mitt to be done", async () => !(await client.standing()).find(({ id }) => id === PARTNER)?.running);
 

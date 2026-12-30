@@ -160,6 +160,18 @@ describe("config.get and config.set", () => {
     await set(api, { thinking: "high" });
   });
 
+  test("calls: which service, its voice, and what thinks where the service doesn't", async (t) => {
+    const { api, config } = await scene(t, { secrets: [MODEL_KEY], config: { providers: { elevenlabs: { apiKey: MODEL_KEY } } } });
+    const { voice } = await set(api, { voice: { use: "elevenlabs", voices: { elevenlabs: "Ann", gemini: "Puck" }, model: "gemini/gemini-3.6-flash" } });
+    assert.deepEqual([voice.use, voice.services.find(({ id }) => id === "elevenlabs")!.voice], ["elevenlabs", "Ann"]);
+    assert.match(voice.modelProblem!, /gemini/i, "there is no key for that model");
+    await set(api, { voice: { voices: { gemini: null }, model: null } });
+    assert.deepEqual((await config()).voice, { use: "elevenlabs", voices: { elevenlabs: "Ann" } });
+    await set(api, { voice: { use: null, voices: { elevenlabs: null } } });
+    assert.equal((await config()).voice, undefined);
+    for (const [wrong, words] of [[{ use: "somebody" }, /use/], [{ voices: { somebody: "Ann" } }, /somebody/], [{ apiKey: "k" }, /apiKey/]] as const) await assert.rejects(set(api, { voice: wrong }), refusal(words));
+  });
+
   test("a config that can't be read is said so, without quoting it, and never written over", async (t) => {
     const { api, mine } = await scene(t, { secrets: [MODEL_KEY], config: {} });
     const file = join(mine, "config.json");
