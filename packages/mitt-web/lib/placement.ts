@@ -37,13 +37,13 @@ function firstText(parts: ReadonlyArray<unknown>): string {
   return part?.text ?? "";
 }
 
-/** When each turn's run started, where a run's message matches the turn's; NaN for the others. */
-function startTimes(turns: ReadonlyArray<Turn>, marks: ReadonlyArray<RunMark>): number[] {
+/** When the run of each of these messages started, where one matches it; NaN for the others, and for what isn't a message. */
+export function startTimes(messages: ReadonlyArray<string | undefined>, marks: ReadonlyArray<RunMark>): number[] {
   const ordered = [...marks].sort((a, b) => a.startedAt - b.startedAt);
   let next = 0;
-  return turns.map((turn) => {
-    if (!turn.user || turn.user.event) return Number.NaN;
-    const said = normalized(turn.user.text);
+  return messages.map((message) => {
+    if (message === undefined) return Number.NaN;
+    const said = normalized(message);
     for (let index = next; index < ordered.length; index++) {
       const mark = ordered[index]!;
       if (mark.cut ? !said.startsWith(mark.said) : mark.said !== said) continue;
@@ -58,7 +58,7 @@ function startTimes(turns: ReadonlyArray<Turn>, marks: ReadonlyArray<RunMark>): 
 export function placeByTime<T>(turns: ReadonlyArray<Turn>, marks: ReadonlyArray<RunMark>, entries: ReadonlyArray<T>, timeOf: (entry: T) => number): Map<string, T[]> {
   const placed = new Map<string, T[]>();
   if (turns.length === 0) return placed;
-  const starts = startTimes(turns, marks);
+  const starts = startTimes(turns.map(({ user }) => (user && !user.event ? user.text : undefined)), marks);
   const stamped = (index: number) => !Number.isNaN(starts[index]!);
   for (const entry of entries) {
     const at = timeOf(entry);

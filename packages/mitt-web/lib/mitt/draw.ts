@@ -5,7 +5,7 @@ import { Picture, type Ink } from "./ink";
 // four fingers: its palm is a face, its thumb an arm, and its open cuff is on
 // top, which is where dropped files go in and thoughts come out.
 
-export type Thumb = "out" | "up" | "down" | "hi" | "in" | "hold";
+export type Thumb = "out" | "up" | "down" | "hi" | "in" | "hold" | "cup";
 export type Eyes = "open" | "blink" | "happy" | "shut" | "wide" | "sad" | "dizzy" | "squint";
 export type Mouth = "smile" | "grin" | "flat" | "o" | "talk" | "frown" | "tongue" | "gulp";
 export type Prop =
@@ -48,6 +48,8 @@ export interface Pose {
   readonly prop?: Prop;
   /** Which frame of the prop's own movement. */
   readonly beat: number;
+  /** On a call it wears one, whatever else it wears. */
+  readonly headset?: boolean;
 }
 
 const STILL: Leg = [0, 0];
@@ -115,18 +117,22 @@ export interface Dress {
   readonly gear: ReadonlyArray<string>;
 }
 
+/** Where a pose's parts are. */
+export function frameOf(pose: Pose): Frame {
+  const ground = FRAME.ground - raisedBy(pose);
+  const hip = ground - LEG - pose.stand;
+  const palm = hip - PALM + pose.squash;
+  return { ground, hip, palm, cuff: palm - CUFF + pose.cuff, shift: (y) => Math.round((pose.tilt * Math.max(0, hip - y)) / (PALM + CUFF)) };
+}
+
+const raisedBy = (pose: Pose): number => pose.lift + (pose.prop === "globe" ? GLOBE : pose.prop === "keys" ? KEYS : 0);
+
 /** Paints a pose. `grounded` adds the shadow it casts; on an edge of the page it casts none. */
 export function paint(pose: Pose, grounded = true, dress?: Dress): Picture {
   const picture = new Picture(FRAME.width, FRAME.height);
-  const raised = pose.lift + (pose.prop === "globe" ? GLOBE : pose.prop === "keys" ? KEYS : 0);
-  const ground = FRAME.ground - raised;
-  const hip = ground - LEG - pose.stand;
-  const palm = hip - PALM + pose.squash;
-  const cuff = palm - CUFF + pose.cuff;
-  const shift: Shift = (y) => Math.round((pose.tilt * Math.max(0, hip - y)) / (PALM + CUFF));
-  const frame: Frame = { ground, hip, palm, cuff, shift };
+  const frame = frameOf(pose);
 
-  if (grounded) shadow(picture, raised, pose.splay);
+  if (grounded) shadow(picture, raisedBy(pose), pose.splay);
   if (pose.prop && UNDER.has(pose.prop)) prop(picture, pose, frame);
   if (pose.thumb !== "in") thumb(picture, pose, frame);
   fingers(picture, pose, frame, dress);
@@ -136,6 +142,7 @@ export function paint(pose: Pose, grounded = true, dress?: Dress): Picture {
   if (pose.gear && dress) gear(picture, pose, frame, dress.gear);
   sleeve(picture, pose, frame);
   dress?.cuff?.(picture, pose, frame);
+  if (pose.headset) headset(picture, pose, frame);
   if (pose.thumb === "in") thumb(picture, pose, frame);
   if (pose.prop && !UNDER.has(pose.prop)) prop(picture, pose, frame);
   if (pose.turn < 0 && pose.prop && FACING.has(pose.prop)) return flipped(picture);
@@ -326,6 +333,35 @@ function gear(picture: Picture, pose: Pose, frame: Frame, art: ReadonlyArray<str
   picture.art(art, Math.round(MIDDLE - (art[0]!.length - 1) / 2) + pose.turn * 2 + frame.shift(y), y);
 }
 
+/** Over its cuff from ear to ear, with the arm of the microphone before its mouth. The cushions are what it wears. */
+function headset(picture: Picture, pose: Pose, frame: Frame): void {
+  const ear = frame.palm + 1 - Math.max(0, Math.floor(pose.squash / 2));
+  const top = Math.min(frame.cuff, frame.palm - CUFF) - 4;
+  const [left, right] = [LEFT - 2, RIGHT + 2];
+  for (let y = top + 3; y < ear; y++) {
+    const dx = frame.shift(y);
+    picture.art(["KN"], left - 1 + dx, y);
+    picture.art(["NK"], right + dx, y);
+  }
+  const over = frame.shift(top);
+  picture.run(left + 3 + over, right - 3 + over, top - 1, "K");
+  picture.run(left + 1 + over, right - 1 + over, top, "K");
+  picture.run(left + 3 + over, right - 3 + over, top, "A");
+  picture.run(left + over, right + over, top + 1, "K");
+  picture.run(left + 1 + over, right - 1 + over, top + 1, "N");
+  picture.art(["KNN"], left - 1 + over, top + 2);
+  picture.art(["NNK"], right - 1 + over, top + 2);
+  const side = frame.shift(ear + 3);
+  const cushion = [".KKK", "KApK", "KApK", "KNpK", "KNqK", "KNqK", ".KKK"];
+  picture.art(cushion, left - 2 + side, ear);
+  picture.art(cushion.map((row) => [...row].reverse().join("")), right - 1 + side, ear);
+  // The arm follows its face round.
+  const mouth = MIDDLE + 4 + pose.turn * 2 + frame.shift(ear + 8);
+  picture.run(mouth + 1, right + side - 1, ear + 8, "K");
+  picture.put(right + side, ear + 7, "K");
+  picture.art(["KK", "KK"], mouth - 1, ear + 7);
+}
+
 // ── Thumb ───────────────────────────────────────────────────────────────────
 
 interface Arm {
@@ -342,6 +378,8 @@ const ARMS: Record<Thumb, Arm> = {
   up: { art: [".KKK...", "KLBBK..", "KLHBSK.", "KLBBSK.", "KLBBSK.", "KLBBSK.", "KLBBSK.", "KLBBSKK", "KLBBBBB", "KLBBBBB", "KSBBBBB", ".KSBBBB", "..KKSSB", "....KKS"], at: [-6, -3], tip: [2, 0] },
   down: { art: ["....KKBB", "...KLBBB", "..KLBBBB", ".KLBBBBB", ".KLBBBSK", "KLBBSKK.", "KLBBK...", "KSBK....", ".KK....."], at: [-7, 5], tip: [1, 7] },
   hi: { art: [".KKK.....", "KLBBK....", "KLBBK....", "KLBBBK...", ".KLBBBK..", ".KSBBBBK.", "..KSBBBBB", "...KSBBBB", "....KKSBB", "......KKS"], at: [-8, 0], tip: [2, 0] },
+  // Behind an ear, open to whoever speaks from the left.
+  cup: { art: ["KKKK......", "KLLBKK....", "KKLBBBK...", "..KLBBBK..", "...KBBBBK.", "...KSBBBBK", "....KSBBBB", ".....KSBBB", "......KSBB", ".......KKS"], at: [-10, -1], tip: [1, 1] },
   in: { art: ["KKKKKKKKK.", "LLBBBBBBBK", "BBBBBBBBBK", "SSSSSSSSK.", "KKKKKKKK.."], at: [-1, 6], tip: [7, 1] },
 };
 

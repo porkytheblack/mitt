@@ -32,10 +32,12 @@ interface LetterBoxProps {
   readonly onStop: () => void;
   /** Where the caret is while the person writes. */
   readonly onWriting: (spot: Spot | undefined) => void;
+  /** Talks with it instead, where the daemon can hold a call. */
+  readonly onCall: (() => void) | undefined;
 }
 
 /** Where the person writes to their own agent: words and files, and nothing to set. */
-export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, onStop, onWriting }: LetterBoxProps) {
+export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, onStop, onWriting, onCall }: LetterBoxProps) {
   const { area, text, now, typed, write } = useWriting(draft);
   const attachments = useAttachments(anyFile);
   const files = useRef<HTMLInputElement>(null);
@@ -118,6 +120,11 @@ export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, on
             }}
           />
         </div>
+        {onCall ? (
+          <button type="button" className="round call-begin" aria-label={`Call ${name}`} title={`Talk with ${name} (⌘⇧K)`} onClick={onCall}>
+            <Icon name="call" />
+          </button>
+        ) : null}
         {busy && !written ? (
           <button type="button" className="round stop" onClick={onStop} aria-label="Stop" title="Stop what it is doing">
             <span aria-hidden />

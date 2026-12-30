@@ -41,6 +41,7 @@ import { askedElsewhere, latestTasks, type Item, type ToolItem } from "@/lib/tim
 import { useLetterTrust, useNotNow } from "@/lib/trust";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
+import { useTalking } from "@/lib/voice/use-talking";
 import { doingNow } from "@/lib/work";
 import type { Spot } from "@/lib/writing";
 import { UndoTray } from "./chat/Changes";
@@ -80,6 +81,7 @@ import { PlaceTray } from "./trays/PlaceTray";
 import { ProjectTray } from "./trays/ProjectTray";
 import type { MenuItem } from "./ui/Menu";
 import { useTray } from "./ui/Tray";
+import { FloatingCall } from "./voice/FloatingCall";
 
 /** Its scenes and their music are only sent for once one is on. */
 const Saver = dynamic(() => import("./saver/Saver").then(({ Saver }) => Saver).catch(() => NoSaver), { ssr: false });
@@ -437,7 +439,11 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
   const agentWorks = partner.state.running || sessionsWork;
   const working = atPartner && partner.view ? agentWorks : running;
   const asked = atPartner ? itsSessions.some(({ id }) => sessions.waiting.has(id)) : asks.length > 0;
-  const saver = useSaver(working, asked);
+
+  // ── Talking with it ────────────────────────────────────────────────────
+  const { talking, call, callOrGo, goToCall } = useTalking({ hub, partner, profiles, voice: config?.voice, works: agentWorks, atPartner, openPartner, onNoService: () => openSettings("voice") });
+  // Whoever talks looks at the page, though they don't touch it.
+  const saver = useSaver(working && !call, asked);
   const since = useSince(working);
   const saverOn = saver.shown !== undefined;
   /** What any other session waits for comes up in it too: nobody looks at the list on the left. */
@@ -472,6 +478,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
     newSession,
     agent: useMemo(() => (partner.view && !atPartner ? () => openPartner() : undefined), [partner.view, atPartner, openPartner]),
     newConversation: partner.view?.threads ? newConversation : undefined,
+    call: callOrGo,
     chooseModel: useCallback(() => modelTray.show(), [modelTray]),
     chooseKit: useMemo(() => (kit && (sessionId || start.choice || start.inNewFolder) ? () => kitTray.show() : undefined), [kit, sessionId, start.choice, start.inNewFolder, kitTray]),
     choosePlace: useMemo(() => (atHome ? () => placeTray.show() : undefined), [atHome, placeTray]),
@@ -509,6 +516,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
     panel: togglePanel,
     settings: () => (settings ? closeSettings() : openSettings("model")),
     newSession,
+    call: callOrGo,
     profile: (index) => {
       const to = profiles?.profiles[index];
       if (profiles && to && to.id !== profiles.here.id) profiles.go(to.id);
@@ -707,6 +715,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
               trust={letterTrust}
               hub={hubStatus}
               works={agentWorks}
+              talking={talking}
               actions={letterActions}
               onMenu={toggleSidebar}
               onSettings={() => openSettings("agent")}
@@ -812,6 +821,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
         ) : null}
         {session && lastTurn ? <UndoTray tray={undoTray} session={session} record={lastTurn} onChanged={changes.reload} /> : null}
       </div>
+      <FloatingCall desk={talking.desk} shown={!talking.here} onOpen={goToCall} atPartner={atPartner} />
       {saver.shown ? <Saver shown={saver.shown} job={job} asks={allAsks} onDecide={decideAny} from={whose} onClose={saver.hide} /> : null}
     </KnownNames.Provider>
   );

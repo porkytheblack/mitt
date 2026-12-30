@@ -25,6 +25,8 @@ export interface Does {
   /** Where the daemon has the person's own agent. */
   readonly agent: (() => void) | undefined;
   readonly newConversation: (() => void) | undefined;
+  /** Where the daemon can hold one. */
+  readonly call: (() => void) | undefined;
   readonly chooseModel: () => void;
   /** Where the daemon has kits. */
   readonly chooseKit: (() => void) | undefined;
@@ -52,7 +54,7 @@ export interface Does {
 }
 
 export function usePageActions(does: Does): ReadonlyArray<PageAction> {
-  const { mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
+  const { mode, setMode, newSession, agent, newConversation, call, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel } = does;
   return useMemo(() => {
     const only = (run: (() => void) | undefined, action: Omit<PageAction, "run">): PageAction[] => (run ? [{ ...action, run }] : []);
     const modes = (["plan", "build", "auto"] as const)
@@ -63,6 +65,7 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
       { name: "new", about: "Start a new session", icon: "plus", keys: "⌘⇧O", run: newSession },
       ...only(agent, { name: "agent", about: "Go to your own agent", icon: "hand" }),
       ...only(newConversation, { name: "conversation", about: "Start a new conversation with your agent", icon: "plus", quiet: true }),
+      ...only(call, { name: "call", about: "Talk with your agent", icon: "call", keys: "⌘⇧K" }),
       ...modes,
       { name: "model", about: "Change the model, or how hard it thinks", icon: "spark", run: chooseModel },
       ...only(chooseKit, { name: "kit", about: "Set Mitt up for another kind of work", icon: "box" }),
@@ -84,11 +87,11 @@ export function usePageActions(does: Does): ReadonlyArray<PageAction> {
       { name: "sidebar", about: "Show or hide sessions", icon: "sidebar", keys: "⌘B", quiet: true, run: toggleSidebar },
       ...only(togglePanel, { name: "details", about: "Show or hide session details", icon: "panel", keys: "⌘.", quiet: true }),
     ];
-  }, [mode, setMode, newSession, agent, newConversation, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
+  }, [mode, setMode, newSession, agent, newConversation, call, chooseModel, chooseKit, choosePlace, settings, expect, help, turnTheme, toggleSidebar, toggleZen, saver, zen, stop, undo, rename, archive, archived, cost, togglePanel]);
 }
 
 /** Those that have nothing to do with the session under the agent's chat. */
-const BESIDE_SESSIONS: ReadonlySet<string> = new Set(["conversation", "settings", "help", "theme", "saver", "zen"]);
+const BESIDE_SESSIONS: ReadonlySet<string> = new Set(["conversation", "call", "settings", "help", "theme", "saver", "zen"]);
 export const inLetters = (actions: ReadonlyArray<PageAction>): ReadonlyArray<PageAction> => actions.filter(({ name }) => BESIDE_SESSIONS.has(name));
 
 const OF_SETTINGS: ReadonlySet<string> = new Set(["mcp", "skills", "plugins", "permissions", "settings"]);

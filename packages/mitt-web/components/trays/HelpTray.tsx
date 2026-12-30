@@ -19,6 +19,7 @@ const KEYS: ReadonlyArray<readonly [group: string, keys: ReadonlyArray<readonly 
     [
       ["⌘ K", "Commands and sessions"],
       ["⌘ ⇧ O", "New session"],
+      ["⌘ ⇧ K", "Call your agent, or go to the call"],
       ["⌘ B", "Sessions"],
       ["⌘ .", "Session details"],
       ["⌘ \\", "Zen: only the thread"],

@@ -38,6 +38,7 @@ pnpm typecheck && pnpm lint && pnpm test
 | `components/Workbench.tsx` | The page: sidebar, session, message box and side panel, and what opens over them. |
 | `components/home`, `chat`, `dock`, `panel`, `shell`, `trays`, `settings` | One folder for each part of it. |
 | `components/partner`, `lib/partner.ts` | Your conversations with your own agent, at `/mitt`: what you two say to each other, the files and questions that come with it, what it is doing, and the sessions at work for it. What is new in the ones you aren't in is counted in `lib/partner-unread.ts`. |
+| `components/voice`, `lib/voice` | Talking with your agent: the call in its conversation, small beside everything else, and as a letter once it is over. |
 | `components/shell/Sides.tsx`, `SessionLists.tsx` | The two sides of the sidebar: your agent with its background work, and Coding with your own sessions. |
 | `components/shell/Profiles.tsx`, `lib/profile.ts`, `lib/profiles.ts` | Your profiles at the foot of the sidebar: which one the address names, how the others stand, going to one and making one. |
 | `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
@@ -106,6 +107,20 @@ A story is a longer thing it does while you wait. Each has one reason, something
 They are kept seldom on purpose, since a surprise that comes every time is a loading animation. A reason may come to nothing. After one story there is none for 8 minutes, and the same one doesn't come back for 3 hours, whichever session you are in. In the chat with your agent, what its sessions do counts as its work. None starts while you type or look at another window, and a question for you ends one at once.
 
 `lib/mitt/stories.ts` has the stories, their words and how rare they are, `lib/mitt/cues.ts` what in a run gives rise to them, and `lib/mitt/life.ts` sees one through. A new one needs an entry in `STORIES` and a reel.
+
+## Calls
+
+The receiver beside the box you write to your agent in calls it, and so does <kbd>⌘⇧K</kbd>. Settings → Voice says what carries the call.
+
+You talk with a glove that wears a headset. Behind it, at a desk, is your agent. What is more than talk goes there as a paper plane, the lamp is on for as long as it is worked on, and word of it comes back the same way. The cord carries what is heard: your voice towards the glove, and its own back.
+
+- **Nothing in it is for show.** Each pose, flight and wave comes from what the call says or from how loud somebody is. `lib/voice/scene.ts` is told of both and paints; it knows of no browser, so the tests play whole calls.
+- **It goes where you go.** On any other page, and in another profile, it is a small card with its length, mute and hang up. It lives in `lib/voice/call.ts`, outside React, and a page that loads takes up the call of the last one.
+- **Muted is silent, not gone.** The line goes on with silence in place of your voice.
+- **A line that breaks is tried again** for half a minute, which is how long the other end waits.
+- **Without a microphone you can write**, and hear the answers.
+
+The sound is made ready for the line and played as it comes in `lib/voice/worklet.mjs`, away from the page's own work.
 
 ## Agent savers
 
