@@ -83,7 +83,7 @@ export class Caller {
       if (found) return found;
       if (this.closed) break;
     }
-    return assert.fail(`No fitting "${t}" within ${seconds} s${this.closed ? `; the line was closed: ${JSON.stringify(this.closed)}` : ""}. It was told: ${JSON.stringify(this.heard.slice(from).map(({ at: _, ...message }) => message))}`);
+    return assert.fail(`No fitting "${t}" within ${seconds} s${this.closed ? `; the line was closed: ${JSON.stringify(this.closed)}` : ""}. It was told: ${JSON.stringify(this.heard.slice(from), (key, value: unknown) => (key === "at" ? undefined : value))}`);
   }
 
   async untilClosed(seconds = 20): Promise<{ readonly code: number; readonly reason: string }> {
