@@ -130,7 +130,9 @@ async function listen() {
 }
 
 await listen();
-const app = next({ dev, dir, hostname: HOST, port, quiet: true, ...(dev ? { turbopack: true } : {}) });
+// With its first page Next listens for `upgrade` by itself too, and ends every such connection at an address it has a page for,
+// which is any. It gets a server for that which nobody reaches: what is Next's own is handed to it above.
+const app = next({ dev, dir, hostname: HOST, port, quiet: true, httpServer: createServer(), ...(dev ? { turbopack: true } : {}) });
 await app.prepare();
 handle = app.getRequestHandler();
 upgrade = app.getUpgradeHandler();
