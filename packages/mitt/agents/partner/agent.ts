@@ -1,8 +1,7 @@
 import { frameworkBlock } from "glove-core";
 import { composeAgent, defineAgent } from "glove-foundry";
 import { patienceOf } from "../../src/again.js";
-import { agentModel } from "../../src/models/agent-model.js";
-import { useClaudeCode } from "../../src/models/claude-code/model.js";
+import { agentModel, useProgram } from "../../src/models/agent-model.js";
 import { partnerDemo } from "../../src/models/demo.js";
 import { mittModel } from "../../src/models/index.js";
 import { withEyes } from "../../src/models/media/sight.js";
@@ -65,7 +64,7 @@ export default defineAgent({
   // Its replies are seldom seen, so it opens them with the tool.
   terminals: { inReplies: false },
   schedules: (_agent, { agentInstance }) => partnerSchedules(preferencesIn(agentInstance)),
-  configure: (agent) => useClaudeCode(agent),
+  configure: (agent) => useProgram(agent),
   run: partnerRun,
   prepareEvent,
   eventFormatter,

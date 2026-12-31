@@ -30,8 +30,14 @@ export function priceText(pricing: ModelPricing): string {
 /** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
 export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
 
-/** A model by its id alone. Claude Code's own names, such as `opus`, say too little without whose they are. */
-export const modelText = (id: string | undefined): string | undefined => (id?.startsWith("claude-code/") ? `Claude Code · ${bareModel(id)}` : bareModel(id));
+/** The providers that are programs on the daemon's computer. */
+const PROGRAMS: ReadonlyArray<readonly [id: string, name: string]> = [["claude-code", "Claude Code"], ["codex", "Codex"]];
+
+/** A model by its id alone. A program's own names, such as `opus` or `default`, say too little without whose they are. */
+export function modelText(id: string | undefined): string | undefined {
+  const program = PROGRAMS.find(([one]) => id?.startsWith(`${one}/`));
+  return program ? `${program[1]} · ${bareModel(id)}` : bareModel(id);
+}
 
 /** Whether a provider's models can be asked for something now: it has a key, wants none, or the person is signed in to it. */
 export const canBeAsked = ({ keySet, keyField, signIn }: ProviderView): boolean => (signIn ? signIn.state === "ready" : keySet || keyField === null);

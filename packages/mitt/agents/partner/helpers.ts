@@ -1,8 +1,7 @@
 import { defineSubagent, type AgentAssemblyContext } from "glove-foundry";
 import { patienceOf } from "../../src/again.js";
-import { agentModel } from "../../src/models/agent-model.js";
+import { agentModel, inItsOwnProgram } from "../../src/models/agent-model.js";
 import { modelInfo } from "../../src/models/catalogue.js";
-import { inItsOwnClaudeCode } from "../../src/models/claude-code/model.js";
 import { demoOf, partnerDemo } from "../../src/models/demo.js";
 import { chooseModel, mittModel } from "../../src/models/index.js";
 import { cachedInInput } from "../../src/models/session.js";
@@ -32,7 +31,7 @@ export async function helpers(run: PartnerContext, { runId, conversationId, cont
     meterHelper(conversationId, name, { model: tier.model, cachedInInput: cachedInInput(provider) });
     const demo = partnerDemo() && (demoOf(request.context) ?? "reply");
     const thinking = tier.thinking ?? config.thinking ?? "auto";
-    return inItsOwnClaudeCode(defineSubagent({
+    return inItsOwnProgram(defineSubagent({
       name,
       description: `Does a task on the ${tier.name} tier: ${tierLine(tier)}. It reads the web and your sessions, and changes nothing.`,
       systemPrompt: ROLE,

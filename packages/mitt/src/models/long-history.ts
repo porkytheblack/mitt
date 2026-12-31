@@ -1,10 +1,10 @@
 import type { Message } from "glove-core";
 
 /*
- * Claude Code condenses its own sessions. When a conversation can't go on in
- * one, as after a turn that was cut off, Claude reads the whole transcript
- * again. That can be far more than the session held by then, and more than
- * the model takes.
+ * A program that does whole turns condenses what it holds itself. When a
+ * conversation can't go on in that, as after a turn that was cut off, and in
+ * Codex every time, the model reads the whole transcript again. That can be
+ * far more than the program held by then, and more than the model takes.
  */
 
 /** Few characters to a token, as in code and logs: what is counted with this is hardly ever more than it says. */
@@ -26,8 +26,6 @@ export function tokensToRead(messages: ReadonlyArray<Message>): number {
 }
 
 const lengthOf = (value: unknown): number => (typeof value === "string" ? value.length : (JSON.stringify(value) ?? "").length);
-
-export const isTooLong = (error: unknown): boolean => error instanceof Error && /prompt is too long/i.test(error.message);
 
 /** What to cut long texts to next, after they were sent like this. Nothing when there is no more to be had. */
 export const shorterThan = (most: number | undefined): number | undefined => CUTS.find((cut) => most === undefined || cut < most);

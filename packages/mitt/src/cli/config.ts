@@ -1,7 +1,8 @@
 import { modelCatalogue, type ModelInfo, type ProviderModels } from "../models/catalogue.js";
 import { formatCost, type SessionUsage } from "../models/cost.js";
 import { thinkingLevels } from "../models/index.js";
-import { CLAUDE_CODE, providers } from "../models/providers.js";
+import { PROGRAMS } from "../models/programs.js";
+import { isProgram, providers } from "../models/providers.js";
 import { Thinking, readUserConfig } from "../project/config.js";
 import { configView, updateUserConfig, type ConfigView, type ProviderView } from "../project/user-config.js";
 import { ROLES_HELP, abilityCommand, printAbilities, printTiers, tierCommand } from "./model-roles.js";
@@ -227,7 +228,7 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
     }
     case "key": {
       const { id, name, keyField: field } = await anyProvider(first);
-      if (id === CLAUDE_CODE) throw new Error("Claude Code takes no key here: it is used as you are signed in to it. Run `claude` in a terminal to sign in.");
+      if (isProgram(id)) throw new Error(`${name} takes no key here: it is used as you are signed in to it. Run \`${PROGRAMS[id].login}\` in a terminal to sign in.`);
       if (!field) throw new Error(`${name} needs no key.`);
       const key = await readSecret(`${name} ${field} (hidden): `);
       if (!key) throw new Error("No key given; nothing changed.");
@@ -238,7 +239,7 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
     case "endpoint": {
       const { id, name, defaultBaseURL } = await anyProvider(first);
       if (!second) throw new Error("mitt config endpoint <provider> <url|default>");
-      if (id === CLAUDE_CODE) throw new Error("Claude Code has no endpoint to set: it is the program on this computer.");
+      if (isProgram(id)) throw new Error(`${name} has no endpoint to set: it is the program on this computer.`);
       await updateUserConfig({ provider: { id, baseURL: second === "default" ? null : second } });
       print(`${name}: ${second === "default" ? `the default endpoint (${defaultBaseURL || "none"})` : second}\n`);
       return 0;

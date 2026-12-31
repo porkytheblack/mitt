@@ -25,10 +25,10 @@ await writeFile(join(process.env.MITT_HOME, "models", "openrouter-reference.json
 const { Glove } = await import("glove-core");
 const { defineSubagent } = await import("glove-foundry");
 const { needsEyes } = await import("../src/models/abilities.js");
-const { agentModel } = await import("../src/models/agent-model.js");
+const { agentModel, inItsOwnProgram, useProgram } = await import("../src/models/agent-model.js");
 const { modelCatalogue, modelOf } = await import("../src/models/catalogue.js");
 const { CLAUDE_CODE_HELP, claudeCodeEnv, claudeCodeState, findClaudeCode } = await import("../src/models/claude-code/here.js");
-const { inItsOwnClaudeCode, understood, useClaudeCode } = await import("../src/models/claude-code/model.js");
+const { understood } = await import("../src/models/claude-code/model.js");
 const { chooseModel, mittModel, thinkingLevels } = await import("../src/models/index.js");
 const { looking } = await import("../src/models/media/sight.js");
 const { Patience } = await import("../src/models/patience.js");
@@ -142,11 +142,11 @@ describe("turns in Claude Code", { skip: claude ? false : "Claude Code isn't ins
           },
         });
       if (subagent) {
-        const helper = inItsOwnClaudeCode(defineSubagent({ name: "helper", description: "Helps", systemPrompt: "You are the helper." }));
+        const helper = inItsOwnProgram(defineSubagent({ name: "helper", description: "Helps", systemPrompt: "You are the helper." }));
         glove.defineSubAgent(helper);
       }
       const agent = glove.build();
-      useClaudeCode(agent);
+      useProgram(agent);
       return { agent, store };
     }
     return { ...standIn, config, folder, waits, events, looked, open, conversationId };

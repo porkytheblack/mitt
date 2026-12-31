@@ -31,7 +31,7 @@ export interface SessionModel {
   readonly budget: ContextBudget;
 }
 
-/** Whether a provider counts cached prompt tokens inside `tokens_in`: OpenAI-compatible ones do, Anthropic's, Bedrock's and Claude Code don't. */
+/** Whether a provider counts cached prompt tokens inside `tokens_in`: OpenAI-compatible ones and Codex do, Anthropic's, Bedrock's and Claude Code don't. */
 export function cachedInInput(provider: string): boolean {
   const format = providers[provider]?.format;
   return format !== "anthropic" && format !== "bedrock" && format !== CLAUDE_CODE;
