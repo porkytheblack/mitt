@@ -25,7 +25,8 @@
     "./plugins/outputs": "./src/plugins/outputs/index.ts",
     "./plugins/repositories": "./src/plugins/repositories/index.ts",
     "./plugins/uploads": "./src/plugins/uploads/index.ts",
-    "./plugins/worktrees": "./src/plugins/worktrees/index.ts"
+    "./plugins/worktrees": "./src/plugins/worktrees/index.ts",
+    "./sign-in": "./src/sign-in/index.ts"
   },
   "files": [
     "src",

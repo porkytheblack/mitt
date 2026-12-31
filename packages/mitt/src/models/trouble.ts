@@ -1,13 +1,14 @@
 import { createSocket } from "node:dgram";
 import { isTransientModelError } from "glove-core";
 import type { ModelTrouble } from "../protocol.js";
+import { LIMIT_REACHED } from "./chatgpt/api.js";
 
 /** What the system says when there is no way from this computer to the provider. */
 const NO_WAY: ReadonlySet<unknown> = new Set(["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "ENETDOWN", "EHOSTUNREACH"]);
 /** What a provider answers with when it has too much to do, or has had too much of one person's. */
 const TOO_MUCH: ReadonlySet<unknown> = new Set([429, 503, 529]);
-/** Too much for what was paid, which no wait changes. */
-const NO_CREDIT = "insufficient_quota";
+/** Too much for what was paid, by the token or as a plan, which no wait of Mitt's changes. */
+const USED_UP = ["insufficient_quota", LIMIT_REACHED];
 
 /** An address that belongs to nobody (RFC 5737). */
 const ANYWHERE = "192.0.2.1";
@@ -52,7 +53,7 @@ export function troubleOf(error: unknown, connected: boolean): ModelTrouble | un
   // Nobody listens there, which a provider on this computer may do in a moment.
   if (has("ECONNREFUSED")) return "failing";
   // Asked of an error around this one: a provider's library marks its own as tried again, which it did for two seconds.
-  if (has(NO_CREDIT) || !isTransientModelError({ cause: error })) return undefined;
+  if (USED_UP.some(has) || !isTransientModelError({ cause: error })) return undefined;
   const status = causes.find((cause) => typeof cause.status === "number")?.status;
   // One that answers is there, network or not: it may be on this computer.
   if (status === undefined && !connected) return "offline";

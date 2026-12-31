@@ -23,5 +23,5 @@ export async function agentModel(config: MittConfig, { id, provider, model, thin
   if (provider === CLAUDE_CODE) {
     return ClaudeCodeModel.open(config, { model, thinking, patience, cwd: folder ?? scratchDir(conversationId), session: helper ? undefined : claudeSession(conversationId) });
   }
-  return new PatientModel(mittModel(config, undefined, { model: id, thinking, info }), patience);
+  return new PatientModel(mittModel(config, undefined, { model: id, thinking, info, conversation: conversationId }), patience);
 }

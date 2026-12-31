@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { DaemonRunningError, lockHolder, takeLock } from "../src/lock.js";
+import { DaemonRunningError, lockHolder, oneAtATime, takeLock } from "../src/lock.js";
 import { daemonPaths } from "../src/state.js";
 
 const home = await mkdtemp(join(tmpdir(), "daemon-lock-"));
@@ -81,5 +81,28 @@ describe("a home's lock", () => {
     });
     process.env = { ...env, LC_ALL: "de_DE.UTF-8", TZ: "Asia/Tokyo" };
     assert.equal(await lockHolder(paths), itself);
+  });
+});
+
+describe("work that one does at a time", () => {
+  const turns = join(home, "turns.lock");
+
+  test("waits for whoever is at it, and answers what it came to", async () => {
+    let at = 0;
+    const work = (answer: number) => oneAtATime(turns, async () => {
+      assert.equal(at++, 0, "nobody else is at it");
+      await sleep(5);
+      at--;
+      return answer;
+    });
+    assert.deepEqual(await Promise.all([1, 2, 3, 4].map(work)), [1, 2, 3, 4]);
+    await assert.rejects(stat(turns));
+  });
+
+  test("isn't held up by work that failed, or by a process that died in its turn", async () => {
+    await assert.rejects(oneAtATime(turns, () => Promise.reject(new Error("no"))), /no/);
+    await writeFile(turns, gone);
+    await utimes(turns, new Date(), new Date(Date.now() - 60_000));
+    assert.equal(await oneAtATime(turns, async () => "done"), "done");
   });
 });

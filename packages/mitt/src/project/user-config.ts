@@ -3,9 +3,10 @@ import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { findChrome } from "mitt-daemon/plugins/browser";
 import { abilityModel } from "../models/abilities.js";
-import { CLAUDE_CODE_HELP, claudeCodeState, type ClaudeCodeState } from "../models/claude-code/here.js";
+import { accounts, type ChatGptAccount } from "../models/chatgpt/accounts.js";
 import { chooseModel } from "../models/index.js";
-import { CLAUDE_CODE, providers } from "../models/providers.js";
+import { PLANS, signInProblem, type PlanSignIn } from "../models/plans.js";
+import { CHATGPT, isOnPlan, providers } from "../models/providers.js";
 import { voiceView, type VoiceView } from "../voice/service.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
@@ -91,8 +92,10 @@ export interface ProviderView {
   readonly region?: string;
   /** Its models make pictures, video or sound and don't chat: none can be the main one. */
   readonly media?: true;
-  /** Claude Code's alone: whether it can be used as it is on this computer, and what the person can do in a terminal if it can't. */
-  readonly signIn?: { readonly state: ClaudeCodeState; readonly help?: string };
+  /** Of those that somebody signs in to, and uses on a plan they have there: whether it can be used now, and what they can do if it can't. */
+  readonly signIn?: PlanSignIn;
+  /** ChatGPT's alone, where the person signs in from here: who has. */
+  readonly accounts?: ReadonlyArray<ChatGptAccount>;
 }
 
 /** One of the models the person's own agent chooses from. */
@@ -185,8 +188,13 @@ export async function configView(): Promise<ConfigView> {
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
-  const [claudeCode, language] = await Promise.all([claudeCodeState(config), languageView(config)]);
-  const views = Object.values(providers).map((def): ProviderView => {
+  const [language, tiers, abilities] = await Promise.all([
+    languageView(config),
+    Promise.all(tierNames(config.tiers).map((name) => tierView(config, name))),
+    Promise.all(ABILITY_IDS.map((id) => abilityView(config, id))),
+  ]);
+  if (chosen) problem = await signInProblem(config, chosen);
+  const views = await Promise.all(Object.values(providers).map(async (def): Promise<ProviderView> => {
     const settings = config.providers?.[def.id] ?? {};
     const keyField = def.requiresApiKey === false ? null : def.format === "bedrock" ? "accessKeyId" : "apiKey";
     return {
@@ -197,9 +205,10 @@ export async function configView(): Promise<ConfigView> {
       ...(settings.baseURL ? { baseURL: settings.baseURL } : {}),
       ...(def.baseURL ? { defaultBaseURL: def.baseURL } : {}),
       ...(settings.region ? { region: settings.region } : {}),
-      ...(def.id === CLAUDE_CODE ? { signIn: claudeCode === "ready" ? { state: claudeCode } : { state: claudeCode, help: CLAUDE_CODE_HELP[claudeCode] } } : {}),
+      ...(isOnPlan(def.id) ? { signIn: await PLANS[def.id].signIn(config) } : {}),
+      ...(def.id === CHATGPT ? { accounts: await accounts() } : {}),
     };
-  });
+  }));
   const media = Object.entries(MEDIA_PROVIDERS).map(([id, { name, baseURL }]): ProviderView => {
     const settings = config.providers?.[id] ?? {};
     return { id, name, keyField: "apiKey", keySet: Boolean(settings.apiKey), ...(settings.baseURL ? { baseURL: settings.baseURL } : {}), defaultBaseURL: baseURL, media: true };
@@ -212,9 +221,9 @@ export async function configView(): Promise<ConfigView> {
     thinking: config.thinking ?? "auto",
     providers: [...views, ...media],
     models: config.models ?? {},
-    tiers: tierNames(config.tiers).map((name) => tierView(config, name, claudeCode)),
+    tiers,
     usualTiers: USUAL_TIERS,
-    abilities: ABILITY_IDS.map((id) => abilityView(config, id, claudeCode)),
+    abilities,
     ...(config.kit ? { kit: config.kit } : {}),
     kits: config.kits ?? [],
     auto: {
@@ -243,21 +252,18 @@ const whyNot = (check: () => unknown): string | undefined => {
   }
 };
 
-const claudeCodeProblem = (model: string, state: ClaudeCodeState): string | undefined =>
-  model.startsWith(`${CLAUDE_CODE}/`) && state !== "ready" ? CLAUDE_CODE_HELP[state] : undefined;
-
-function tierView(config: MittConfig, name: string, claudeCode: ClaudeCodeState): TierView {
+async function tierView(config: MittConfig, name: string): Promise<TierView> {
   const { model, thinking } = config.tiers![name]!;
-  const problem = whyNot(() => chooseModel(config, model)) ?? claudeCodeProblem(model, claudeCode);
+  const problem = whyNot(() => chooseModel(config, model)) ?? (await signInProblem(config, model));
   return { name, model, ...(thinking ? { thinking } : {}), about: aboutTier(name, config.tiers), ...(problem ? { problem } : {}) };
 }
 
-function abilityView(config: MittConfig, id: AbilityId, claudeCode: ClaudeCodeState): AbilityView {
+async function abilityView(config: MittConfig, id: AbilityId): Promise<AbilityView> {
   const { name, what, providers: some } = ABILITIES[id];
   const view = { id, name, what, providers: some ?? Object.keys(providers) };
   const set = config.abilities?.[id];
   if (!set) return view;
-  const problem = whyNot(() => abilityModel(config, id)) ?? claudeCodeProblem(set.model, claudeCode);
+  const problem = whyNot(() => abilityModel(config, id)) ?? (await signInProblem(config, set.model));
   return {
     ...view,
     model: set.model,
@@ -355,6 +361,8 @@ function requireChatProvider(model: string): void {
 
 function changeProvider(config: MittConfig, { id, remove, ...fields }: NonNullable<ConfigChange["provider"]>): void {
   if (!providers[id] && !(id in MEDIA_PROVIDERS)) throw new Error(`Unknown provider "${id}". Mitt knows: ${[...Object.keys(providers), ...Object.keys(MEDIA_PROVIDERS)].join(", ")}.`);
+  // Its sign-in is somewhere else, and OpenAI's address isn't one to set: a token must not go to another.
+  if (id === CHATGPT) throw new Error("ChatGPT takes no key and no address. You sign in to it: with Continue with ChatGPT in the settings, or `mitt config sign-in chatgpt`. To use a key of yours, set up OpenAI instead.");
   const all = { ...config.providers };
   if (remove) delete all[id];
   else all[id] = ProviderSettings.parse(changed(all[id], fields));

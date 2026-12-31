@@ -1,7 +1,7 @@
 import type { MittConfig, ModelPricing } from "../project/config.js";
 import type { ModelUsage, UsageLedger } from "../state/file-store.js";
 import { modelInfo, type ModelInfo } from "./catalogue.js";
-import { CLAUDE_CODE } from "./providers.js";
+import { planOf } from "./plans.js";
 
 /** What a session spent on one model, and what that cost where Mitt knows the price. */
 export interface UsageLine extends ModelUsage {
@@ -18,7 +18,7 @@ export interface SessionUsage {
   readonly tokens: number;
   /** US dollars, over the models Mitt has a price for. */
   readonly cost?: number;
-  /** Models it spent on that Mitt has no price for. Claude Code's have none: they are on the person's plan. */
+  /** Models it spent on that Mitt has no price for. Those on a plan of the person's have none, and aren't named. */
   readonly unpriced: ReadonlyArray<string>;
 }
 
@@ -48,7 +48,7 @@ export async function priceUsage(config: MittConfig, ledger: UsageLedger, signal
     lines,
     tokens: lines.reduce((sum, line) => sum + line.input + line.cacheRead + line.cacheWrite + line.output, 0),
     ...(priced.length ? { cost: priced.reduce((sum, line) => sum + line.cost!, 0) } : {}),
-    unpriced: lines.filter((line) => line.cost === undefined && !line.model.startsWith(`${CLAUDE_CODE}/`)).map((line) => line.model),
+    unpriced: lines.filter((line) => line.cost === undefined && !planOf(line.model)).map((line) => line.model),
   };
 }
 

@@ -1,8 +1,16 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { InvalidRequestError } from "../../errors.js";
+import { InvalidRequestError } from "../errors.js";
 
-export const LANDING_PATH = "/callback";
+/** Where the page is. */
+export interface LandingPlace {
+  /** The one it is on if it is free; 0 for any that is. */
+  readonly port: number;
+  /** What this computer is called in its address. Default `localhost`: some services take only one of the two. */
+  readonly host?: "localhost" | "127.0.0.1";
+  /** Default `/callback`. */
+  readonly path?: string;
+}
 
 /** What the page says, and where it takes the person from there. */
 export interface Said {
@@ -49,7 +57,15 @@ export class Landing {
   /** Opening and closing, one after another. */
   private last: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly wanted: number, private readonly landed: Landed) {}
+  private readonly wanted: number;
+  private readonly host: NonNullable<LandingPlace["host"]>;
+  private readonly path: string;
+
+  constructor({ port, host = "localhost", path = "/callback" }: LandingPlace, private readonly landed: Landed) {
+    this.wanted = port;
+    this.host = host;
+    this.path = path;
+  }
 
   /** The address to have the browser sent to. `exact`: the service knows it already, so it can be no other. */
   open(exact: boolean): Promise<string> {
@@ -85,7 +101,7 @@ export class Landing {
   }
 
   private address(port: number): string {
-    return `http://localhost:${port}${LANDING_PATH}`;
+    return `http://${this.host}:${port}${this.path}`;
   }
 
   private async listen(exact: boolean): Promise<void> {
@@ -98,11 +114,12 @@ export class Landing {
     }
   }
 
-  /** On both addresses `localhost` may stand for, so that no other program can be there instead. */
+  /** `localhost` may stand for two addresses: it is on both, so that no other program can be there instead. */
   private async at(port: number): Promise<void> {
     const first = await this.serve("127.0.0.1", port);
     this.servers = [first];
     this.port = (first.address() as AddressInfo).port;
+    if (this.host !== "localhost") return;
     try {
       this.servers.push(await this.serve("::1", this.port));
     } catch (error) {
@@ -125,7 +142,7 @@ export class Landing {
         });
         response.end(page(said));
       };
-      if (request.method !== "GET" || pathname !== LANDING_PATH) return answer(404, { title: "Nothing here", text: "This page is only for coming back from a sign-in." });
+      if (request.method !== "GET" || pathname !== this.path) return answer(404, { title: "Nothing here", text: "This page is only for coming back from a sign-in." });
       this.landed(searchParams).then(
         (said) => answer(said.ok ? 200 : 400, said),
         () => answer(500, { title: "That didn't work", text: "Go back and try again." }),
