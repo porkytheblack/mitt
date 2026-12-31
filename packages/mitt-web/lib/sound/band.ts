@@ -1,7 +1,7 @@
 import type { Handiwork, Heard, Noise } from "../savers/noises";
 import { clamp } from "../savers/field";
 import { crackleOf, drumsOf, noiseOfAir, roomOf, stringOf } from "./drums";
-import { isHandiwork, Room } from "./room";
+import { isHandiwork, PLACES, Room, Stock, type PlaceId } from "./room";
 import type { Bar, Chord, Drum, Note, Tone as Played } from "./tunes";
 
 // Plays the notes, and makes the noises. What the glove does is played in the
@@ -11,9 +11,13 @@ import type { Bar, Chord, Drum, Note, Tone as Played } from "./tunes";
 const hertz = (pitch: number): number => 440 * 2 ** ((pitch - 69) / 12);
 
 /** What is heard of the place itself, under everything. */
-export type Air = "cafe" | "rain" | "sea" | "rails" | "space" | "wind" | "room" | "road" | "aloft";
+export type Air = "suit" | "ship" | "study" | "desk" | "cafe" | "rain" | "sea" | "rails" | "space" | "wind" | "room" | "road" | "aloft";
 const AIRS: Readonly<Record<Air, { readonly low: number; readonly high: number; readonly loud: number; readonly sway: number; readonly every: number }>> = {
   cafe: { low: 60, high: 420, loud: 0.05, sway: 0.12, every: 17 },
+  suit: { low: 240, high: 1_500, loud: 0.028, sway: 0.08, every: 13 },
+  ship: { low: 40, high: 300, loud: 0.08, sway: 0.15, every: 19 },
+  study: { low: 60, high: 300, loud: 0.03, sway: 0.2, every: 15 },
+  desk: { low: 110, high: 900, loud: 0.034, sway: 0.05, every: 23 },
   rain: { low: 1_100, high: 7_000, loud: 0.072, sway: 0.18, every: 23 },
   sea: { low: 80, high: 520, loud: 0.09, sway: 0.4, every: 9 },
   rails: { low: 90, high: 420, loud: 0.11, sway: 0.16, every: 5 },
@@ -83,7 +87,6 @@ export class Band {
   private readonly always: AudioScheduledSourceNode[] = [];
   private readonly strung = new Map<number, AudioBuffer>();
   private bright = 5_400;
-  private inside: Room | undefined;
 
   constructor(
     private readonly context: BaseAudioContext,
@@ -149,31 +152,45 @@ export class Band {
     this.inside?.hush(on);
   }
 
-  private plain = false;
+  /** Where there is no music, but the place itself to be heard; or on the way from one such place to another. */
+  private where: PlaceId | "way" | undefined;
+  private readonly rooms = new Map<PlaceId, Room>();
+  private readonly stock = new Stock();
+  /** The one that is made ready. */
+  private next: PlaceId | undefined;
   /** Whether there is any music to be heard. */
   get plays(): boolean {
-    return !this.plain;
+    return this.where === undefined;
   }
-  /** The room one works in. It takes a while to furnish, so it is only there once somebody goes. */
-  private get works(): Room {
-    return (this.inside ??= new Room(this.context, this.out, this.seed));
+  private get inside(): Room | undefined {
+    return this.where && this.where !== "way" ? this.rooms.get(this.where) : undefined;
+  }
+  /** It takes a while to furnish a room, so it is only there once somebody goes. */
+  private roomAt(place: PlaceId): Room {
+    let room = this.rooms.get(place);
+    if (!room) this.rooms.set(place, (room = new Room(this.context, this.out, this.seed, PLACES[place], this.stock)));
+    return room;
   }
   /** The music makes way for what is heard in a place, or comes back. */
-  live(on: boolean, over: number): void {
-    if (on === this.plain) return;
-    this.plain = on;
-    slide(this.gate.gain, on ? 0 : 1, this.context.currentTime, over);
-    if (on) this.works.enter(true, over);
-    else this.inside?.enter(false, over);
+  live(place: PlaceId | "way" | undefined, over: number): void {
+    if (place === this.where) return;
+    this.inside?.enter(false, over);
+    this.where = place;
+    slide(this.gate.gain, place ? 0 : 1, this.context.currentTime, over);
+    if (!place || place === "way") return;
+    this.next = place;
+    this.roomAt(place).enter(true, over);
+    this.roomAt(place).hush(this.hushed);
   }
   /** Goes on with it: what is said until then, and what has yet to be made ready. */
   ahead(until: number, unseen: boolean): void {
-    this.inside?.prepare();
+    if (this.next && !this.roomAt(this.next).prepare()) this.next = undefined;
     this.inside?.ahead(until, unseen);
   }
   /** Somebody will be there soon. */
-  furnish(): void {
-    this.works.prepare();
+  furnish(place: PlaceId): void {
+    this.next = place;
+    this.roomAt(place).prepare();
   }
 
   private hushed = false;
@@ -188,7 +205,7 @@ export class Band {
   /** Lets go of all of it. */
   close(): void {
     for (const one of [...this.always, ...(this.air?.nodes ?? [])]) one.stop();
-    this.inside?.close();
+    for (const room of this.rooms.values()) room.close();
   }
 
   /** What is heard of the place goes over into that of another, in so many seconds. */
@@ -435,7 +452,7 @@ export class Band {
 
   /** Makes a noise that goes with the chord there is. `beat` is how long one lasts. */
   noise(noise: Noise, how: Heard, chord: Chord, time: number, beat: number): void {
-    if (isHandiwork(noise)) return this.works.play(noise, how, time);
+    if (isHandiwork(noise)) return this.inside?.play(noise, how, time);
     this.ringing(noise, how, chord, time, beat);
   }
   private ringing(noise: Exclude<Noise, Handiwork>, { loud = 1, side = 0, step = 0 }: Heard, chord: Chord, time: number, beat: number): void {

@@ -1,11 +1,12 @@
 import { GLOVES, type Glove } from "../../mitt/gloves";
 import { Actor } from "../actor";
 import { clamp, ease, hash, lerp, mix, noise, paint, paints, wrap, type Field, type Paint } from "../field";
-import { Hands, type GripId, type Hand } from "../hands";
+import type { Hand } from "../hands";
 import { hourAt } from "../light";
-import type { Heard, Noise } from "../noises";
+import type { Noise } from "../noises";
 import { kindAt } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
+import { kept, Worker, type Kept, type Spot, type Step } from "../worker";
 import { Bar, block, COFFEE, emptyWare, FIGURES, fullOf, jug, kettle, rimOf, sieve, SPOTS, tool, ware, type Drink, type Tool, type Ware } from "./bar";
 import { guestOf, person, tallOf, type Doing, type Guest, type Odd } from "./guests";
 import { footAt, Parlour, PLACES, sideAt, sizeAt, TABLE } from "./parlour";
@@ -24,7 +25,6 @@ const NIGHT = [1.6, 5] as const;
 const QUEUE = [[430, 0], [512, 0.2], [574, 0.32], [628, 0.42]] as const;
 const ODDS: ReadonlyArray<Odd> = ["robot", "cat", "alien", "knight", "astronaut", "ghost"];
 
-type Spot = readonly [x: number, y: number];
 type Want = "espresso" | "latte" | "iced" | "tea" | "matcha" | "cocoa" | "cake";
 const WANTS: ReadonlyArray<Want> = ["latte", "iced", "espresso", "matcha", "latte", "cocoa", "tea", "cake", "latte"];
 const GLAZES = paints("#fffaf0", "#fffaf0", "#cfe4e8", "#f4d8c4", "#d4e0c8", "#fffaf0");
@@ -44,14 +44,6 @@ function idea(want: Want, seed: number): Drink {
   if (want === "cocoa") return { ...emptyWare("mug", glaze), layers: [{ colour: COCOA, share: 0.95 }], cream: 1, dust: 1 };
   return { ...emptyWare("plate", glaze), cake: seed % 5 };
 }
-
-/** Something that is in a hand, or stands somewhere on the counter. */
-interface Kept {
-  at: "left" | "right" | Spot;
-  /** How far it is still from where it is held, in cells: it doesn't jump into the hand. */
-  slip: [number, number];
-}
-const kept = (at: Spot): Kept => ({ at, slip: [0, 0] });
 
 type State = "in" | "queue" | "order" | "wait" | "take" | "leave" | "sit" | "out";
 interface Visitor {
@@ -75,50 +67,16 @@ interface Visitor {
   holds?: Paint;
 }
 
-/** A part of what the hands do. `run` is told how much of it is done, and how much was the last time. */
-interface Step {
-  readonly long: number;
-  /** What one looks at meanwhile, and how far one leans over it. */
-  readonly look?: number;
-  readonly nod?: number;
-  run(share: number, was: number): void;
-}
-interface Crumb {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  left: number;
-  /** Falls no further than this. */
-  readonly floor: number;
-  readonly colour: Paint;
-  readonly kind: "crumb" | "coin" | "cube" | "heart";
-}
-
 /** Where things are in a hand, from the middle of its palm; the right one, the left is its mirror. */
 const HELD = { sieve: [0, -32], jug: [-22, 2], kettle: [-27, 6], cup: [-27, 12] } as const satisfies Readonly<Record<string, Spot>>;
 const TOOLS: Readonly<Record<Tool, Spot>> = { tamper: [-10, 6], scoop: [-22, -16], whisk: [-13, 20], siphon: [-20, 32], shaker: [-12, 16], cloth: [-3, -8], spoon: [-12, 26], tongs: [-16, 26], glass: [-26, 14], bottle: [0, 0] };
 const BY_FIST: ReadonlySet<Tool> = new Set<Tool>(["tamper", "scoop", "siphon", "shaker"]);
 
-class Barista implements Show {
-  private readonly edge: number;
-  private readonly cams: readonly [low: number, high: number, home: number];
-  private readonly hands: Hands;
-  private readonly me: Actor;
+class Barista extends Worker<"crumb" | "coin" | "cube" | "heart"> {
   private parlour: Parlour;
   private bar: Bar;
   private index: number;
 
-  private t = 0;
-  private at: number;
-  private cam: number;
-  private look: number;
-  private nod = 0;
-  private bow = 0;
-  private inside = 1;
-  /** Called away, and how far the hands are gone. */
-  private called = false;
-  private gone = 0;
   private gust = 0;
   private ajar = 0;
   private dark = 0;
@@ -132,14 +90,8 @@ class Barista implements Show {
   private coins = 3;
   private served = 0;
 
-  private job: Step[] = [];
-  private step: { of: Step; share: number } | undefined;
   private rest = 1.5;
   private idled = 0;
-  /** Its break: since when, or not on one. */
-  private pause: { since: number; until: number; off?: number } | undefined;
-  private wave = 0;
-
   private readonly sieve: Kept & { grounds: number; turn: number; mounted: boolean } = { ...kept(SPOTS.mat), grounds: 0, turn: 0, mounted: false };
   private readonly jug: Kept & { milk: Paint; full: number; tilt: number } = { ...kept(SPOTS.jug), milk: MILK, full: 0, tilt: 0 };
   private readonly kettle: Kept & { tilt: number } = { ...kept(SPOTS.kettle), tilt: 0 };
@@ -150,38 +102,24 @@ class Barista implements Show {
   private brewing = 0;
   private hot = 0;
   private spray = 0;
-  private crumbs: Crumb[] = [];
   private cat: { since: number; x: number; petted: boolean } | undefined;
   private catDue: number;
 
-  private readonly aims: { left: Aimed; right: Aimed };
-  private readonly said: [Noise, Heard][] = [];
   private nextSmall = 3;
   private nextLevel = 0;
 
-  constructor(
-    private readonly size: Size,
-    private readonly who: Glove,
-    private readonly seed: number,
-    day?: number,
-  ) {
+  constructor(size: Size, glove: Glove, seed: number, day?: number) {
     const { width, height } = size;
-    this.edge = width > height ? Math.max(40, Math.min(Math.round(height * 0.6), height - 102)) : Math.round(height * 0.56);
+    const edge = width > height ? Math.max(40, Math.min(Math.round(height * 0.6), height - 102)) : Math.round(height * 0.56);
     const [low, high] = [width / 2 - 25, 770 - width / 2];
     const home = low < high ? clamp(430 - Math.max(0, width - 195) * 0.175, low, high) : (low + high) / 2;
-    this.cams = [Math.min(low, home), Math.max(high, home), home];
-    this.cam = this.look = home;
-    this.at = day ?? 0.1 + hash(seed, 1) * 0.3;
-    this.index = this.town;
-    [this.parlour, this.bar] = this.open();
-    this.hands = new Hands(who, width, height, 15);
-    const low1 = Math.min(84, height - this.edge - 16);
-    this.aims = { left: { x: home - 62, y: low1, grip: "easy" }, right: { x: home + 62, y: low1, grip: "easy" } };
-    this.catDue = 120 + hash(seed, 8) * 200;
     const on = (x: number) => clamp(x, home - width * 0.42, home + width * 0.42);
-    this.me = new Actor(
-      who,
-      [
+    super({
+      size, glove, seed, edge,
+      day: day ?? 0.1 + hash(seed, 1) * 0.3,
+      cams: [Math.min(low, home), Math.max(high, home), home],
+      from: on(400),
+      errands: [
         { mood: "watch", for: 5, at: on(400), odds: 2 },
         { mood: "wiggle", for: 4, at: on(410), odds: 1.4 },
         { mood: "yoyo", for: 6, at: on(380), odds: 1.2 },
@@ -191,10 +129,10 @@ class Barista implements Show {
         { mood: "perch", for: 5, at: on(390), odds: 0.7 },
         { mood: "nap", for: 9, at: on(404), odds: 0.8, when: () => hourAt(this.at).night > 0.5 },
       ],
-      { x: on(400), seed: seed + 3 },
-    );
-    this.me.act("hello");
-    this.pause = { since: 0, until: 7 };
+    });
+    this.index = this.town;
+    [this.parlour, this.bar] = this.open();
+    this.catDue = 120 + hash(seed, 8) * 200;
     // Some were here before one came.
     const seats = this.seats;
     for (let seat = 0; seat < seats.length; seat++) if (hash(seat, seed + 40) < 0.62) this.settle(seat);
@@ -210,49 +148,10 @@ class Barista implements Show {
     const parlour = new Parlour(size, edge, cams, kindAt(this.town, PLACES.length, seed), seed + this.town);
     return [parlour, new Bar(size.height, edge, parlour.place, seed + this.town)];
   }
-  get day(): number {
-    return this.at;
-  }
   /** Seconds until it shuts, or, below zero, since it opened. */
   private get left(): number {
     const part = wrap(this.at + 1 - SHUT, 1);
     return part > 0.5 ? (1 - part) * DAY : -part * DAY;
-  }
-
-  get glove(): { readonly x: number; readonly y: number } {
-    if (this.pause) return { x: this.sx(this.me.x), y: this.meAt + this.drop };
-    const { x, y } = this.hands.right;
-    return { x: clamp(x, 0, this.size.width), y: y + 22 + this.drop };
-  }
-  private get meAt(): number {
-    return this.sy(Math.min(58, this.size.height - this.edge - 40)) + this.leap;
-  }
-  /** On its way up from the counter, or down to be a hand again. */
-  private get leap(): number {
-    if (!this.pause) return 0;
-    const off = this.pause.off === undefined ? 0 : (this.t - this.pause.off) / 0.55;
-    const on = this.pause.since === 0 ? 1 : (this.t - this.pause.since) / 0.55;
-    const arc = (share: number) => -Math.sin(share * Math.PI) * 26;
-    if (off > 0) return lerp(0, 190, clamp(off) ** 2) + arc(clamp(off)) * 0.8;
-    return on < 1 ? lerp(190, 0, clamp(on)) + arc(clamp(on)) : 0;
-  }
-  poke(): void {
-    if (this.pause) return this.me.act("five");
-    this.wave = 1.5;
-    this.said.push(["hello", {}]);
-  }
-  seat(share: number): void {
-    this.inside = share;
-  }
-  /** The counter goes down under one, as one gets up from it. */
-  private get drop(): number {
-    return (1 - this.inside) * this.size.height * 0.9;
-  }
-  private sx(x: number): number {
-    return this.size.width / 2 + x - this.cam;
-  }
-  private sy(y: number): number {
-    return this.edge + y - this.bow * 20;
   }
 
   // ── Who comes in ────────────────────────────────────────────────────────
@@ -394,34 +293,6 @@ class Barista implements Show {
   }
 
   // ── What the hands do ───────────────────────────────────────────────────
-
-  private aim(side: "left" | "right", x: number, y: number, grip: GripId, turn = 0, haste = 1): void {
-    this.aims[side] = { x, y, grip, turn, haste };
-  }
-  private palms(left = 0, right = 0): void {
-    const y = Math.min(84, this.size.height - this.edge - 16);
-    if (!left) this.aim("left", this.look - 66, y + Math.sin(this.t * 1.1) * 1.5, "easy");
-    if (!right) this.aim("right", this.look + 66, y + Math.sin(this.t * 1.1 + 1) * 1.5, "easy");
-  }
-  private heldAt(at: Kept["at"], what: Spot): Spot {
-    if (typeof at !== "string") return [this.sx(at[0]), this.sy(at[1])];
-    const hand = this.hands[at];
-    return [hand.x + what[0] * hand.side, hand.y + what[1]];
-  }
-  private placeOf(thing: Kept, what: Spot): Spot {
-    const [x, y] = this.heldAt(thing.at, what);
-    return [x + thing.slip[0], y + thing.slip[1]];
-  }
-  /** It goes over into a hand, or out of it. */
-  private give(thing: Kept, to: Kept["at"], what: Spot): void {
-    const [x, y] = this.placeOf(thing, what);
-    thing.at = to;
-    const [a, b] = this.heldAt(to, what);
-    thing.slip = [x - a, y - b];
-  }
-  private hear(noise: Noise, x: number, how: Heard = {}): void {
-    this.said.push([noise, { side: clamp((x - this.cam) / (this.size.width * 0.6), -0.8, 0.8), ...how }]);
-  }
 
   private take(kind: Ware, glaze: Paint): Step {
     const from: Spot = kind === "glass" ? [SPOTS.glasses[0], SPOTS.glasses[1] - 4] : kind === "plate" ? [574, 40] : SPOTS.cups;
@@ -1050,34 +921,15 @@ class Barista implements Show {
 
   private labour(dt: number): void {
     // It can't do anything while it isn't there.
-    if (this.called || this.gone > 0.3 || this.inside < 0.7) return;
+    if (this.off) return;
     const { first } = this;
     if (this.pause) {
-      const { since, until, off } = this.pause;
-      if (off !== undefined) {
-        if (this.t - off > 0.6) this.pause = undefined;
-      } else if ((first && first.d < 0.7 && this.t - since > 2.4) || this.t > until) {
-        this.pause.off = this.t;
-        this.said.push(["leap", { loud: 0.6 }]);
-        this.rest = 0.7;
-      }
+      this.breaks(first !== undefined && first.d < 0.7);
+      if (this.pause?.off === this.t) this.rest = 0.7;
       return;
     }
-    if (!this.step && this.job.length) this.step = { of: this.job.shift()!, share: 0 };
-    if (this.step) {
-      const { of } = this.step;
-      const was = this.step.share;
-      const hurry = this.visitors.filter(({ state }) => state === "queue").length > 1 ? 1.3 : 1.08;
-      this.step.share = Math.min(1, was + (dt * hurry) / of.long);
-      this.look = clamp(of.look ?? this.look, this.cams[0], this.cams[1]);
-      this.nod = of.nod ?? 0;
-      of.run(this.step.share, was);
-      if (this.step.share >= 1) this.step = undefined;
-      return;
-    }
-    this.look = this.cams[2];
-    this.nod = 0;
-    this.palms();
+    if (this.carryOn(dt, this.visitors.filter(({ state }) => state === "queue").length > 1 ? 1.3 : 1.08)) return;
+    this.atRest();
     if (first?.state === "wait") {
       this.job = this.recipe(first.want, first.seed);
       this.idled = 0;
@@ -1094,9 +946,7 @@ class Barista implements Show {
     const pick = hash(Math.floor(this.t * 3), this.seed + 9);
     this.idled++;
     if (this.idled > 1 && pick > 0.35 && !this.cat && this.dark < 0.1) {
-      this.pause = { since: this.t, until: this.t + 14 + pick * 16 };
-      this.me.act(pick > 0.7 ? "stretch" : "hello");
-      this.said.push(["leap", { loud: 0.6 }]);
+      this.takeBreak(14 + pick * 16, pick > 0.7 ? "stretch" : "hello");
       this.idled = 0;
     } else this.job = [pick < 0.4 ? this.wipe() : pick < 0.75 ? this.polish() : this.drum()];
     this.rest = 1.5 + pick * 3;
@@ -1105,7 +955,7 @@ class Barista implements Show {
   // ── Time ────────────────────────────────────────────────────────────────
 
   go(moment: Moment): void {
-    const { dt, work, say } = moment;
+    const { dt, work } = moment;
     this.t += dt;
     this.at += dt / DAY;
     this.steps ??= work.steps;
@@ -1133,20 +983,7 @@ class Barista implements Show {
     this.gust *= Math.exp(-dt * 0.9);
     this.wave = Math.max(0, this.wave - dt);
 
-    // One's head goes along with the hands.
-    this.cam += (this.look + (noise(this.t / 5, this.seed) - 0.5) * 5 - this.cam) * (1 - Math.exp(-dt * 2.3));
-    this.bow += (this.nod * this.inside - this.bow) * (1 - Math.exp(-dt * 2.6));
-    for (const side of ["left", "right"] as const) {
-      const { x, y, grip, turn, haste } = this.aims[side];
-      const waves = side === "right" && this.wave > 0 && !this.pause;
-      const hidden = this.pause !== undefined;
-      this.hands[side].to(waves ? { x: this.sx(this.look + 70) + Math.sin(this.t * 13) * 9, y: this.sy(-6), grip: "wide", turn: Math.sin(this.t * 13) * 0.2, haste: 2 } : { x: this.sx(x), y: this.sy(y) + (hidden ? 170 : 0), grip, ...(turn === undefined ? {} : { turn }), ...(haste === undefined ? {} : { haste }) });
-    }
-    this.hands.go(dt);
-    for (const thing of [this.sieve, this.jug, this.kettle, ...(this.cup ? [this.cup] : [])]) {
-      const fade = Math.exp(-dt * 11);
-      thing.slip = [thing.slip[0] * fade, thing.slip[1] * fade];
-    }
+    this.follow(dt, [this.sieve, this.jug, this.kettle, ...(this.cup ? [this.cup] : [])]);
     if (this.cup) {
       const near = 1 - Math.exp(-dt * 5);
       this.cup.size += (this.cup.large - this.cup.size) * near;
@@ -1165,13 +1002,7 @@ class Barista implements Show {
       }
     }
     this.hot = Math.max(0, this.hot - dt * 0.2);
-    for (const crumb of this.crumbs) {
-      crumb.left -= dt;
-      if (crumb.kind !== "heart") crumb.vy += 420 * dt;
-      crumb.x += crumb.vx * dt;
-      crumb.y = Math.min(crumb.floor, crumb.y + crumb.vy * dt);
-    }
-    this.crumbs = this.crumbs.filter(({ left: more }) => more > 0).slice(-90);
+    this.scatter(dt);
 
     this.beast(dt);
     if (this.pause && this.pause.off === undefined && !this.called) this.me.go(moment, { side: this.sideOf({ x: this.me.x, d: 0 }) });
@@ -1181,7 +1012,7 @@ class Barista implements Show {
       actor.go({ ...moment, say: () => undefined });
     }
     this.sounds(dt);
-    for (const [noise, how] of this.said.splice(0)) say(noise, how);
+    this.tell(moment);
   }
 
   /** The cat of the house: it comes when it likes. */
@@ -1362,9 +1193,7 @@ class Barista implements Show {
     const lean = Math.round(this.bow * 20) - drop;
     if (drop > size.height * 0.85) return;
     const [left, right] = [hands.left, hands.right];
-    // Called for, they are gone at once by half, and then by all.
-    const out = away ? Math.max(0.42, this.gone) : this.gone;
-    const under = drop + out * 170;
+    const under = this.under(away);
     const at = ([x, y]: Spot): Spot => [Math.round(size.width / 2 + x - cam), Math.round(this.edge + y - lean)];
     // What is in a hand goes with it, and what stands about with the counter.
     const place = (thing: Kept, what: Spot): Spot => {
@@ -1408,12 +1237,6 @@ class Barista implements Show {
     if (this.pause && !away) this.me.paint(field, this.meAt + drop, { x: this.sx(this.me.x) });
 
     // The left hand, and what it has.
-    const grip = (hand: Hand, inIt?: () => void, fist = false) => {
-      if (fist) inIt?.();
-      hand.back(field, under);
-      if (!fist) inIt?.();
-      hand.front(field, under);
-    };
     const inTool = (side: "left" | "right", hand: Hand) => {
       const kind = tools[side];
       if (!kind) return undefined;
@@ -1421,7 +1244,7 @@ class Barista implements Show {
       return () => tool(field, kind, Math.round(hand.x + dx * hand.side), Math.round(hand.y + dy + under), t, bar.accent);
     };
     const leftTool = inTool("left", left);
-    grip(left, cup?.at === "left" ? drawCup : leftTool);
+    this.grip(field, left, under, cup?.at === "left" ? drawCup : leftTool);
 
     // What runs into it, and out of what.
     let lip: Spot | undefined;
@@ -1446,7 +1269,7 @@ class Barista implements Show {
       }
     };
     if (this.carries !== undefined) ware(field, { ...emptyWare("plate", WHITE), cake: this.carries }, right.x - 16, right.y + 30 + under, {});
-    grip(right, holds, this.jug.at === "right" || this.kettle.at === "right" || this.sieve.at === "right" || (tools.right !== undefined && (BY_FIST.has(tools.right) || tools.right === "cloth")));
+    this.grip(field, right, under, holds, this.jug.at === "right" || this.kettle.at === "right" || this.sieve.at === "right" || (tools.right !== undefined && (BY_FIST.has(tools.right) || tools.right === "cloth")));
     this.falling(field, at);
   }
 
@@ -1549,14 +1372,6 @@ class Barista implements Show {
 
 /** Where the tamper stands. */
 const TAMPER: Spot = [376, 42];
-interface Aimed {
-  readonly x: number;
-  readonly y: number;
-  readonly grip: GripId;
-  readonly turn?: number;
-  readonly haste?: number;
-}
-
 /** The cat that lives here. `way` is where it goes, and 0 when it sits. */
 function moggy(field: Field, x: number, y: number, t: number, way: -1 | 0 | 1, pleased: boolean): void {
   const [fur, stripe, belly] = paints("#e09a4a", "#b86c2c", "#fff0d8") as [Paint, Paint, Paint];

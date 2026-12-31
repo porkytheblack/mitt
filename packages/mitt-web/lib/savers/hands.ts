@@ -68,8 +68,8 @@ function drawn(at: number, speed: number, to: number, pull: number, dt: number):
 export class Hands {
   private readonly pair: readonly [Hand, Hand];
 
-  constructor(glove: Glove, width: number, height: number, /** Half as wide as a palm, in cells. */ private readonly size: number) {
-    this.pair = [new Hand(glove, -1, width, height, size), new Hand(glove, 1, width, height, size)];
+  constructor(glove: Glove, width: number, height: number, /** Half as wide as a palm, in cells. */ private readonly size: number, /** Out where there is no air, everybody wears the same over their arms. */ suit = false) {
+    this.pair = [new Hand(glove, -1, width, height, size, suit), new Hand(glove, 1, width, height, size, suit)];
   }
 
   get left(): Hand {
@@ -107,11 +107,12 @@ export class Hand {
     width: number,
     private readonly height: number,
     private readonly size: number,
+    suit = false,
   ) {
     const inks = { ...INK, ...glove.inks } as Record<Ink, string | undefined>;
     this.inks = (ink) => paint(inks[ink]?.startsWith("#") ? inks[ink] : "#000000");
     this.hide = [this.inks("K"), this.inks("L"), this.inks("B"), this.inks("S"), this.inks("H")];
-    const [light, body, shade] = SLEEVES[glove.id].map(paint) as [Paint, Paint, Paint];
+    const [light, body, shade] = SLEEVES[suit ? "astronaut" : glove.id].map(paint) as [Paint, Paint, Paint];
     this.sleeve = [mix(shade, paint("#000000"), 0.35), light, body, shade, light];
     this.elbow = { x: width / 2 + side * Math.min(width * 0.5, size * 7), y: height + size * 5 };
     this.aim = { x: this.elbow.x, y: height + size * 4, grip: "easy" };

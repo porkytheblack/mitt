@@ -1,6 +1,7 @@
 import type { Heard, Noise } from "../savers/noises";
 import type { SaverId } from "../savers/savers";
 import { Band, type Air } from "./band";
+import type { PlaceId } from "./room";
 import { Composer, type Bar, type Chord, type Manner } from "./tunes";
 
 // The music that is on: it writes ahead by a bar or so, plays that on the
@@ -8,13 +9,13 @@ import { Composer, type Bar, type Chord, type Manner } from "./tunes";
 // heard are the same thing.
 
 /** How it sounds in each of the scenes. Where it is `live`, one hears the place itself, and the music waits outside. */
-export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air; readonly live?: true }>> = {
+export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air; readonly live?: PlaceId }>> = {
   train: { key: 7, modes: ["major", "lydian", "dorian"], tempo: 78, leads: ["horn", "kalimba", "flute", "guitar"], arps: ["guitar", "kalimba"], busy: 0.7, swing: 0.62, air: "rails" },
   drive: { key: 4, modes: ["major", "dorian", "lydian"], tempo: 84, leads: ["guitar", "vibes", "horn", "kalimba"], arps: ["guitar", "vibes"], busy: 0.8, swing: 0.6, air: "road" },
   flight: { key: 10, modes: ["lydian", "major"], tempo: 74, leads: ["flute", "glass", "horn", "bells"], arps: ["guitar", "glass", "box"], busy: 0.55, swing: 0.57, air: "aloft" },
   deep: { key: 2, modes: ["dorian", "minor", "lydian"], tempo: 66, leads: ["glass", "bells", "vibes"], arps: ["box", "glass", "vibes"], busy: 0.25, swing: 0.56, air: "sea" },
   tower: { key: 5, modes: ["major", "lydian"], tempo: 82, leads: ["kalimba", "bells", "horn", "guitar"], arps: ["kalimba", "guitar", "box"], busy: 0.8, swing: 0.6, air: "wind" },
-  cafe: { key: 5, modes: ["major", "dorian"], tempo: 76, leads: ["vibes", "guitar", "horn"], arps: ["guitar", "vibes"], busy: 0.5, swing: 0.62, air: "cafe", live: true },
+  cafe: { key: 5, modes: ["major", "dorian"], tempo: 76, leads: ["vibes", "guitar", "horn"], arps: ["guitar", "vibes"], busy: 0.5, swing: 0.62, air: "cafe", live: "cafe" },
   rain: { key: 9, modes: ["minor", "dorian"], tempo: 70, leads: ["horn", "vibes", "flute", "guitar"], arps: ["vibes", "guitar"], busy: 0.65, swing: 0.63, air: "rain" },
   worlds: { key: 3, modes: ["lydian", "major"], tempo: 72, leads: ["glass", "bells", "flute", "box"], arps: ["box", "glass"], busy: 0.35, swing: 0.55, air: "space" },
   works: { key: 0, modes: ["major", "dorian"], tempo: 80, leads: ["kalimba", "flute", "box", "vibes"], arps: ["box", "kalimba"], busy: 0.6, swing: 0.6, air: "room" },
@@ -58,7 +59,7 @@ export class Sound {
     // From the middle of a bar, rather than nothing until the next.
     this.next = Math.floor(beat / 4) * 4;
     this.band.place(manner.air);
-    this.band.live(manner.live === true, 0.1);
+    this.band.live(manner.live, 0.1);
     this.band.level(1, 2.4);
     this.timer = setInterval(() => this.write(), 90);
     this.write();
@@ -117,14 +118,16 @@ export class Sound {
   /** The scene sets out for another: fewer play, and what they play begins to be like that of the other. */
   travel(scene: SaverId): void {
     this.composer.turnTo(MANNERS[scene], true);
-    // Out in the street there is music again; and before one gets there, a place is made ready.
-    if (MANNERS[scene].live) this.band.furnish();
-    else this.band.live(false, 7);
+    // Out in the street there is music again, unless one only goes from work to work; and before one gets there, a place is made ready.
+    const { live } = MANNERS[scene];
+    if (live) this.band.furnish(live);
+    if (!live) this.band.live(undefined, 7);
+    else if (!this.band.plays) this.band.live("way", 5);
   }
   /** It is in sight now, and to be heard. */
   near(scene: SaverId): void {
     this.band.place(MANNERS[scene].air, 9);
-    const live = MANNERS[scene].live === true;
+    const { live } = MANNERS[scene];
     if (live && this.band.plays) this.fades = this.context.currentTime + 7;
     this.band.live(live, 7);
   }

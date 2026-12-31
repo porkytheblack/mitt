@@ -133,8 +133,8 @@ test("everything there is to be heard at work can be made, a little at a time, a
     const whole = foleyOf(noise, kind).more()!;
     assert.ok(whole.every(Number.isFinite), noise);
     assert.ok(loudest(whole) > 0.3 && loudest(whole) <= 1, `${noise}: ${loudest(whole)}`);
-    // It ends in silence, and not with a click.
-    if (noise !== "shower") assert.ok(Math.abs(whole.at(-1)!) < 0.02, `${noise} breaks off`);
+    // It ends in silence, and not with a click, unless it goes round and round.
+    if (noise !== "shower" && noise !== "engine" && noise !== "fire") assert.ok(Math.abs(whole.at(-1)!) < 0.02, `${noise} breaks off`);
     const making = foleyOf(noise, kind);
     let bit: Float32Array | undefined;
     while (!(bit = making.more(5_000)));
