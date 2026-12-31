@@ -2,9 +2,13 @@ import { createHash } from "node:crypto";
 import type { ModelAdapter, ModelPromptResult, NotifySubscribersFunction, PromptRequest } from "glove-core";
 import type { Thinking } from "../../project/config.js";
 import { CHATGPT } from "../providers.js";
+import { activeAccount } from "./accounts.js";
 import { askOpenAi, ChatGptError, refusalOf } from "./api.js";
 import { inputOf, replyOf, toolsAsked, type Item } from "./conversation.js";
 import { eventsIn } from "./events.js";
+
+/** OpenAI can't read what the model thought before, as when it changed how it keeps that. */
+const UNREADABLE = "invalid_encrypted_content";
 
 export interface ChatGptOptions {
   readonly model: string;
@@ -46,23 +50,30 @@ export class ChatGptModel implements ModelAdapter {
   async prompt({ messages, tools = [] }: PromptRequest, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
     const { model, thinking, conversation } = this.options;
     const asked = toolsAsked(tools);
+    const account = await activeAccount();
     // It refuses much that the API takes otherwise, a limit to the answer among it.
-    const answer = await askOpenAi("/responses", {
-      signal,
-      body: {
-        model,
-        ...(this.instructions ? { instructions: this.instructions } : {}),
-        input: inputOf(messages),
-        ...(asked.length ? { tools: asked } : {}),
-        ...(thinking && thinking !== "auto" && thinking !== "off" ? { reasoning: { effort: thinking } } : {}),
-        ...(conversation ? { prompt_cache_key: createHash("sha256").update(conversation).digest("hex") } : {}),
-        include: ["reasoning.encrypted_content"],
-        store: false,
-        stream: true,
-      },
+    const ask = (thoughtsOf: string | undefined) =>
+      askOpenAi("/responses", {
+        signal,
+        body: {
+          model,
+          ...(this.instructions ? { instructions: this.instructions } : {}),
+          input: inputOf(messages, thoughtsOf),
+          ...(asked.length ? { tools: asked } : {}),
+          ...(thinking && thinking !== "auto" && thinking !== "off" ? { reasoning: { effort: thinking } } : {}),
+          ...(conversation ? { prompt_cache_key: createHash("sha256").update(conversation).digest("hex") } : {}),
+          include: ["reasoning.encrypted_content"],
+          store: false,
+          stream: true,
+        },
+      });
+    const answer = await ask(account).catch((error: unknown) => {
+      if (!(error instanceof ChatGptError) || error.code !== UNREADABLE) throw error;
+      // Without its thoughts it can go on. With them, no turn of this session would ever work again.
+      return ask(undefined);
     });
     const { items, text, stopped, usage } = await hear(answer, notify);
-    const message = replyOf(items, text);
+    const message = replyOf(items, text, account);
     for (const { id, tool_name: name, input_args: input } of message.tool_calls ?? []) await notify("tool_use", { id: id!, name, input });
     const stop_reason = stopped ?? (message.tool_calls ? "tool_calls" : "stop");
     const cached = usage?.input_tokens_details?.cached_tokens;

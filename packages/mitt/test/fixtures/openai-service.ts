@@ -80,6 +80,8 @@ export async function openAiService(answer: (asked: Asked, turn: number) => Step
   /** What the token endpoint, or ending a sign-in, does in place of its work. */
   let trouble: { readonly tokens?: number; readonly revoke?: number } = {};
   let clients = 0;
+  /** Whose plan each thought came on: nobody else's can go on from it. */
+  const thoughts = new Map<string, string>();
 
   const tokensFor = async (grant: Grant, nonce?: string, wrong: Continues["idToken"] = {}) => {
     const [token, renewal] = [`access-${grant.who}-${randomUUID()}`, `refresh-${grant.who}-${randomUUID()}`];
@@ -142,8 +144,10 @@ export async function openAiService(answer: (asked: Asked, turn: number) => Step
       const body = JSON.parse(await textOf(request)) as Asked & Record<string, unknown>;
       const wrong = whatIsWrong(body);
       if (wrong) return json(response, 400, { error: { code: "subscription_sharing_unsupported_capability", message: "Unsupported.", param: wrong } });
+      if (body.input.some(({ encrypted_content: thought }) => thought !== undefined && thoughts.get(thought) !== grant.who)) return json(response, 400, { error: { code: "invalid_encrypted_content", message: "The encrypted content could not be verified." } });
       seen.asked.push(body);
       seen.by.push(grant.who);
+      thoughts.set(`thought-${seen.asked.length}`, grant.who);
       await play(response, await answer(body, seen.asked.length), seen.asked.length);
     },
   };
@@ -203,6 +207,8 @@ export async function openAiService(answer: (asked: Asked, turn: number) => Step
     async signIn(page: string, who: string, does?: Continues): Promise<string> {
       return (await fetch(addressAfter(page, who, does))).text();
     },
+    /** What was thought before can't be read any more, by anybody. */
+    forgetThoughts: () => thoughts.clear(),
     /** The access tokens there are run out before their time; `all`: the person ended the sign-ins too. */
     expire(all = false) {
       access.clear();

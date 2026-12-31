@@ -359,6 +359,21 @@ describe("a conversation on the ChatGPT plan", () => {
     assert.deepEqual(openAi.seen.asked[2]!.input.map(({ type }) => type), ["message", "message", "message"], "a call that is gone from it takes the thought along");
   });
 
+  test("what was thought on another account's plan stays behind, and so does what OpenAI can't read any more", async (t) => {
+    const { openAi, signIn } = await scene(t);
+    await signIn("ada");
+    const { messages: [adas] } = await said([asked("One")]);
+    await signIn("bea");
+    const { messages: [beas] } = await said([asked("One"), adas!, asked("Two")]);
+    await said([asked("One"), adas!, asked("Two"), beas!, asked("Three")]);
+    const thoughts = () => openAi.seen.asked.map(({ input }) => input.flatMap(({ encrypted_content: thought }) => thought ?? []));
+    assert.deepEqual(thoughts(), [[], [], ["thought-2"]]);
+    openAi.forgetThoughts();
+    await said([asked("One"), adas!, asked("Two"), beas!, asked("Three")]);
+    assert.deepEqual(thoughts().at(-1), []);
+    assert.deepEqual(openAi.seen.asked.at(-1)!.input.map(({ role }) => role), ["user", "assistant", "user", "assistant", "user"]);
+  });
+
   test("a conversation that another provider's model began goes on, with one result to each call", async (t) => {
     const { openAi, signIn } = await scene(t);
     await signIn();

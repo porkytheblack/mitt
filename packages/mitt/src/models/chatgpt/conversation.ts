@@ -7,7 +7,8 @@ import { CHATGPT } from "../providers.js";
  * reply is several of them. OpenAI keeps none of it for Mitt (`store: false`),
  * so each request has all. The items of a reply are kept with its message as
  * they came, for among them is what the model thought, which only OpenAI can
- * read and the model goes on from.
+ * read and the model goes on from. It reads only what it wrote for the same
+ * account, so the message says whose it is.
  */
 
 /** One item, in or out. */
@@ -55,19 +56,21 @@ class CallIds {
   }
 }
 
-const itemsKept = ({ provider_options: options }: Message): ReadonlyArray<Item> | undefined => {
-  const items = options?.[CHATGPT]?.items;
-  return Array.isArray(items) ? (items as Item[]) : undefined;
-};
+/** The items that came with a message, without what was thought on another account than `account`. */
+function itemsKept({ provider_options: options }: Message, account: string | undefined): ReadonlyArray<Item> | undefined {
+  const { items, account: whose } = options?.[CHATGPT] ?? {};
+  if (!Array.isArray(items)) return undefined;
+  return account !== undefined && whose === account ? (items as Item[]) : (items as Item[]).filter(({ type }) => type !== "reasoning");
+}
 
 const isCall = ({ type }: Item): boolean => type === "function_call";
 
 const resultItem = (call_id: unknown, output: string): Item => ({ type: "function_call_output", call_id, output });
 
 /** A reply's items: those that came, while the message still has the same calls. */
-function replyItems(message: Message, ids: CallIds): ReadonlyArray<Item> {
+function replyItems(message: Message, ids: CallIds, account: string | undefined): ReadonlyArray<Item> {
   const calls = (message.tool_calls ?? []).map((call) => ({ ...call, id: ids.call(call.id ?? randomUUID()) }));
-  const kept = itemsKept(message);
+  const kept = itemsKept(message, account);
   const keptIds = kept?.filter(isCall).map((item) => item.call_id);
   if (kept && keptIds!.length === calls.length && calls.every(({ id }, at) => keptIds![at] === id)) return kept;
   return [
@@ -96,11 +99,14 @@ function resultText({ result: { data, status, message } }: ToolResult): string {
   return status === "error" ? `Error: ${message ?? "Unknown error"}\n${data ? text : ""}`.trim() : text;
 }
 
-/** The whole conversation. Every call in it has one result, as it must: a turn that was cut off can lack one. */
-export function inputOf(messages: ReadonlyArray<Message>): Item[] {
+/**
+ * The whole conversation, with what was thought on this account; without one, with no thoughts at all. Every call in it
+ * has one result, as it must: a turn that was cut off can lack one.
+ */
+export function inputOf(messages: ReadonlyArray<Message>, account: string | undefined): Item[] {
   const ids = new CallIds();
   const items = messages.flatMap((message): ReadonlyArray<Item> => {
-    if (message.sender === "agent") return replyItems(message, ids);
+    if (message.sender === "agent") return replyItems(message, ids, account);
     if (message.tool_results?.length) {
       return message.tool_results.flatMap((result) => {
         const id = result.call_id === undefined ? undefined : ids.result(result.call_id);
@@ -132,8 +138,8 @@ const parsed = (text: string): unknown => {
   }
 };
 
-/** A reply as Mitt keeps it, from its items and the text that was shown of it. */
-export function replyOf(items: ReadonlyArray<Item>, text: string): Message {
+/** A reply as Mitt keeps it, from its items, the text that was shown of it, and the account it came on. */
+export function replyOf(items: ReadonlyArray<Item>, text: string, account: string | undefined): Message {
   // One that was cut off isn't what the model meant to call.
   const whole = items.filter((item) => !isCall(item) || item.status !== "incomplete");
   const calls = whole.filter(isCall).map((item): ToolCall => ({ tool_name: String(item.name), input_args: parsed(String(item.arguments || "{}")), id: String(item.call_id) }));
@@ -141,6 +147,6 @@ export function replyOf(items: ReadonlyArray<Item>, text: string): Message {
     sender: "agent",
     text,
     ...(calls.length ? { tool_calls: calls } : {}),
-    ...(whole.length ? { provider_options: { [CHATGPT]: { items: whole.map(toKeep) } } } : {}),
+    ...(whole.length ? { provider_options: { [CHATGPT]: { items: whole.map(toKeep), ...(account ? { account } : {}) } } } : {}),
   };
 }
