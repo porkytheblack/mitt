@@ -15,7 +15,7 @@ import type { SaverId } from "./savers";
 // middle of it, until the next one is there.
 
 /** From the highest to the lowest. */
-const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, moon: 0.3, space: 0.6, flight: 1, tower: 2, train: 3, rain: 3, drive: 3, cafe: 3, deep: 4, works: 5 };
+const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, bridge: 0.15, moon: 0.3, space: 0.6, flight: 1, tower: 2, train: 3, rain: 3, drive: 3, cafe: 3, deep: 4, works: 5 };
 /** What there is on the way down from one to the other. */
 function below(from: SaverId, to: SaverId): Stuff[] {
   // Up there, where there is no air, there is nothing but stars between them.

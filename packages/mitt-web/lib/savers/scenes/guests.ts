@@ -28,6 +28,8 @@ export interface Guest {
   readonly ring: boolean;
   /** How high it speaks: 1 is in the middle. */
   readonly voice: number;
+  /** What it has to wear where it works: as it is, lit, and shaded. */
+  readonly wears?: readonly [string, string, string];
 }
 
 export function guestOf(seed: number, odd?: Odd): Guest {
@@ -93,7 +95,7 @@ export function person(field: Field, guest: Guest, x: number, foot: number, size
 
   const [skin, dusk] = odd === "alien" ? [ink("#8fd66a"), ink("#5fa848")] : odd === "robot" ? [ink("#c3cad1"), ink("#8b96a4")] : odd === "cat" ? [ink("#e8a04a"), ink("#c07a30")] : SKINS[Math.floor(any(10) * SKINS.length)]!.map(ink) as [Paint, Paint];
   const [mane, shine] = MANES[Math.floor(any(11) * (any(12) > 0.85 ? MANES.length : 6))]!.map(ink) as [Paint, Paint];
-  const [cloth, lit, shade] = (odd === "astronaut" ? ["#e8edf4", "#ffffff", "#b4bfcf"] : odd === "robot" ? ["#8b96a4", "#c3cad1", "#66707e"] : odd === "cat" ? ["#b99a6c", "#d8bc90", "#8f744a"] : odd === "knight" ? ["#9aa6b4", "#d3dbe4", "#6c7888"] : CLOTHS[Math.floor(any(13) * CLOTHS.length)]!).map(ink) as [Paint, Paint, Paint];
+  const [cloth, lit, shade] = (guest.wears && odd ? guest.wears : odd === "astronaut" ? ["#e8edf4", "#ffffff", "#b4bfcf"] : odd === "robot" ? ["#8b96a4", "#c3cad1", "#66707e"] : odd === "cat" ? ["#b99a6c", "#d8bc90", "#8f744a"] : odd === "knight" ? ["#9aa6b4", "#d3dbe4", "#6c7888"] : guest.wears ?? CLOTHS[Math.floor(any(13) * CLOTHS.length)]!).map(ink) as [Paint, Paint, Paint];
   const legs = odd === "astronaut" ? ink("#cfd6e2") : ink(["#3a4668", "#4a4038", "#2c2c38", "#6a5a48", "#54688a"][Math.floor(any(14) * 5)]!);
   const dark = ink("#2a1c22");
   const white = ink("#ffffff");

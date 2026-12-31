@@ -10,6 +10,7 @@ import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
 import type { Moment, Scene, Show, Size } from "../lib/savers/scene";
 import { FAR } from "../lib/savers/scenes/aloft";
 import { SPOTS } from "../lib/savers/scenes/bar";
+import { BRIDGE } from "../lib/savers/scenes/bridge";
 import { CAFE } from "../lib/savers/scenes/cafe";
 import { FLIGHT } from "../lib/savers/scenes/flight";
 import { Ground, LAND, LANDS } from "../lib/savers/scenes/ground";
@@ -146,7 +147,7 @@ for (const saver of SAVERS) {
 
 test("one gets out of a seat to travel, and sits in it again as before", () => {
   const seats = SAVERS.filter((saver) => saver.begin(DESK, MITT, 1).seat);
-  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "space", "moon", "cafe"]);
+  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "space", "moon", "bridge", "cafe"]);
   for (const saver of seats) for (const size of [DESK, PHONE]) {
     const show = saver.begin(size, MITT, 4);
     play(show, 12);
@@ -226,6 +227,7 @@ test("whoever comes into the café gets what they asked for, and all goes back t
 });
 
 const JOBS: ReadonlyArray<readonly [Scene, ReadonlyArray<string>]> = [
+  [BRIDGE, ["beast", "button", "cat", "go", "hail", "rocks", "sign", "tea"]],
   [MOON, ["box", "flag", "golf", "photo", "rabbit", "ride", "rock"]],
   [SPACE, ["board", "bulb", "cables", "leak", "photo", "stray", "wing"]],
 ];

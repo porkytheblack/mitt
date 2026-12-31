@@ -8,6 +8,7 @@ import { kindAt } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
 import { kept, Worker, type Kept, type Spot, type Step } from "../worker";
 import { Bar, block, COFFEE, emptyWare, FIGURES, fullOf, jug, kettle, rimOf, sieve, SPOTS, tool, ware, type Drink, type Tool, type Ware } from "./bar";
+import { moggy } from "./moggy";
 import { guestOf, person, tallOf, type Doing, type Guest, type Odd } from "./guests";
 import { footAt, Parlour, PLACES, sideAt, sizeAt, TABLE } from "./parlour";
 import { steam } from "./roofs";
@@ -1203,7 +1204,7 @@ class Barista extends Worker<"crumb" | "coin" | "cube" | "heart"> {
 
     bar.paint(field, cam - size.width / 2, -lean, wash, share);
     this.lively(field, at, share, wash);
-    if (this.cat) moggy(field, ...at([this.cat.x, 7]), t, this.cat.x > 441 ? (this.cat.petted && t - this.cat.since > 13 ? 1 : -1) : 0, this.step !== undefined && this.cat.petted);
+    if (this.cat) moggy(field, ...at([this.cat.x, 7]), t, { way: this.cat.x > 441 ? (this.cat.petted && t - this.cat.since > 13 ? 1 : -1) : 0, pleased: this.step !== undefined && this.cat.petted, size: 1.35 });
     for (const visitor of this.visitors) if (visitor.actor) {
       const [x, y] = at([visitor.x, 24]);
       visitor.actor.paint(field, y, { x });
@@ -1372,44 +1373,6 @@ class Barista extends Worker<"crumb" | "coin" | "cube" | "heart"> {
 
 /** Where the tamper stands. */
 const TAMPER: Spot = [376, 42];
-/** The cat that lives here. `way` is where it goes, and 0 when it sits. */
-function moggy(field: Field, x: number, y: number, t: number, way: -1 | 0 | 1, pleased: boolean): void {
-  const [fur, stripe, belly] = paints("#e09a4a", "#b86c2c", "#fff0d8") as [Paint, Paint, Paint];
-  const tail = (from: number, dir: number) => {
-    for (let step = 0; step < 18; step++) field.disc(from + dir * step * 0.9, y - 5 - step * 1.1 - Math.sin(t * 2.2 + step / 5) * step * 0.16, 1.8, step % 6 < 2 ? stripe : fur);
-  };
-  const head = (hx: number, hy: number) => {
-    for (const ear of [-1, 1]) field.shape([[hx + ear * 9, hy - 3], [hx + ear * 8, hy - 13], [hx + ear * 1, hy - 7]], fur);
-    field.oval(hx, hy, 10, 8.4, fur);
-    for (const mark of [-3, 0, 3]) field.rect(hx + mark, hy - 8, 1, 4, stripe);
-    field.oval(hx, hy + 3.4, 5, 3.4, belly);
-    const shut = pleased || wrap(t, 4.1) < 0.14;
-    for (const eye of [-1, 1]) {
-      if (shut) field.line(hx + eye * 5 - 1, hy - 1, hx + eye * 5 + 1, hy - 1 + (pleased ? -1 : 0), DARK);
-      else {
-        field.rect(hx + eye * 5 - 1, hy - 2, 3, 3, paint("#a8d860"));
-        field.rect(hx + eye * 5, hy - 2, 1, 3, DARK);
-      }
-    }
-    field.rect(hx - 1, hy + 1, 2, 1, paint("#e0607a"));
-    for (const side of [-1, 1]) for (const whisker of [2, 4]) field.line(hx + side * 6, hy + whisker, hx + side * 13, hy + whisker - 1, WHITE);
-  };
-  if (way) {
-    tail(x - way * 15, -way);
-    for (const [index, leg] of [-12, -7, 7, 12].entries()) field.rect(x + leg + Math.sin(t * 11 + index * 1.7) * 3, y - 8, 3, 8, index % 2 ? fur : stripe);
-    field.oval(x, y - 13, 17, 7, fur);
-    for (const mark of [-8, -2, 4]) field.rect(x + mark, y - 19, 2, 7, stripe);
-    head(x + way * 17, y - 21);
-    return;
-  }
-  tail(x + 11, 1);
-  field.oval(x, y - 10, 12, 12, fur);
-  field.oval(x, y - 7, 6, 8, belly);
-  for (const mark of [-10, 8]) field.rect(x + mark, y - 13, 3, 1, stripe);
-  for (const paw of [-5, 3]) field.rect(x + paw, y - 3, 4, 3, belly);
-  head(x + (pleased ? Math.sin(t * 3) * 1.5 : 0), y - 27);
-}
-
 export const CAFE = {
   id: "cafe",
   name: "Behind the bar",

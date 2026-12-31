@@ -67,7 +67,7 @@ export const PLACES: Readonly<Record<PlaceId, Place>> = {
     small: ["breath", "crunch", "breath", "crunch", "radio"], every: [1, 1.8],
   },
   bridge: {
-    rings: 0.8, walls: 0.6, beds: { engine: 1 },
+    rings: 0.8, walls: 0.6, beds: { engine: 0.55 },
     needs: ["engine", "blip", "swoosh", "cup", "sip", "thud", "warp", "alarm", "quindar", "clink", "switch", "scratch", "purr"],
     small: ["blip", "blip", "blip", "swoosh", "blip"], every: [1.2, 4],
   },
