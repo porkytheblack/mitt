@@ -65,6 +65,9 @@ importers:
       glove-voice-s2s:
         specifier: ^0.8.1
         version: 0.8.1
+      jose:
+        specifier: ^6.2.2
+        version: 6.2.2
       mitt-daemon:
         specifier: workspace:*
         version: link:../mitt-daemon

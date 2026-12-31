@@ -1,0 +1,6 @@
+{
+  // What every program of the end-to-end test runs with (TSX_TSCONFIG_PATH): src/models/chatgpt/openai.ts,
+  // which all that is asked of OpenAI goes through, loads the stand-in's way in with `jose`.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "paths": { "jose": ["./openai-here-jose.mjs"] } }
+}

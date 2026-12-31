@@ -74,6 +74,8 @@ export interface NoteItem {
   readonly text: string;
   /** Work was cut off that can go on. */
   readonly again?: boolean;
+  /** The person's ChatGPT plan is used up, which they can see to there. */
+  readonly usage?: boolean;
 }
 /** Something Mitt reported as it happened (checks, a retry, a hook): only the live stream has these. */
 export interface NoticeItem {

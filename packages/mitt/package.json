@@ -29,7 +29,7 @@
     "mitt": "node bin/mitt.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "node --import tsx --test test/*.test.ts && node --import tsx test/e2e.ts && node --import tsx test/e2e-driving.ts && node --import tsx test/e2e-sandbox.ts && node --import tsx test/e2e-partner.ts && node --import tsx test/e2e-profiles.ts && node --import tsx test/e2e-voice.ts && node --import tsx test/e2e-claude-code.ts && node --import tsx test/e2e-codex.ts",
+    "test": "node --import tsx --test test/*.test.ts && node --import tsx test/e2e.ts && node --import tsx test/e2e-driving.ts && node --import tsx test/e2e-sandbox.ts && node --import tsx test/e2e-partner.ts && node --import tsx test/e2e-profiles.ts && node --import tsx test/e2e-voice.ts && node --import tsx test/e2e-claude-code.ts && node --import tsx test/e2e-codex.ts && node --import tsx test/e2e-chatgpt.ts",
     "test:unit": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
@@ -46,6 +46,7 @@
     "glove-memory": "^2.5.1",
     "glove-voice": "^3.7.4",
     "glove-voice-s2s": "^0.8.1",
+    "jose": "^6.2.2",
     "mitt-daemon": "workspace:*",
     "mitt-web": "workspace:*",
     "playwright-core": "^1.62.1",

@@ -30,13 +30,18 @@ export function priceText(pricing: ModelPricing): string {
 /** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
 export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
 
-/** The providers that are programs on the daemon's computer. */
-const PROGRAMS: ReadonlyArray<readonly [id: string, name: string]> = [["claude-code", "Claude Code"], ["codex", "Codex"]];
+/** Where a person reviews what they use of their ChatGPT plan, and says how much of it Mitt may use. */
+export const CHATGPT_USAGE = "https://chatgpt.com/settings/usage";
 
-/** A model by its id alone. A program's own names, such as `opus` or `default`, say too little without whose they are. */
+export const isOnChatGpt = (id: string | undefined): boolean => id?.startsWith("chatgpt/") ?? false;
+
+/** The providers whose models are on a plan of the person's. */
+const ON_PLAN: ReadonlyArray<readonly [id: string, name: string]> = [["claude-code", "Claude Code"], ["codex", "Codex"], ["chatgpt", "ChatGPT"]];
+
+/** A model by its id alone. Names such as Claude Code's `opus` say too little without whose they are, and ChatGPT's are OpenAI's too. */
 export function modelText(id: string | undefined): string | undefined {
-  const program = PROGRAMS.find(([one]) => id?.startsWith(`${one}/`));
-  return program ? `${program[1]} · ${bareModel(id)}` : bareModel(id);
+  const plan = ON_PLAN.find(([one]) => id?.startsWith(`${one}/`));
+  return plan ? `${plan[1]} · ${bareModel(id)}` : bareModel(id);
 }
 
 /** Whether a provider's models can be asked for something now: it has a key, wants none, or the person is signed in to it. */
@@ -55,8 +60,8 @@ export function windowShare(tokens: number): number {
   return Math.min(1, Math.max(0.04, share));
 }
 
-/** Every model the config's providers list, read once per opening. */
-export function useModelLists(open: boolean) {
+/** Every model the config's providers list, read once per opening, and when `of` changes: who can be asked. */
+export function useModelLists(open: boolean, of?: string) {
   const [lists, setLists] = useState<ReadonlyArray<ProviderModels>>();
   const [error, setError] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
@@ -73,7 +78,7 @@ export function useModelLists(open: boolean) {
   }, []);
   useEffect(() => {
     if (open) void read(false);
-  }, [open, read]);
+  }, [open, read, of]);
   return { lists, error, refreshing, refresh: () => void read(true) };
 }
 

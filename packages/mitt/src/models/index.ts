@@ -2,11 +2,12 @@ import type { ModelAdapter } from "glove-core";
 import { createAdapter, type CreateAdapterOptions } from "glove-core/models/providers";
 import { globalConfigPath, type MittConfig, type ProviderSettings, type Thinking } from "../project/config.js";
 import type { ModelInfo } from "./catalogue.js";
+import { ChatGptModel } from "./chatgpt/model.js";
 import { ClaudeCodeAnswer } from "./claude-code/model.js";
 import { CodexAnswer } from "./codex/model.js";
 import { DemoModel } from "./demo-model.js";
 import { demoScript } from "./demo-scripts.js";
-import { CLAUDE_CODE, CODEX, isProgram, providers, type ProviderDef } from "./providers.js";
+import { CHATGPT, CLAUDE_CODE, CODEX, isOnPlan, providers, type ProviderDef } from "./providers.js";
 
 /** Which providers Mitt tries, in order, when no model is configured; and its pick for each. */
 const PREFERRED: ReadonlyArray<readonly [provider: string, model: string]> = [
@@ -113,13 +114,15 @@ export interface ModelOptions {
   readonly thinking?: Thinking | undefined;
   /** What the model list says of the model: its output limit. */
   readonly info?: ModelInfo | undefined;
+  /** The conversation it is asked in, where it goes on with one. */
+  readonly conversation?: string | undefined;
 }
 
 /** The thinking levels a model takes, by its provider, and whether its list says it thinks at all. */
 export function thinkingLevels(provider: string, info?: Pick<ModelInfo, "thinking">): Thinking[] {
   if (info?.thinking === false) return ["auto"];
   const format = providers[provider]?.format;
-  if (isProgram(provider)) return ["auto", "low", "medium", "high"];
+  if (isOnPlan(provider)) return ["auto", "low", "medium", "high"];
   // MiMo takes low, medium and high; at low it often doesn't think at all.
   if (format === "mimo") return ["auto", "low", "medium", "high"];
   // OpenRouter normalises `reasoning` across its upstreams, and can turn it off.
@@ -161,6 +164,7 @@ export function mittModel(config: MittConfig, demo?: string, options: ModelOptio
   const thinking = options.quick ? "low" : options.thinking ?? config.thinking;
   if (provider === CLAUDE_CODE) return new ClaudeCodeAnswer(config, { model, thinking });
   if (provider === CODEX) return new CodexAnswer(config, { model, thinking });
+  if (provider === CHATGPT) return new ChatGptModel({ model, thinking: options.info?.thinking === false ? undefined : thinking, conversation: options.conversation });
   const def = providers[provider]!;
   const maxTokens = options.quick ? undefined : maxOutputOf(config, `${provider}/${model}`, options.info);
   const settings = config.providers?.[provider] ?? {};

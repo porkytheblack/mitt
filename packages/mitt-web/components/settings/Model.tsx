@@ -10,34 +10,15 @@ import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Tray, useTray } from "../ui/Tray";
 import { Abilities } from "./Abilities";
+import { ChatGptRow } from "./ChatGpt";
 import { EndpointForm, KeyForm, type ProviderChange } from "./Keys";
 import { Group, Line, Problem, useSaving } from "./parts";
+import { ChooseButton, isReady, newSessionsUse, type RowProps } from "./provider";
 import { Tiers } from "./Tiers";
 
 const withoutScheme = (url: string) => url.replace(/^https?:\/\//, "");
 
-interface RowProps {
-  provider: ProviderView;
-  /** The model of this provider's that new sessions run on, by name. */
-  inUse: string | undefined;
-  /** Opens the provider's models, from the button pressed. */
-  onChoose: (from: HTMLElement) => void;
-}
-
-/** Its key is set, or the person is signed in to it. */
-const isReady = ({ keySet, signIn }: ProviderView) => keySet || signIn?.state === "ready";
-
-const newSessionsUse = (model: string) => `New sessions use ${model}`;
-
-function ChooseButton({ provider, inUse, onChoose }: RowProps) {
-  return (
-    <button type="button" className="button small" aria-label={`Choose one of ${provider.name}'s models`} onClick={(event) => onChoose(event.currentTarget)}>
-      {inUse ? "Change model" : "Use"}
-    </button>
-  );
-}
-
-const NOT_READY = { "signed-out": "Not signed in", outdated: "Too old", missing: "Not installed" } as const;
+const NOT_READY = { "signed-out": "Not signed in", "not-allowed": "Not signed in", outdated: "Too old", missing: "Not installed" } as const;
 
 /** Whose models such a program has. */
 const MAKER: Readonly<Record<string, string>> = { "claude-code": "Claude", codex: "OpenAI" };
@@ -117,10 +98,13 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
   );
 }
 
+/** What is ready comes first, then ChatGPT, which takes a sign-in and no key to be found somewhere. */
+const placeOf = (provider: ProviderView) => (isReady(provider) ? 2 : provider.accounts ? 1 : 0);
+
 /** The one clear place for models: the main one, those its agent can choose from, those that do what it can't, and the providers' keys. */
 export function ModelSection({ config, onConfig }: { config: ConfigView; onConfig: (config: ConfigView) => void }) {
   const tray = useTray("default-model");
-  const { lists } = useModelLists(true);
+  const { lists } = useModelLists(true, config.providers.filter(isReady).map(({ id, accounts }) => `${id} ${accounts?.find(({ active }) => active)?.id ?? ""}`).join());
   /** Whose models the tray shows. */
   const [from, setFrom] = useState<string>();
   const choose = (provider: string | undefined, button: HTMLElement) => {
@@ -130,7 +114,7 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
   const { problem, run } = useSaving();
   const known = useMemo(() => new Map((lists ?? []).flatMap((group) => group.models).map((model) => [model.id, model])), [lists]);
   const change = async (next: ConfigChange) => onConfig(await api.setConfig(next));
-  const providers = [...config.providers].sort((a, b) => Number(isReady(b)) - Number(isReady(a)));
+  const providers = [...config.providers].sort((a, b) => placeOf(b) - placeOf(a));
   const chosen = config.chosen?.slice(0, config.chosen.indexOf("/"));
   const provider = config.providers.find(({ id }) => id === chosen)?.name ?? chosen;
   const model = modelNamed(config.chosen, lists);
@@ -143,11 +127,19 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       ? config.problem
       : signedIn.length
         ? `Choose one of ${signedIn.join(" or ")} models, or add a key to one of the providers below.`
-        : "Add a key to one of the providers below, or choose a model that runs on this computer.";
+        : "Sign in with ChatGPT or add a key to one of the providers below, or choose a model that runs on this computer.";
   const rows = (media: boolean) =>
     providers
       .filter((item) => (item.media ?? false) === media)
-      .map((item) => (item.signIn ? <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} /> : <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />));
+      .map((item) =>
+        item.accounts ? (
+          <ChatGptRow key={item.id} {...rowOf(item)} accounts={item.accounts} onConfig={onConfig} />
+        ) : item.signIn ? (
+          <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} />
+        ) : (
+          <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />
+        ),
+      );
   const media = rows(true);
   return (
     <>
@@ -164,7 +156,7 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       </Group>
       {config.tiers ? <Tiers config={config} known={known} change={change} /> : null}
       {config.abilities ? <Abilities config={config} main={main} change={change} /> : null}
-      <Group title="Providers" about="With your own keys, or with Claude Code or Codex as you are signed in to them on this computer.">
+      <Group title="Providers" about="With your own keys, on your ChatGPT plan, or with Claude Code or Codex as you are signed in to them on this computer.">
         <ul>{rows(false)}</ul>
       </Group>
       {media.length ? (

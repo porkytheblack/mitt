@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api";
 import { useComputer } from "./computer";
 import { forgetSignIn, keepSignIn, signInLeftAt } from "./left-sign-in";
-import type { AccountView, ServerView } from "./setup";
+import type { ServerView } from "./setup";
+import type { ConfigView } from "./types";
 
 /** An app of the person's own at a service that lets no other in. */
 export interface OwnClient {
@@ -21,7 +22,17 @@ export type SignInAnswer =
       readonly own?: { readonly page: string; readonly steps: ReadonlyArray<string> };
     };
 
-export type SignInState = { readonly state: "waiting" } | { readonly state: "done"; readonly account: { readonly id: string; readonly name: string } } | { readonly state: "failed"; readonly problem: string };
+/** An account that is there, by what the person calls it. */
+export interface NamedAccount {
+  readonly id: string;
+  readonly name: string;
+}
+
+export type SignInState =
+  | { readonly state: "waiting" }
+  /** `first`: they use their ChatGPT plan here from now on, and have never been told so. */
+  | { readonly state: "done"; readonly account: NamedAccount; readonly first?: boolean }
+  | { readonly state: "failed"; readonly problem: string };
 
 type OwnAppWanted = Omit<Extract<SignInAnswer, { readonly needsClient: true }>, "needsClient">;
 
@@ -36,20 +47,32 @@ export type SignInStep =
   | { readonly at: "failed"; readonly problem: string; readonly byOwnApp: boolean }
   /** Several are signed in: the person says which is which. */
   | { readonly at: "names" }
+  /** It is their plan that is used from now on, which they hear of once. */
+  | { readonly at: "welcome" }
   | { readonly at: "done" };
 
 /** Whom a sign-in is for. */
 interface Who {
   readonly server: Pick<ServerView, "id" | "name">;
   /** The account that signs in again. */
-  readonly account?: AccountView | undefined;
+  readonly account?: NamedAccount | undefined;
+}
+
+/** How the daemon signs in to one kind of thing. */
+interface Ways {
+  readonly start: (who: Who, asked: { readonly client?: OwnClient | null; readonly returnTo?: string }) => Promise<SignInAnswer>;
+  readonly state: (id: string, waitMs: number) => Promise<SignInState>;
+  readonly finish: (id: string, address: string) => Promise<unknown>;
+  readonly cancel: (id: string) => Promise<unknown>;
+  /** Reads anew what they signed in to, and says what there is left to show. */
+  readonly signedIn: (who: Who, done: Extract<SignInState, { readonly state: "done" }>) => Promise<"names" | "welcome" | "done">;
 }
 
 export interface SigningIn {
   /** The server's id. */
   readonly server: string;
   readonly name: string;
-  readonly account?: AccountView;
+  readonly account?: NamedAccount;
   readonly step: SignInStep;
   /** The person was away on the service's page, and this page has been opened anew since. */
   readonly back?: true;
@@ -68,21 +91,21 @@ const wordsOf = (cause: unknown): string => (cause instanceof Error ? cause.mess
  * One sign-in at a time, which goes on while its tray is closed. The service's
  * page takes this one's place in the tab and leads back here, so what was left
  * is taken up again as the page opens: `place` names the part of the page it
- * belongs to. `onSignedIn` reads the server anew and answers with it.
+ * belongs to.
  */
-export function useSignIn(place: string, projectId: string | null, onSignedIn: (name: string) => Promise<ServerView>) {
+function useSigningIn(place: string, ways: Ways) {
   const [now, setNow] = useState<SigningIn>();
   /** Counts what was begun: whatever an earlier one still hears is for nobody. */
   const turn = useRef(0);
   const open = useRef<string>(undefined);
-  const heard = useRef(onSignedIn);
-  heard.current = onSignedIn;
+  const by = useRef(ways);
+  by.current = ways;
   // Mitt on another computer: the service can't lead back from there, so its page opens beside this one.
   const beside = useComputer() !== undefined;
 
   const leave = useCallback(() => {
     turn.current++;
-    if (open.current) void api.cancelSignIn(open.current).catch(() => undefined);
+    if (open.current) void by.current.cancel(open.current).catch(() => undefined);
     open.current = undefined;
   }, []);
   useEffect(() => () => void turn.current++, []);
@@ -102,31 +125,31 @@ export function useSignIn(place: string, projectId: string | null, onSignedIn: (
   /** Hears how one ends that is open at the service, and connects the server. */
   const follow = useCallback(async (who: Who, { id, byOwnApp }: { readonly id: string; readonly byOwnApp: boolean }, first: SignInState, { isLatest, at }: ReturnType<typeof showing>) => {
     let state = first;
-    while (state.state === "waiting" && isLatest()) state = await api.signInState(id, WAIT_MS);
+    while (state.state === "waiting" && isLatest()) state = await by.current.state(id, WAIT_MS);
     if (!isLatest()) return;
     open.current = undefined;
     if (state.state === "failed") return at({ at: "failed", problem: state.problem, byOwnApp });
+    if (state.state === "waiting") return;
     at({ at: "connecting" });
-    const { accounts = [] } = await heard.current(who.server.name);
-    at({ at: !who.account && accounts.length > 1 ? "names" : "done" });
+    at({ at: await by.current.signedIn(who, state) });
   }, []);
 
   const begin = useCallback(
-    async (server: Pick<ServerView, "id" | "name">, account?: AccountView, client?: OwnClient | null) => {
+    async (server: Pick<ServerView, "id" | "name">, account?: NamedAccount, client?: OwnClient | null) => {
       leave();
       const who = { server, account };
       const shown = showing(who);
       let byOwnApp = Boolean(client);
       shown.at({ at: "asking" });
       try {
-        const answer = await api.signIn(projectId, server.name, { ...(account ? { account: account.id } : {}), ...(client === undefined ? {} : { client }), ...(beside ? {} : { returnTo: location.href }) });
+        const answer = await by.current.start(who, { ...(client === undefined ? {} : { client }), ...(beside ? {} : { returnTo: location.href }) });
         if ("needsClient" in answer) {
           const { redirectUrl, problem, own } = answer;
           return shown.at({ at: "own-app", redirectUrl, problem, ...(own ? { own } : {}) });
         }
         const { id, url } = answer;
         byOwnApp = Boolean(answer.byOwnApp);
-        if (!shown.isLatest()) return void api.cancelSignIn(id).catch(() => undefined);
+        if (!shown.isLatest()) return void by.current.cancel(id).catch(() => undefined);
         open.current = id;
         shown.at({ at: "page", id, url, byOwnApp, opened: false });
         await follow(who, { id, byOwnApp }, { state: "waiting" }, shown);
@@ -135,7 +158,7 @@ export function useSignIn(place: string, projectId: string | null, onSignedIn: (
         shown.at({ at: "failed", problem: wordsOf(cause), byOwnApp });
       }
     },
-    [leave, showing, follow, projectId, beside],
+    [leave, showing, follow, beside],
   );
 
   /** The person goes to the service's page. In this same tab, nobody is here to hear the rest until they are back. */
@@ -159,7 +182,7 @@ export function useSignIn(place: string, projectId: string | null, onSignedIn: (
     const { id, url, byOwnApp } = left;
     const shown = showing(left, true);
     try {
-      const state = await api.signInState(id, 0);
+      const state = await by.current.state(id, 0);
       if (!shown.isLatest()) return;
       forgetSignIn(left);
       open.current = id;
@@ -194,11 +217,42 @@ export function useSignIn(place: string, projectId: string | null, onSignedIn: (
     leave();
     setNow(undefined);
   }, [leave]);
+  /** Goes on from the address their browser ended at, where that couldn't be opened. */
+  const finish = useCallback((id: string, address: string) => by.current.finish(id, address), []);
 
-  return useMemo(() => ({ now, beside, begin, go, name, stop }), [now, beside, begin, go, name, stop]);
+  return useMemo(() => ({ now, beside, begin, go, name, stop, finish }), [now, beside, begin, go, name, stop, finish]);
 }
 
-export type SignIn = ReturnType<typeof useSignIn>;
+export type SignIn = ReturnType<typeof useSigningIn>;
+
+/** Signing in to an MCP server. `onSignedIn` reads the server anew and answers with it. */
+export const useSignIn = (place: string, projectId: string | null, onSignedIn: (name: string) => Promise<ServerView>): SignIn =>
+  useSigningIn(place, {
+    start: ({ server, account }, asked) => api.signIn(projectId, server.name, { ...(account ? { account: account.id } : {}), ...asked }),
+    state: api.signInState,
+    finish: api.finishSignIn,
+    cancel: api.cancelSignIn,
+    signedIn: async ({ server, account }) => {
+      const { accounts = [] } = await onSignedIn(server.name);
+      return !account && accounts.length > 1 ? "names" : "done";
+    },
+  });
+
+/** What a sign-in with ChatGPT is for. */
+export const CHATGPT = { id: "chatgpt", name: "ChatGPT" } as const;
+
+/** Signing in with ChatGPT, whose plan every project uses. */
+export const useChatGptSignIn = (onConfig: (config: ConfigView) => void): SignIn =>
+  useSigningIn("chatgpt", {
+    start: ({ account }, { returnTo }) => api.chatGpt.signIn({ ...(account ? { account: account.id } : {}), ...(returnTo ? { returnTo } : {}) }),
+    state: api.chatGpt.signInState,
+    finish: api.chatGpt.finishSignIn,
+    cancel: api.chatGpt.cancelSignIn,
+    signedIn: async (_who, { first }) => {
+      onConfig(await api.config());
+      return first ? "welcome" : "done";
+    },
+  });
 
 /** The site of a page to sign in at, for the person to see before they go there. */
 export const siteAt = (url: string): string => new URL(url).host.replace(/^www\./, "");

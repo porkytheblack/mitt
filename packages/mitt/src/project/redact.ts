@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { chatGptSecrets } from "../models/chatgpt/accounts.js";
 import type { MittConfig } from "./config.js";
 import { isSecretName } from "./permissions.js";
 import { webKeys } from "./web-config.js";
@@ -48,7 +49,8 @@ function dotenvValues(text: string): string[] {
 
 /** The secret values a run should never show: Mitt's credentials, the environment's, the project's .env files'. */
 export async function secretValues(config: MittConfig, root: string, env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const values = new Set<string>();
+  // A file of accounts that can't be read is no reason for a run not to begin.
+  const values = new Set<string>(await chatGptSecrets().catch(() => []));
   for (const settings of Object.values(config.providers ?? {})) {
     for (const value of [settings.apiKey, settings.accessKeyId, settings.secretAccessKey, settings.sessionToken]) {
       if (value && value.length >= MIN_LENGTH) values.add(value);

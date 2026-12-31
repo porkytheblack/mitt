@@ -39,6 +39,32 @@ export async function takeLock(paths: DaemonPaths): Promise<() => Promise<void>>
   return () => rm(paths.lock, { force: true });
 }
 
+/** How often one that waits for its turn looks whether it has come. */
+const TURN_MS = 25;
+
+/**
+ * Does something that no other process of this computer does at the same
+ * time: each waits for the one before. `file` says whose turn it is, and one
+ * that died in its turn holds nobody up.
+ */
+export async function oneAtATime<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const itself = [process.pid, await beginningOf(process.pid)].join(" ").trim();
+  for (;;) {
+    try {
+      await take(file, itself);
+      break;
+    } catch (error) {
+      if (!(error instanceof DaemonRunningError)) throw error;
+      await sleep(TURN_MS);
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    await rm(file, { force: true });
+  }
+}
+
 /**
  * Puts a process in a file, unless a live one is there. A dead one isn't just
  * removed: another daemon may have taken its place since it was read. Only

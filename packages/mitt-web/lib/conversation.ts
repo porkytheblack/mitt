@@ -1,7 +1,7 @@
 import { Allowances } from "./allowances";
 import { api, ApiError, titleFrom } from "./api";
 import { attachmentsWeight, messageParts, shownAttachment, withBeside, type Attachment } from "./attachments";
-import { describeFailure } from "./describe";
+import { describeFailure, isPlanUsedUp } from "./describe";
 import type { EventHub } from "./hub";
 import type { RunMark } from "./placement";
 import { Reports } from "./reports";
@@ -109,7 +109,7 @@ function endOf(outcome: MittEvent | Run): Pick<Run, "output" | "error"> & { read
 }
 
 /** Says that a run didn't get to its end. `again`: it can go on. */
-const failureOf = (runId: string, why: string | undefined, again: boolean): NoteItem => ({ kind: "note", key: `n:${runId}`, tone: "error", text: describeFailure(why), ...(again ? { again } : {}) });
+const failureOf = (runId: string, why: string | undefined, again: boolean): NoteItem => ({ kind: "note", key: `n:${runId}`, tone: "error", text: describeFailure(why), ...(again ? { again } : {}), ...(isPlanUsedUp(why) ? { usage: true } : {}) });
 
 /** An event's output is an object, or one written as text. */
 function parsed(output: unknown): Run["output"] {

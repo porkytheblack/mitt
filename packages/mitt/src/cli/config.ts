@@ -1,10 +1,11 @@
 import { modelCatalogue, type ModelInfo, type ProviderModels } from "../models/catalogue.js";
 import { formatCost, type SessionUsage } from "../models/cost.js";
 import { thinkingLevels } from "../models/index.js";
-import { PROGRAMS } from "../models/programs.js";
-import { isProgram, providers } from "../models/providers.js";
+import { PLANS } from "../models/plans.js";
+import { CHATGPT, isProgram, providers } from "../models/providers.js";
 import { Thinking, readUserConfig } from "../project/config.js";
 import { configView, updateUserConfig, type ConfigView, type ProviderView } from "../project/user-config.js";
+import { CHATGPT_HELP_TEXT, signInCommand, signOutCommand } from "./chatgpt.js";
 import { ROLES_HELP, abilityCommand, printAbilities, printTiers, tierCommand } from "./model-roles.js";
 import { bold, dim, green, print, red } from "./terminal.js";
 
@@ -16,6 +17,7 @@ export const CONFIG_HELP = `  mitt config               your config: the model, 
   mitt config language <code|default>
                                what Mitt speaks and writes to you in, such as it or pt-BR; by default this computer's
 ${ROLES_HELP}
+${CHATGPT_HELP_TEXT}
   mitt config key <provider>
                                set a provider's key: typed hidden, or piped on stdin
   mitt config endpoint <provider> <url|default>
@@ -67,7 +69,11 @@ export function usageLine(usage: SessionUsage): string {
   return `${formatTokens(usage.tokens)} tokens${cost ? ` · ${cost}${listed}` : ""}${unpriced}`;
 }
 
-const signInText = ({ state, help }: NonNullable<ProviderView["signIn"]>): string => (state === "ready" ? green("signed in") : dim(help ?? state));
+function signInText({ state, help }: NonNullable<ProviderView["signIn"]>, accounts: ProviderView["accounts"] = []): string {
+  if (state !== "ready") return dim(help ?? state);
+  const active = accounts.find((account) => account.active);
+  return green(`signed in${active ? ` as ${active.name}` : ""}`);
+}
 
 function printView(view: ConfigView): void {
   print(`${bold("Config")} ${dim(view.file)}\n`);
@@ -78,7 +84,7 @@ function printView(view: ConfigView): void {
   print(`  kit       ${view.kit ?? dim("coding")}${dim(" (mitt kits)")}\n`);
   print(`  ${bold("Providers")}\n`);
   for (const provider of view.providers) {
-    const key = provider.signIn ? signInText(provider.signIn) : provider.keyField === null ? dim("no key needed") : provider.keySet ? green("key set") : dim("no key");
+    const key = provider.signIn ? signInText(provider.signIn, provider.accounts) : provider.keyField === null ? dim("no key needed") : provider.keySet ? green("key set") : dim("no key");
     const endpoint = provider.baseURL ? ` · ${provider.baseURL}` : "";
     print(`    ${provider.id.padEnd(11)} ${key}${dim(endpoint)}\n`);
   }
@@ -199,6 +205,12 @@ async function anyProvider(id: string | undefined): Promise<ProviderView> {
   return found;
 }
 
+/** Whether these words are of the one provider that somebody signs in to from here. */
+function requireChatGpt(action: string, id: string | undefined): void {
+  if (id && isProgram(id)) throw new Error(`You sign in to ${providers[id]!.name}, and out of it, with its own program: run \`${PLANS[id].login}\` in a terminal.`);
+  if (id !== CHATGPT) throw new Error(`mitt config ${action} chatgpt [account]`);
+}
+
 /** `mitt config …`: changes ~/.config/mitt/config.json directly; no daemon needed. */
 export async function configCommand(args: ReadonlyArray<string>): Promise<number> {
   const [action, first, second] = args;
@@ -226,9 +238,16 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
       print(`thinking: ${level.data}\n`);
       return 0;
     }
+    case "sign-in":
+      requireChatGpt(action, first);
+      return signInCommand(second);
+    case "sign-out":
+      requireChatGpt(action, first);
+      return signOutCommand(second);
     case "key": {
       const { id, name, keyField: field } = await anyProvider(first);
-      if (isProgram(id)) throw new Error(`${name} takes no key here: it is used as you are signed in to it. Run \`${PROGRAMS[id].login}\` in a terminal to sign in.`);
+      if (id === CHATGPT) throw new Error("ChatGPT takes no key: sign in with mitt config sign-in chatgpt. To use a key of yours, set up openai instead.");
+      if (isProgram(id)) throw new Error(`${name} takes no key here: it is used as you are signed in to it. Run \`${PLANS[id].login}\` in a terminal to sign in.`);
       if (!field) throw new Error(`${name} needs no key.`);
       const key = await readSecret(`${name} ${field} (hidden): `);
       if (!key) throw new Error("No key given; nothing changed.");
@@ -254,6 +273,7 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
       return autoCommand(args.slice(1));
     case "remove": {
       const { id, name } = await anyProvider(first);
+      if (id === CHATGPT) throw new Error("ChatGPT has no key or endpoint to forget. To sign out: mitt config sign-out chatgpt.");
       await updateUserConfig({ provider: { id, remove: true } });
       print(`${name} removed from your config\n`);
       return 0;

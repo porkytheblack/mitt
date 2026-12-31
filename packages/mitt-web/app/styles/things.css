@@ -9,6 +9,8 @@
 }
 
 .provider + .provider,
+.provider + .provider-block,
+.provider-block + .provider,
 .thing + .thing,
 .hook + .hook,
 .rule + .rule,
@@ -27,6 +29,28 @@
 /* One without a menu keeps its place, so that the buttons line up. */
 .provider > :is(.pill, .button):last-child {
   margin-right: 44px;
+}
+
+/* ChatGPT, whose accounts stand under its line. */
+.provider-accounts {
+  margin: 0 16px 12px 60px;
+}
+
+.provider-says {
+  padding: 0 16px 12px 60px;
+}
+
+/* OpenAI has it black or white, whatever else is on the page. */
+.chatgpt-button,
+.chatgpt-button:hover:not(:disabled) {
+  background: #000;
+  color: #fff;
+  box-shadow: none;
+}
+
+[data-theme="dark"] :is(.chatgpt-button, .chatgpt-button:hover:not(:disabled)) {
+  background: #fff;
+  color: #000;
 }
 
 .pill-press {
@@ -493,6 +517,26 @@ button.thing-main:hover .set-label {
 
   .provider > :is(.pill, .button):last-child {
     margin-right: 0;
+  }
+
+  /* Its label is OpenAI's, and long: it has a line of its own. */
+  .provider:has(> .chatgpt-button) {
+    flex-wrap: wrap;
+  }
+
+  .provider > .chatgpt-button {
+    order: 1;
+    flex-basis: 100%;
+    min-height: 36px;
+  }
+
+  .provider-accounts,
+  .provider-says {
+    margin-left: 16px;
+  }
+
+  .provider-says {
+    padding-left: 0;
   }
 }
 

@@ -25,7 +25,7 @@ export async function agentModel(config: MittConfig, { id, provider, model, thin
     return ClaudeCodeModel.open(config, { model, thinking, patience, cwd: folder ?? scratchDir(conversationId), session: helper ? undefined : claudeSession(conversationId) });
   }
   if (provider === CODEX) return CodexModel.open(config, { model, thinking, patience });
-  return new PatientModel(mittModel(config, undefined, { model: id, thinking, info }), patience);
+  return new PatientModel(mittModel(config, undefined, { model: id, thinking, info, conversation: conversationId }), patience);
 }
 
 /** A model that goes from step to step itself, in a program on this computer. It needs the agent whose tools it calls. */

@@ -3,9 +3,10 @@ import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { findChrome } from "mitt-daemon/plugins/browser";
 import { abilityModel } from "../models/abilities.js";
+import { accounts, type ChatGptAccount } from "../models/chatgpt/accounts.js";
 import { chooseModel } from "../models/index.js";
-import { PROGRAMS, type SignIn } from "../models/programs.js";
-import { PROGRAM_IDS, isProgram, programOf, providers, type ProgramId } from "../models/providers.js";
+import { PLANS, type PlanSignIn } from "../models/plans.js";
+import { CHATGPT, PLAN_PROVIDERS, isOnPlan, providers, type PlanProvider } from "../models/providers.js";
 import { voiceView, type VoiceView } from "../voice/service.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
@@ -91,8 +92,10 @@ export interface ProviderView {
   readonly region?: string;
   /** Its models make pictures, video or sound and don't chat: none can be the main one. */
   readonly media?: true;
-  /** Of those that are programs on this computer alone, Claude Code and Codex. */
-  readonly signIn?: SignIn;
+  /** Of those that somebody signs in to, and uses on a plan they have there: whether it can be used now, and what they can do if it can't. */
+  readonly signIn?: PlanSignIn;
+  /** ChatGPT's alone, where the person signs in from here: who has. */
+  readonly accounts?: ReadonlyArray<ChatGptAccount>;
 }
 
 /** One of the models the person's own agent chooses from. */
@@ -186,7 +189,8 @@ export async function configView(): Promise<ConfigView> {
     problem = error instanceof Error ? error.message : String(error);
   }
   const [signIns, language] = await Promise.all([signInsOf(config), languageView(config)]);
-  const views = Object.values(providers).map((def): ProviderView => {
+  if (chosen) problem = signInProblem(chosen, signIns);
+  const views = await Promise.all(Object.values(providers).map(async (def): Promise<ProviderView> => {
     const settings = config.providers?.[def.id] ?? {};
     const keyField = def.requiresApiKey === false ? null : def.format === "bedrock" ? "accessKeyId" : "apiKey";
     return {
@@ -197,9 +201,10 @@ export async function configView(): Promise<ConfigView> {
       ...(settings.baseURL ? { baseURL: settings.baseURL } : {}),
       ...(def.baseURL ? { defaultBaseURL: def.baseURL } : {}),
       ...(settings.region ? { region: settings.region } : {}),
-      ...(isProgram(def.id) ? { signIn: signIns[def.id] } : {}),
+      ...(isOnPlan(def.id) ? { signIn: signIns[def.id] } : {}),
+      ...(def.id === CHATGPT ? { accounts: await accounts() } : {}),
     };
-  });
+  }));
   const media = Object.entries(MEDIA_PROVIDERS).map(([id, { name, baseURL }]): ProviderView => {
     const settings = config.providers?.[id] ?? {};
     return { id, name, keyField: "apiKey", keySet: Boolean(settings.apiKey), ...(settings.baseURL ? { baseURL: settings.baseURL } : {}), defaultBaseURL: baseURL, media: true };
@@ -243,15 +248,16 @@ const whyNot = (check: () => unknown): string | undefined => {
   }
 };
 
-type SignIns = Readonly<Record<ProgramId, SignIn>>;
+type SignIns = Readonly<Record<PlanProvider, PlanSignIn>>;
 
+/** Each is asked once for a view, however many of its models are in it. */
 const signInsOf = async (config: MittConfig): Promise<SignIns> =>
-  Object.fromEntries(await Promise.all(PROGRAM_IDS.map(async (id) => [id, await PROGRAMS[id].signIn(config)] as const))) as SignIns;
+  Object.fromEntries(await Promise.all(PLAN_PROVIDERS.map(async (id) => [id, await PLANS[id].signIn(config)] as const))) as SignIns;
 
-/** What keeps a model from being called that runs in a program on this computer. */
+/** What keeps a model from being called that is on a plan of the person's. */
 const signInProblem = (model: string, signIns: SignIns): string | undefined => {
-  const program = programOf(model);
-  return program && signIns[program].help;
+  const provider = model.split("/", 1)[0]!;
+  return isOnPlan(provider) ? signIns[provider].help : undefined;
 };
 
 function tierView(config: MittConfig, name: string, signIns: SignIns): TierView {
@@ -363,6 +369,8 @@ function requireChatProvider(model: string): void {
 
 function changeProvider(config: MittConfig, { id, remove, ...fields }: NonNullable<ConfigChange["provider"]>): void {
   if (!providers[id] && !(id in MEDIA_PROVIDERS)) throw new Error(`Unknown provider "${id}". Mitt knows: ${[...Object.keys(providers), ...Object.keys(MEDIA_PROVIDERS)].join(", ")}.`);
+  // Its sign-in is somewhere else, and OpenAI's address isn't one to set: a token must not go to another.
+  if (id === CHATGPT) throw new Error("ChatGPT takes no key and no address. You sign in to it: with Continue with ChatGPT in the settings, or `mitt config sign-in chatgpt`. To use a key of yours, set up OpenAI instead.");
   const all = { ...config.providers };
   if (remove) delete all[id];
   else all[id] = ProviderSettings.parse(changed(all[id], fields));

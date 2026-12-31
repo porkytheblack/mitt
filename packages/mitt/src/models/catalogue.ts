@@ -1,10 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { MittConfig, ModelPricing, ProviderSettings } from "../project/config.js";
 import { mittHome } from "../state/paths.js";
-import { PROGRAMS } from "./programs.js";
-import { CLAUDE_CODE, CODEX, isProgram, programOf, providers, type ProgramId, type ProviderDef } from "./providers.js";
+import { activeAccount } from "./chatgpt/accounts.js";
+import { PLANS } from "./plans.js";
+import { CHATGPT, CLAUDE_CODE, CODEX, isOnPlan, isProgram, providers, type PlanProvider, type ProviderDef } from "./providers.js";
 
 /**
  * What Mitt knows of the models a provider offers: their names from the
@@ -56,6 +57,7 @@ const OPENROUTER_PREFIX: Readonly<Record<string, string>> = {
   [CLAUDE_CODE]: "anthropic",
   openai: "openai",
   [CODEX]: "openai",
+  [CHATGPT]: "openai",
   gemini: "google",
   minimax: "minimax",
   kimi: "moonshotai",
@@ -132,7 +134,7 @@ async function fetchList(url: string, headers: Record<string, string>, signal?: 
 
 /** A provider's own model list. Keys go only to the provider's endpoint. */
 async function fetchProviderList(config: MittConfig, def: ProviderDef, signal?: AbortSignal): Promise<ReadonlyArray<Listed>> {
-  if (isProgram(def.id)) return PROGRAMS[def.id].models(config, signal);
+  if (isOnPlan(def.id)) return PLANS[def.id].models(config, signal);
   const settings: ProviderSettings = config.providers?.[def.id] ?? {};
   if (def.format === "bedrock") return def.models.map((id) => ({ id }));
   const base = (settings.baseURL ?? def.baseURL).replace(/\/+$/, "");
@@ -215,14 +217,15 @@ export function modelOf(config: MittConfig, provider: string, listed: Listed, re
   const ref = fromProvider ? undefined : referenceFor(provider, listed.resolved ?? listed.id, reference);
   const borrowed = ref ? describe(ref) : {};
   const set = config.models?.[`${provider}/${listed.id}`] ?? config.models?.[listed.id];
-  // What a program on this computer uses is on the person's plan there, and has no price here.
-  const pricing = isProgram(provider) ? undefined : set?.pricing ?? own.pricing ?? borrowed.pricing;
+  // What is used on a plan of the person's has no price here.
+  const pricing = isOnPlan(provider) ? undefined : set?.pricing ?? own.pricing ?? borrowed.pricing;
   const pricingSource = set?.pricing ? "config" : own.pricing ? "provider" : borrowed.pricing ? "openrouter" : undefined;
   // Codex fills far less of a model's window than the model has elsewhere.
   const contextWindow = set?.contextWindow ?? own.contextWindow ?? (provider === CODEX ? undefined : borrowed.contextWindow);
   const maxOutput = set?.maxOutput ?? own.maxOutput ?? borrowed.maxOutput;
   const thinking = set?.thinking ?? own.thinking ?? borrowed.thinking;
-  const images = own.images ?? borrowed.images;
+  // OpenAI's list says nothing of it, and every model on the plan takes them. OpenRouter may not have a new one yet.
+  const images = own.images ?? borrowed.images ?? (provider === CHATGPT ? true : undefined);
   const name = own.name ?? (isProgram(provider) ? undefined : borrowed.name);
   return {
     id: `${provider}/${listed.id}`,
@@ -251,23 +254,28 @@ export interface CatalogueOptions {
   readonly signal?: AbortSignal;
 }
 
-/** The models of a program on this computer, or what to do to have them; nothing where it isn't installed. */
-async function programModels(config: MittConfig, id: ProgramId, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels | undefined> {
-  const { state, help } = await PROGRAMS[id].signIn(config);
-  if (state === "ready") return providerModels(config, id, reference, options);
-  if (state === "missing" && !options.provider && programOf(config.model ?? "") !== id) return undefined;
-  return { provider: id, name: providers[id]!.name, models: [], ...(help ? { problem: help } : {}) };
+/** The models of a plan the person has, or what to do to have them; nothing where they have nothing to do with it. */
+async function planModels(config: MittConfig, id: PlanProvider, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels | undefined> {
+  const plan = PLANS[id];
+  const signIn = await plan.signIn(config);
+  if (signIn.state === "ready") return providerModels(config, id, reference, options);
+  if (!options.provider && !config.model?.startsWith(`${id}/`) && !(await plan.isKnown(signIn))) return undefined;
+  return { provider: id, name: providers[id]!.name, models: [], problem: signIn.help! };
 }
+
+/** Where a provider's list is kept. What ChatGPT offers is for one account, and another may be used next. */
+const listName = async (id: string): Promise<string> => (id === CHATGPT ? `${id}-${createHash("sha256").update((await activeAccount()) ?? "").digest("hex").slice(0, 16)}` : id);
 
 /** One provider's models, from its cached list while it is fresh. */
 async function providerModels(config: MittConfig, id: string, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels> {
   const def = providers[id]!;
-  const cached = await readCache(id);
+  const name = await listName(id);
+  const cached = await readCache(name);
   let list = cached;
   let problem: string | undefined;
   if (options.refresh || !fresh(cached)) {
     try {
-      list = await writeCache(id, await fetchProviderList(config, def, options.signal));
+      list = await writeCache(name, await fetchProviderList(config, def, options.signal));
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -278,8 +286,8 @@ async function providerModels(config: MittConfig, id: string, reference: Readonl
   const named = [config.model, ...Object.values(config.tiers ?? {}).map(({ model }) => model), config.abilities?.vision?.model];
   for (const chosen of new Set(named.flatMap((model) => (model?.startsWith(`${id}/`) ? [model.slice(id.length + 1)] : []))))
     if (!models.some((model) => model.model === chosen)) models.unshift(modelOf(config, id, { id: chosen }, reference));
-  // A program's come in an order of their own, the ones it recommends first.
-  if (!isProgram(id)) models.sort((a, b) => a.model.localeCompare(b.model));
+  // Those of a plan come in an order of their own, the ones it recommends first.
+  if (!isOnPlan(id)) models.sort((a, b) => a.model.localeCompare(b.model));
   return {
     provider: id,
     name: def.name,
@@ -294,7 +302,7 @@ export async function modelCatalogue(config: MittConfig, options: CatalogueOptio
   const asked = Object.keys(providers).filter((id) => (options.provider ? id === options.provider : true));
   const reference = await openRouterReference(options.refresh ?? false, options.signal);
   const lists = await Promise.all(asked.map((id) => {
-    if (isProgram(id)) return programModels(config, id, reference, options);
+    if (isOnPlan(id)) return planModels(config, id, reference, options);
     return usableProvider(providers[id]!, config.providers?.[id]) ? providerModels(config, id, reference, options) : undefined;
   }));
   return lists.filter((list) => list !== undefined);
@@ -309,7 +317,7 @@ export async function modelInfo(config: MittConfig, provider: string, model: str
     const def = providers[provider];
     if (!def) return modelOf(config, provider, { id: model }, []);
     const reference = await openRouterReference(false, signal);
-    if (provider === "openrouter" || isProgram(provider)) {
+    if (provider === "openrouter" || isOnPlan(provider)) {
       const listed = (await providerModels(config, provider, reference, { ...(signal ? { signal } : {}) })).models.find((entry) => entry.model === model);
       if (listed) return listed;
     }

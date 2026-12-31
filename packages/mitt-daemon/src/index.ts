@@ -6,7 +6,7 @@ export { THREAD_NEWS, type ApprovalNote, type ThreadNews, type ThreadState, type
 export { InvalidRequestError, NotFoundError, ReservedError } from "./errors.js";
 export type { Folder, FolderListing } from "./folders.js";
 export { instanceIdFor, trustedKeys, type ThreadWorkspace, type TrustState } from "./instances.js";
-export { DaemonRunningError, isAlive } from "./lock.js";
+export { DaemonRunningError, isAlive, oneAtATime } from "./lock.js";
 export { mediaTypeOf, readHead, sniffImage, type ImageInfo, type ImageType } from "./media.js";
 export { daemonPaths, readInfo, replacePrivate, type DaemonInfo, type DaemonPaths } from "./state.js";
 export { Records } from "./records.js";

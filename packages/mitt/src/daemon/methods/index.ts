@@ -1,4 +1,5 @@
 import type { AppMethod } from "mitt-daemon";
+import { chatGptMethods } from "./chatgpt.js";
 import { configMethods } from "./config.js";
 import { kitsMethods } from "./kits.js";
 import { mcpMethods } from "./mcp.js";
@@ -16,6 +17,7 @@ import { voiceMethods } from "./voice.js";
 /** Mitt's own API, for its clients: `POST /daemon/app/<name>`. */
 export const mittMethods: Readonly<Record<string, AppMethod>> = {
   ...configMethods,
+  ...chatGptMethods,
   ...modelsMethods,
   ...sessionMethods,
   ...resultsMethods,

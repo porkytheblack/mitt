@@ -3,7 +3,7 @@ import { aboutTier, tierNames } from "../project/model-roles.js";
 import { modelInfo } from "./catalogue.js";
 import { formatCost } from "./cost.js";
 import { chooseModel } from "./index.js";
-import { isReady, planOf } from "./programs.js";
+import { planOf, signInProblem } from "./plans.js";
 
 /** A model the person's own agent can hand work to, as it chooses one. */
 export interface KnownTier {
@@ -25,7 +25,7 @@ export async function knownTiers(config: MittConfig, signal?: AbortSignal): Prom
     const { model: id, thinking } = config.tiers![name]!;
     try {
       const { provider, model } = chooseModel(config, id);
-      if (!(await isReady(config, provider))) return undefined;
+      if (await signInProblem(config, id)) return undefined;
       const { pricing, contextWindow, images } = await modelInfo(config, provider, model, signal);
       return { name, model: id, ...(thinking ? { thinking } : {}), about: aboutTier(name, config.tiers), ...(pricing ? { pricing } : {}), ...(contextWindow ? { contextWindow } : {}), ...(images === undefined ? {} : { images }) };
     } catch {
@@ -37,7 +37,7 @@ export async function knownTiers(config: MittConfig, signal?: AbortSignal): Prom
 
 /** What a tier costs, in words: `$0.30 in and $2.50 out per million tokens`. */
 export function priceOf({ model, pricing }: Pick<KnownTier, "model" | "pricing">): string {
-  const plan = planOf(model);
+  const { plan } = planOf(model) ?? {};
   if (plan) return `on your user's ${plan}, which has limits and no price by the token`;
   if (!pricing) return "price not known";
   return pricing.input || pricing.output ? `${formatCost(pricing.input)} in and ${formatCost(pricing.output)} out per million tokens` : "free";

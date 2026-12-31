@@ -1,12 +1,11 @@
-import { randomBytes } from "node:crypto";
 import { discoverOAuthServerInfo, exchangeAuthorization, extractWWWAuthenticateParams, registerClient, startAuthorization, type OAuthServerInfo } from "@modelcontextprotocol/sdk/client/auth.js";
 import { InvalidClientError, OAuthError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import { checkResourceAllowed, resourceUrlFromServerUrl } from "@modelcontextprotocol/sdk/shared/auth-utils.js";
 import type { OAuthClientInformationMixed } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { LATEST_PROTOCOL_VERSION } from "@modelcontextprotocol/sdk/types.js";
-import { InvalidRequestError, NotFoundError } from "../../errors.js";
+import { InvalidRequestError } from "../../errors.js";
+import { BrowserSignIns, codeIn, wordsOf, type SignInNow } from "../../sign-in/index.js";
 import type { Accounts, Grant, McpAccount } from "./accounts.js";
-import { Landing, type Landed } from "./landing.js";
 import { isSafe, oauthFetch } from "./oauth-fetch.js";
 
 /** An app of the person's own that a service knows, for one that lets no other sign in. */
@@ -34,26 +33,7 @@ export type SignInStart =
   | { readonly needsClient: true; readonly redirectUrl: string; readonly problem: string };
 
 /** How a sign-in stands. */
-export type SignInState =
-  | { readonly state: "waiting" }
-  | { readonly state: "done"; readonly account: McpAccount }
-  | { readonly state: "failed"; readonly problem: string };
-
-interface Pending {
-  readonly id: string;
-  /** What the service gives back with the browser, so that nobody else's answer is taken. */
-  readonly secret: string;
-  readonly request: SignInRequest;
-  readonly redirectUrl: string;
-  readonly verifier: string;
-  readonly grant: Omit<Grant, "tokens">;
-  now: SignInState;
-  /** Set while its answer is being taken, which can be done once. */
-  taking?: Promise<SignInState>;
-  readonly settled: Promise<void>;
-  readonly settle: () => void;
-  readonly timer: NodeJS.Timeout;
-}
+export type SignInState = SignInNow<{ readonly account: McpAccount }>;
 
 export interface SignInOptions {
   readonly accounts: Accounts;
@@ -67,24 +47,25 @@ export interface SignInOptions {
   readonly onSignedIn: (account: McpAccount) => Promise<void>;
 }
 
+/** The service takes no app it doesn't know, and this one it doesn't. */
+class UnknownAppError extends Error {}
+
 /**
  * Signs people in to MCP servers in their browser, as the MCP specification
  * has it: OAuth with PKCE, where the server says who gives out its tokens.
  */
 export class SignIns {
-  private readonly pending = new Map<string, Pending>();
-  private readonly landing: Landing;
-  /** Sign-ins that are being begun, which the page must be there for. */
-  private beginning = 0;
+  private readonly browser: BrowserSignIns<{ readonly account: McpAccount }>;
 
   constructor(private readonly options: SignInOptions) {
-    this.landing = new Landing(options.port, this.landed);
+    const { clientName: appName, port, openMs } = options;
+    this.browser = new BrowserSignIns({ appName, landing: { port }, openMs });
   }
 
   /** Finds out how the server wants it done, and where the person signs in. */
   async start(request: SignInRequest, signal: AbortSignal): Promise<SignInStart> {
-    const { accounts, clientName, openMs } = this.options;
-    const { url, client: own } = request;
+    const { accounts, clientName } = this.options;
+    const { name, url, client: own, returnTo } = request;
     accounts.nameFor(url, request.as, request.account);
     if (request.account !== undefined && accounts.get(request.account).url !== new URL(url).href) throw new InvalidRequestError("That account is for another server.");
 
@@ -92,160 +73,78 @@ export class SignIns {
     const challenge = await challengeOf(url, signal);
     const info = await discoverOAuthServerInfo(url, { ...(challenge.resourceMetadataUrl ? { resourceMetadataUrl: challenge.resourceMetadataUrl } : {}), fetchFn: ask });
     const { authorizationServerUrl: issuer, authorizationServerMetadata: metadata } = info;
-    if (!metadata) throw new InvalidRequestError(`${request.name} doesn't say how to sign in to it. If it takes a key, that goes with its address.`);
+    if (!metadata) throw new InvalidRequestError(`${name} doesn't say how to sign in to it. If it takes a key, that goes with its address.`);
     const scope = scopeOf(info, challenge.scope);
     const resource = resourceOf(url, info);
 
-    if (!own && !metadata.registration_endpoint) return this.needsClient(`${request.name} only lets apps sign in that it knows.`);
-    this.beginning++;
+    if (!own && !metadata.registration_endpoint) return this.needsClient(`${name} only lets apps sign in that it knows.`);
     try {
-      const redirectUrl = await this.landing.open(own !== undefined);
-      let client: OAuthClientInformationMixed;
-      try {
-        client = own ? { client_id: own.clientId, ...(own.clientSecret ? { client_secret: own.clientSecret } : {}) } : await registerClient(issuer, {
-          metadata,
-          clientMetadata: { client_name: clientName, redirect_uris: [redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: authMethod(metadata) },
-          scope,
-          fetchFn: ask,
-        });
-      } catch (error) {
-        // One that is down can't be told from one that refuses, so its own words go along.
-        return this.needsClient(`${request.name} wouldn't take this app: ${wordsOf(error)}`);
-      }
-      const secret = randomBytes(32).toString("base64url");
-      const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, { metadata, clientInformation: client, redirectUrl, scope, state: secret, resource });
-      if (!isSafe(authorizationUrl, url)) throw new Error(`${request.name} names a page to sign in at that isn't safe to open.`);
-
-      const id = randomBytes(9).toString("base64url");
-      let settle = () => {};
-      const settled = new Promise<void>((resolve) => (settle = resolve));
-      const timer = setTimeout(() => this.drop(id), openMs);
-      timer.unref();
-      this.pending.set(id, { id, secret, request, redirectUrl, verifier: codeVerifier, grant: { issuer, metadata, client, ...(resource ? { resource: resource.href } : {}) }, now: { state: "waiting" }, settled, settle, timer });
-      return { id, url: authorizationUrl.href };
-    } finally {
-      this.beginning--;
-      await this.rest();
-    }
-  }
-
-  /** How it stands, once that has changed or `waitMs` have passed. */
-  async state(id: string, waitMs: number, signal: AbortSignal): Promise<SignInState> {
-    const pending = this.find(id);
-    if (pending.now.state === "waiting" && waitMs > 0) {
-      let timer: NodeJS.Timeout | undefined;
-      const enough = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, waitMs);
-        signal.addEventListener("abort", () => resolve(), { once: true });
+      return await this.browser.begin({ name, returnTo, exact: own !== undefined }, async ({ redirectUrl, secret }) => {
+        const client: OAuthClientInformationMixed = own
+          ? { client_id: own.clientId, ...(own.clientSecret ? { client_secret: own.clientSecret } : {}) }
+          : await registerClient(issuer, {
+              metadata,
+              clientMetadata: { client_name: clientName, redirect_uris: [redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: authMethod(metadata) },
+              scope,
+              fetchFn: ask,
+            }).catch((error: unknown) => {
+              // One that is down can't be told from one that refuses, so its own words go along.
+              throw new UnknownAppError(`${name} wouldn't take this app: ${wordsOf(error)}`);
+            });
+        const { authorizationUrl, codeVerifier } = await startAuthorization(issuer, { metadata, clientInformation: client, redirectUrl, scope, state: secret, resource });
+        if (!isSafe(authorizationUrl, url)) throw new Error(`${name} names a page to sign in at that isn't safe to open.`);
+        const grant = { issuer, metadata, client, ...(resource ? { resource: resource.href } : {}) };
+        return { url: authorizationUrl.href, take: async (answer) => ({ account: await this.exchange(request, grant, { verifier: codeVerifier, redirectUrl }, answer) }) };
       });
-      await Promise.race([pending.settled, enough]);
-      clearTimeout(timer);
+    } catch (error) {
+      if (error instanceof UnknownAppError) return this.needsClient(error.message);
+      throw error;
     }
-    return pending.now;
   }
 
-  /** For somebody whose browser is on another computer, where the page they are sent back to isn't: they give its address. */
-  async finish(id: string, address: string): Promise<SignInState> {
-    const pending = this.find(id);
-    const answer = URL.canParse(address.trim()) ? new URL(address.trim()).searchParams : undefined;
-    if (!answer?.has("state")) throw new InvalidRequestError("That isn't the address you were sent to at the end. It starts with http://localhost and has a code in it.");
-    if (answer.get("state") !== pending.secret) throw new InvalidRequestError("That address is of another sign-in. Use the one you were sent to just now.");
-    return this.take(pending, answer);
+  state(id: string, waitMs: number, signal: AbortSignal): Promise<SignInState> {
+    return this.browser.state(id, waitMs, signal);
   }
 
-  async cancel(id: string): Promise<void> {
-    this.drop(id);
-    await this.rest();
+  finish(id: string, address: string): Promise<SignInState> {
+    return this.browser.finish(id, address);
   }
 
-  async stop(): Promise<void> {
-    for (const id of [...this.pending.keys()]) this.drop(id);
-    await this.landing.close();
+  cancel(id: string): Promise<void> {
+    return this.browser.cancel(id);
+  }
+
+  stop(): Promise<void> {
+    return this.browser.stop();
   }
 
   private needsClient(problem: string): SignInStart {
-    return { needsClient: true, redirectUrl: this.landing.usual, problem };
+    return { needsClient: true, redirectUrl: this.browser.usualRedirect, problem };
   }
 
-  /** The browser came back from a service. */
-  private readonly landed: Landed = async (answer) => {
-    const pending = [...this.pending.values()].find(({ secret }) => secret === answer.get("state"));
-    if (!pending) return { ok: false, title: "This sign-in is over", text: "It was finished, stopped or left for too long. Go back and start again." };
-    const { name, returnTo: back } = pending.request;
-    const now = await this.take(pending, answer);
-    return now.state === "done"
-      ? { ok: true, title: `You're signed in to ${name}`, text: back ? `Taking you back to ${this.options.clientName}…` : "You can close this page.", back }
-      : { ok: false, title: `You aren't signed in to ${name}`, text: now.state === "failed" ? now.problem : "Go back and try again.", back };
-  };
-
-  /** Takes a service's answer: the code it gives is good for one use. */
-  private take(pending: Pending, answer: URLSearchParams): Promise<SignInState> {
-    return (pending.taking ??= (async () => {
-      try {
-        pending.now = { state: "done", account: await this.exchange(pending, answer) };
-      } catch (error) {
-        const { name } = pending.request;
-        pending.now = { state: "failed", problem: error instanceof InvalidClientError ? `${name} doesn't know this app, or its secret isn't right.` : error instanceof OAuthError ? `${name} refused: ${wordsOf(error)}` : wordsOf(error) };
-      }
-      pending.settle();
-      // Not before the page that this is the answer to has been sent.
-      setImmediate(() => void this.rest());
-      return pending.now;
-    })());
-  }
-
-  private async exchange({ request, grant, verifier, redirectUrl }: Pending, answer: URLSearchParams): Promise<McpAccount> {
+  /** Has the code in a service's answer changed for tokens, and keeps who they are for. */
+  private async exchange(request: SignInRequest, grant: Omit<Grant, "tokens">, { verifier, redirectUrl }: { readonly verifier: string; readonly redirectUrl: string }, answer: URLSearchParams): Promise<McpAccount> {
     const { accounts, onSignedIn } = this.options;
     const { issuer, metadata, client, resource } = grant;
-    const from = answer.get("iss");
-    // Who sent the browser back must be who it was sent to (RFC 9207).
-    if (from !== null && metadata && from !== metadata.issuer) throw new Error("The answer came from somewhere else than you were sent to.");
-    if (answer.has("error")) throw new Error(answer.get("error") === "access_denied" ? "You didn't allow it there." : `It was refused there: ${answer.get("error_description") ?? answer.get("error")}`);
-    const code = answer.get("code");
-    if (!code) throw new Error("The service sent no code back.");
+    const { url, account, name } = request;
     const tokens = await exchangeAuthorization(issuer, {
       metadata,
       clientInformation: client,
-      authorizationCode: code,
+      authorizationCode: codeIn(answer, metadata?.issuer),
       codeVerifier: verifier,
       redirectUri: redirectUrl,
       ...(resource ? { resource: new URL(resource) } : {}),
-      fetchFn: oauthFetch(request.url),
+      fetchFn: oauthFetch(url),
+    }).catch((error: unknown) => {
+      throw error instanceof InvalidClientError ? new Error(`${name} doesn't know this app, or its secret isn't right.`) : error instanceof OAuthError ? new Error(`${name} refused: ${wordsOf(error)}`) : error;
     });
-    const { url, account } = request;
     // Another sign-in may have taken the name since.
-    const name = accounts.nameFor(url, request.as, account);
-    const signedIn = account === undefined ? await accounts.add(url, name, { ...grant, tokens }) : await accounts.signedInAgain(account, name, { ...grant, tokens });
+    const called = accounts.nameFor(url, request.as, account);
+    const signedIn = account === undefined ? await accounts.add(url, called, { ...grant, tokens }) : await accounts.signedInAgain(account, called, { ...grant, tokens });
     await onSignedIn(signedIn);
     return signedIn;
   }
-
-  private find(id: string): Pending {
-    const pending = this.pending.get(id);
-    if (!pending) throw new NotFoundError("That sign-in is over. Start it again.");
-    return pending;
-  }
-
-  private drop(id: string): void {
-    const pending = this.pending.get(id);
-    if (!pending) return;
-    this.pending.delete(id);
-    clearTimeout(pending.timer);
-    pending.settle();
-    void this.rest();
-  }
-
-  /** Closes the page on this computer when nobody is on the way to it. */
-  private async rest(): Promise<void> {
-    if (!this.beginning && ![...this.pending.values()].some(({ now }) => now.state === "waiting")) await this.landing.close();
-  }
 }
-
-const wordsOf = (error: unknown): string => {
-  const { message } = error instanceof Error ? error : new Error(String(error));
-  const text = message.replace(/\s+/g, " ").trim() || (error as Error).name;
-  return text.length > 300 ? `${text.slice(0, 300)}…` : text;
-};
 
 /** What the server says to somebody it doesn't know: where to read who gives out its tokens, and what to ask for. */
 async function challengeOf(url: string, signal: AbortSignal): Promise<{ resourceMetadataUrl?: URL; scope?: string }> {
