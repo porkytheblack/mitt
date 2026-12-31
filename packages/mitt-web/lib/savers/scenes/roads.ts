@@ -246,7 +246,7 @@ export class Road {
 export const FAR = { wide: 160, tall: 96 } as const;
 
 /** A piece of what stands on the horizon. It goes on from the piece before it. */
-export function farPiece(index: number, { far, ridge: [light, body, shade] }: Country, seed: number): Field {
+export function farPiece(index: number, { far, ridge: [light, body, shade] }: Pick<Country, "far" | "ridge">, seed: number): Field {
   return picture(FAR.wide, FAR.tall, (field) => {
     const foot = FAR.tall - 1;
     const fall = (x: number, top: number, colour: Paint) => field.rect(x, Math.round(top), 1, foot - Math.round(top) + 1, colour);

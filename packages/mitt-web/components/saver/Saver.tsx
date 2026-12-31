@@ -383,7 +383,7 @@ export function Saver({
           <button type="button" className="icon-button" onClick={() => turn(1)} title="Another scene (→)" aria-label="The next scene">
             <Icon name="forward" />
           </button>
-          <button type="button" className="icon-button" onClick={() => play(!music)} aria-pressed={music} title={music ? "Quiet (M)" : "Music (M)"} aria-label="Music">
+          <button type="button" className="icon-button" onClick={() => play(!music)} aria-pressed={music} title={music ? "Quiet (M)" : "Sound (M)"} aria-label="Sound">
             <Icon name={music ? "sound" : "mute"} />
           </button>
           <button type="button" className="button small" onClick={leave}>

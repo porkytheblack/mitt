@@ -9,6 +9,8 @@ import { kindAt, Pieces } from "../lib/savers/pieces";
 import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
 import type { Moment, Show, Size } from "../lib/savers/scene";
 import { FAR } from "../lib/savers/scenes/aloft";
+import { SPOTS } from "../lib/savers/scenes/bar";
+import { CAFE } from "../lib/savers/scenes/cafe";
 import { FLIGHT } from "../lib/savers/scenes/flight";
 import { Ground, LAND, LANDS } from "../lib/savers/scenes/ground";
 import { isTime } from "../lib/savers/use-saver";
@@ -142,7 +144,7 @@ for (const saver of SAVERS) {
 
 test("one gets out of a seat to travel, and sits in it again as before", () => {
   const seats = SAVERS.filter((saver) => saver.begin(DESK, MITT, 1).seat);
-  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight"]);
+  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "cafe"]);
   for (const saver of seats) for (const size of [DESK, PHONE]) {
     const show = saver.begin(size, MITT, 4);
     play(show, 12);
@@ -186,6 +188,56 @@ test("the land is the same from wherever one comes, and one land goes over into 
     assert.equal(one.ink[place], two.ink[place]);
     assert.notEqual(one.ink[place], 0);
   }
+});
+
+test("whoever comes into the café gets what they asked for, and all goes back to its place", () => {
+  interface Visitor {
+    readonly want: string;
+    readonly state: string;
+    readonly since: number;
+  }
+  const show = CAFE.begin(DESK, MITT, 5);
+  const bar = show as unknown as { readonly visitors: ReadonlyArray<Visitor>; readonly town: number; readonly job: unknown[]; readonly step: unknown; readonly cup: unknown; readonly tools: object; readonly pause: unknown } & Readonly<Record<"jug" | "kettle" | "sieve", { readonly at: unknown }>>;
+  const [got, towns] = [new Map<string, number>(), new Set<number>()];
+  const waits = new Set<Visitor>();
+  let idle = 0;
+  play(show, 2_400, {
+    dt: 0.1,
+    each: (t) => {
+      towns.add(bar.town);
+      for (const visitor of bar.visitors) {
+        if (visitor.state === "wait") waits.add(visitor);
+        if (visitor.state === "take" && waits.delete(visitor)) got.set(visitor.want, (got.get(visitor.want) ?? 0) + 1);
+        assert.ok(visitor.state !== "wait" || visitor.since < 75, `one waits for ${visitor.want} at ${t.toFixed(1)}`);
+      }
+      if (bar.step || bar.job.length || bar.pause) return;
+      idle++;
+      assert.deepEqual([bar.jug.at, bar.kettle.at], [SPOTS.jug, SPOTS.kettle], `at ${t.toFixed(1)}`);
+      assert.deepEqual(bar.tools, {});
+    },
+  });
+  assert.ok(waits.size <= 1);
+  assert.ok(idle > 20);
+  assert.deepEqual([...got.keys()].sort(), ["cake", "cocoa", "espresso", "iced", "latte", "matcha", "tea"]);
+  assert.ok([...got.values()].reduce((sum, count) => sum + count, 0) > 40, JSON.stringify([...got]));
+  assert.ok(towns.size > 4);
+});
+
+test("the one behind the bar waits with the cup in hand while it is called away, and then goes on", () => {
+  const show = CAFE.begin(DESK, MITT, 5);
+  const bar = show as unknown as { readonly step: { readonly share: number; readonly of: unknown } | undefined; readonly gone: number };
+  const field = new Field(DESK.width, DESK.height);
+  let t = 0;
+  const go = (seconds: number, away: boolean) => play(show, seconds, { dt: 0.05, from: t, each: (now) => ((t = now), show.paint(field, away)) });
+  while (!bar.step && t < 60) go(0.5, false);
+  assert.ok(bar.step);
+  go(1, true);
+  const before = { ...bar.step };
+  assert.equal(bar.gone, 1);
+  go(5, true);
+  assert.deepEqual({ ...bar.step }, before);
+  go(8, false);
+  assert.notDeepEqual({ ...bar.step }, before);
 });
 
 describe("which one is on", () => {

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { drumsOf, stringOf } from "../lib/sound/drums";
+import { FOLEY, foleyOf, kindsOf } from "../lib/sound/foley";
 import { MANNERS } from "../lib/sound/sound";
+import { speechOf, VOICE_RATE } from "../lib/sound/talk";
 import { chordOn, Composer, type Bar } from "../lib/sound/tunes";
 
 const HOUR = 1_200;
@@ -122,4 +124,36 @@ test("the drums are made of numbers, and none is too loud", () => {
     const peak = samples.reduce((most: number, sample: number) => Math.max(most, Math.abs(sample)), 0);
     assert.ok(peak > 0.05 && peak <= 1.001, `${drum}: ${peak}`);
   }
+});
+
+const loudest = (samples: Float32Array): number => samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+
+test("everything there is to be heard at work can be made, a little at a time, and none is too loud", () => {
+  for (const noise of FOLEY) for (let kind = 0; kind < kindsOf(noise); kind++) {
+    const whole = foleyOf(noise, kind).more()!;
+    assert.ok(whole.every(Number.isFinite), noise);
+    assert.ok(loudest(whole) > 0.3 && loudest(whole) <= 1, `${noise}: ${loudest(whole)}`);
+    // It ends in silence, and not with a click.
+    if (noise !== "shower") assert.ok(Math.abs(whole.at(-1)!) < 0.02, `${noise} breaks off`);
+    const making = foleyOf(noise, kind);
+    let bit: Float32Array | undefined;
+    while (!(bit = making.more(5_000)));
+    assert.deepEqual(bit, whole);
+  }
+});
+
+test("people talk in syllables, some higher than others, and never say the same", () => {
+  const said = new Set<string>();
+  for (let seed = 0; seed < 24; seed++) {
+    const speech = speechOf(seed, 0.8 + (seed % 5) * 0.15);
+    assert.ok(speech.every(Number.isFinite) && loudest(speech) <= 1);
+    // How loud it is, forty times a second: it comes and goes a few times in each of them.
+    const step = VOICE_RATE / 40;
+    const swell = Array.from({ length: Math.floor(speech.length / step) }, (_, at) => Math.sqrt(speech.slice(at * step, (at + 1) * step).reduce((sum, value) => sum + value * value, 0) / step));
+    const mean = swell.reduce((sum, value) => sum + value, 0) / swell.length;
+    const times = swell.filter((value, at) => at > 0 && value > mean !== swell[at - 1]! > mean).length / 2 / (speech.length / VOICE_RATE);
+    assert.ok(times > 1.2 && times < 9, `${seed}: ${times.toFixed(1)} a second`);
+    said.add(speech.slice(2_000, 2_020).join());
+  }
+  assert.equal(said.size, 24);
 });
