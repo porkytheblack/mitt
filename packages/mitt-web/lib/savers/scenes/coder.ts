@@ -250,7 +250,7 @@ class Coder extends Worker<"bit" | "heart" | "letter"> {
         }
         const at = share * total;
         const done = Math.min(text.length, pad + Math.floor(at));
-        if (done > this.typed || (was === 0 && !text)) this.strike(text[done - 1] ?? "\n", 0.34 + hash(done, this.count) * 0.22);
+        if (done > this.typed || (was === 0 && !text)) this.strike(text[done - 1] ?? "\n", 0.5 + hash(done, this.count) * 0.3);
         this.typed = done;
         this.fingers(text, done, at % 1);
         if (share >= 1) this.typed = 99;
