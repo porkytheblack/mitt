@@ -11,6 +11,8 @@ export interface Step {
   readonly status?: number;
   /** What it says with a status; a 400 is a request it won't take. */
   readonly says?: string;
+  /** What OpenAI calls the error. */
+  readonly code?: string;
   /** Ends the connection after the words. */
   readonly cut?: boolean;
 }

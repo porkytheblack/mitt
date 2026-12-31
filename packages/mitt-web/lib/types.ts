@@ -107,8 +107,8 @@ export interface ProviderView {
   readonly region?: string;
   /** Its models make pictures, video or sound and don't chat: none can be the main one. */
   readonly media?: true;
-  /** Claude Code's alone: it is used as the person is signed in to it on the daemon's computer, or `help` says what to do there. */
-  readonly signIn?: { readonly state: "ready" | "signed-out" | "missing"; readonly help?: string };
+  /** Of Claude Code and Codex alone: each is used as the person is signed in to it on the daemon's computer, or `help` says what to do there. */
+  readonly signIn?: { readonly state: "ready" | "signed-out" | "outdated" | "missing"; readonly help?: string };
 }
 
 /** One of the models that the person's own agent chooses from when it hands work out. */

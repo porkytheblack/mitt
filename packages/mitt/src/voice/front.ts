@@ -1,5 +1,5 @@
 import { chooseModel } from "../models/index.js";
-import { CLAUDE_CODE } from "../models/providers.js";
+import { isProgram, programOf, providers, type ProgramId } from "../models/providers.js";
 import type { MittConfig, Thinking } from "../project/config.js";
 
 /**
@@ -25,7 +25,7 @@ const QUICK: ReadonlyArray<readonly [provider: string, model: string]> = [
   ["vercel", "google/gemini-3.6-flash"],
 ];
 
-const TURNS_OF_ITS_OWN = "Claude Code works in turns of its own, which take too long to begin for a conversation. A call needs a model with a key.";
+const turnsOfItsOwn = (id: ProgramId): string => `${providers[id]!.name} works in turns of its own, which take too long to begin for a conversation. A call needs a model with a key.`;
 
 export function frontOf(config: MittConfig): Front {
   const { model, thinking } = config.tiers?.light ?? {};
@@ -34,13 +34,15 @@ export function frontOf(config: MittConfig): Front {
   if (wanted !== undefined && !wrong) return { model: wanted };
   // Nobody set the tier for calls, so what is wrong with it is no problem of theirs.
   const found = model && !whyNot(config, model) ? { model, ...(thinking ? { thinking } : {}) } : quickOne(config);
-  const problem = wrong ?? (found ? undefined : onlyClaudeCode(config) ? TURNS_OF_ITS_OWN : "A call needs a quick model to think with. Add a provider's key, such as Gemini's or OpenAI's.");
+  const program = programOf(config.model ?? "");
+  const problem = wrong ?? (found ? undefined : program ? turnsOfItsOwn(program) : "A call needs a quick model to think with. Add a provider's key, such as Gemini's or OpenAI's.");
   return { ...found, ...(problem ? { problem } : {}) };
 }
 
 function whyNot(config: MittConfig, model: string): string | undefined {
   try {
-    return chooseModel(config, model).provider === CLAUDE_CODE ? TURNS_OF_ITS_OWN : undefined;
+    const { provider } = chooseModel(config, model);
+    return isProgram(provider) ? turnsOfItsOwn(provider) : undefined;
   } catch (error) {
     return error instanceof Error ? error.message : String(error);
   }
@@ -54,5 +56,3 @@ function quickOne(config: MittConfig): Pick<Front, "model"> | undefined {
   const { provider, model } = chooseModel(config, named);
   return model ? { model: `${provider}/${model}` } : undefined;
 }
-
-const onlyClaudeCode = ({ model }: MittConfig): boolean => model?.startsWith(`${CLAUDE_CODE}/`) ?? false;

@@ -1,11 +1,12 @@
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { MemoryStore, markRetriedByTransport, type IGloveRunnable, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
+import { MemoryStore, markRetriedByTransport, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
 import { ClaudeAgentAdapter, type ClaudeAgentAdapterOptions, type ClaudeAgentSessionStore } from "glove-claude-agent";
 import type { MittConfig, Thinking } from "../../project/config.js";
-import { PatientModel, type Patience } from "../patience.js";
+import { tokensToRead } from "../long-history.js";
+import type { Patience } from "../patience.js";
+import { wholeTurn } from "../whole-turns.js";
 import { CLAUDE_CODE_HELP, claudeCodeEnv, findClaudeCode } from "./here.js";
-import { isTooLong, shorterThan, tokensToRead, withShortTexts } from "./long-history.js";
 
 /** The most steps in one turn. What ends one that goes nowhere is the run's time limit, and the person. */
 const MOST_STEPS = 1_000;
@@ -48,7 +49,7 @@ type Attached = Parameters<ClaudeAgentAdapter["attach"]>[0];
  * An agent's model that runs in Claude Code, with a whole turn to each
  * request: Claude Code goes from step to step itself, and has Mitt's tools
  * run by the agent it is attached to. It belongs to one agent and its
- * conversation (see `useClaudeCode`).
+ * conversation (see `useProgram`).
  */
 export class ClaudeCodeModel extends ClaudeAgentAdapter {
   private store: StoreAdapter | undefined;
@@ -87,65 +88,17 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
     if (tokens > ((await store.getContextTokens?.()) ?? 0)) await store.setContextTokens?.(tokens);
   }
 
-  /**
-   * One turn, however often it is cut off: the steps it took are in the
-   * agent's store, and the next try goes on from there. What Claude Code
-   * finds too long is sent again with the tools' long texts cut.
-   */
+  /** One turn, however often it is cut off (see `wholeTurn`). */
   override async prompt(request: PromptRequest, notify: NotifySubscribersFunction, signal?: AbortSignal): Promise<ModelPromptResult> {
-    const { store, turns } = this;
-    const { patience } = turns;
-    const messagesNow = async () => (await store?.getMessages()) ?? [];
-    const before = (await messagesNow()).length;
-    // What it wrote since its last step, which is in no store yet.
-    let unsaved = "";
-    let cuts = 0;
-    let why: unknown;
-    let most: number | undefined;
-    const hear: NotifySubscribersFunction = (type, data) => {
-      if (type === "text_delta") unsaved += (data as { text?: string }).text ?? "";
-      else if (type === "tool_use") unsaved = "";
-      return notify(type, data);
-    };
-    const turn: ModelAdapter = {
-      name: this.name,
-      setSystemPrompt: () => undefined,
-      prompt: async (_request, heard) => {
-        // Offline, Claude Code tries for minutes and says nothing: it isn't begun.
-        if (!(await patience.here.isConnected())) throw Object.assign(new Error("this computer is offline"), { code: "ENETDOWN" });
-        for (;;) {
-          if (unsaved) await notify("model_request_retry", writtenAgain(++cuts, unsaved, why));
-          unsaved = "";
-          const messages = [...request.messages, ...(await messagesNow()).slice(before)];
-          try {
-            const reply = await super.prompt({ ...request, messages: most ? withShortTexts(messages, most) : messages }, heard, signal);
-            // The session knows a shorter conversation than there is. Without it, the next turn begins with a summary.
-            if (most) await turns.session?.set(undefined);
-            return reply;
-          } catch (error) {
-            why = understood(error);
-            const shorter = isTooLong(error) ? shorterThan(most) : undefined;
-            if (!shorter) throw why;
-            most = shorter;
-          }
-        }
-      },
-    };
-    return new PatientModel(turn, patience, { wholeTurns: true }).prompt(request, hear, signal);
+    const { name, store, turns: { patience, session } } = this;
+    const { reply, shortened } = await wholeTurn({ name, store, patience, attempt: super.prompt.bind(this), understood, isTooLong }, request, notify, signal);
+    // The session knows a shorter conversation than there is. Without it, the next turn begins with a summary.
+    if (shortened) await session?.set(undefined);
+    return reply;
   }
 }
 
-/** What takes back words that were on their way when a turn was cut off, for they come again. */
-const writtenAgain = (attempt: number, text: string, why: unknown) => ({
-  // A turn is one request: named, it would take back every word of the turn.
-  request_id: "",
-  attempt,
-  max_retries: attempt,
-  delay_ms: 0,
-  error: why instanceof Error ? why.message : String(why),
-  discarded_text: text,
-  discarded_tool_calls: [],
-});
+const isTooLong = (error: unknown): boolean => error instanceof Error && /prompt is too long/i.test(error.message);
 
 /** One question to a model with no agent around it, such as whether a call is safe. It leaves no session behind. */
 export class ClaudeCodeAnswer implements ModelAdapter {
@@ -181,28 +134,6 @@ const nobody = (): Attached => ({
   getRuntimeContext: async () => [],
   runToolCall: async () => ({ status: "error", data: null, message: "There are no tools here." }),
 }) as unknown as Attached;
-
-/** Gives an agent whose model runs in Claude Code to that model, which has the agent run its tools. Any other agent is left as it is. */
-export function useClaudeCode(agent: IGloveRunnable): void {
-  if (agent.model instanceof ClaudeCodeModel) agent.model.attach(agent);
-}
-
-/** A subagent takes its parent's model, which in Claude Code is in the middle of the parent's turn: it gets another of the same. */
-export function inItsOwnClaudeCode<Context, Made extends IGloveRunnable, Subagent extends { factory(context: Context): Made | Promise<Made> }>(
-  subagent: Subagent & { factory(context: Context): Made | Promise<Made> },
-): Subagent {
-  return {
-    ...subagent,
-    async factory(context: Context) {
-      const agent = await subagent.factory(context);
-      if (agent.model instanceof ClaudeCodeModel) {
-        agent.setModel(agent.model.another());
-        useClaudeCode(agent);
-      }
-      return agent;
-    },
-  };
-}
 
 /**
  * Claude Code says what went wrong in a sentence. This gives it the shape a

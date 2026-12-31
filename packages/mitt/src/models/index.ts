@@ -3,9 +3,10 @@ import { createAdapter, type CreateAdapterOptions } from "glove-core/models/prov
 import { globalConfigPath, type MittConfig, type ProviderSettings, type Thinking } from "../project/config.js";
 import type { ModelInfo } from "./catalogue.js";
 import { ClaudeCodeAnswer } from "./claude-code/model.js";
+import { CodexAnswer } from "./codex/model.js";
 import { DemoModel } from "./demo-model.js";
 import { demoScript } from "./demo-scripts.js";
-import { CLAUDE_CODE, providers, type ProviderDef } from "./providers.js";
+import { CLAUDE_CODE, CODEX, isProgram, providers, type ProviderDef } from "./providers.js";
 
 /** Which providers Mitt tries, in order, when no model is configured; and its pick for each. */
 const PREFERRED: ReadonlyArray<readonly [provider: string, model: string]> = [
@@ -118,7 +119,7 @@ export interface ModelOptions {
 export function thinkingLevels(provider: string, info?: Pick<ModelInfo, "thinking">): Thinking[] {
   if (info?.thinking === false) return ["auto"];
   const format = providers[provider]?.format;
-  if (format === CLAUDE_CODE) return ["auto", "low", "medium", "high"];
+  if (isProgram(provider)) return ["auto", "low", "medium", "high"];
   // MiMo takes low, medium and high; at low it often doesn't think at all.
   if (format === "mimo") return ["auto", "low", "medium", "high"];
   // OpenRouter normalises `reasoning` across its upstreams, and can turn it off.
@@ -157,7 +158,9 @@ export function maxOutputOf(config: MittConfig, id: string, info?: ModelInfo): n
 export function mittModel(config: MittConfig, demo?: string, options: ModelOptions = {}): ModelAdapter {
   if (demo !== undefined) return new DemoModel("mitt", demoScript(demo));
   const { provider, model } = chooseModel(config, options.model ?? config.model);
-  if (provider === CLAUDE_CODE) return new ClaudeCodeAnswer(config, { model, thinking: options.quick ? "low" : options.thinking ?? config.thinking });
+  const thinking = options.quick ? "low" : options.thinking ?? config.thinking;
+  if (provider === CLAUDE_CODE) return new ClaudeCodeAnswer(config, { model, thinking });
+  if (provider === CODEX) return new CodexAnswer(config, { model, thinking });
   const def = providers[provider]!;
   const maxTokens = options.quick ? undefined : maxOutputOf(config, `${provider}/${model}`, options.info);
   const settings = config.providers?.[provider] ?? {};

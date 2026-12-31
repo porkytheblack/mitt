@@ -118,6 +118,18 @@ Claude Code only thinks: it works with Mitt's tools, under Mitt's permissions, a
 - Auto mode's reviewer asks the config's `"model"` too. `"auto": { "classifier": "claude-code/haiku" }` gives it a smaller one.
 - It can be a [tier](#tiers) and look at pictures for a [model that can't](#what-the-main-model-cant-do) as any other can, beside models from other providers. All your [profiles](#profiles) use the same sign-in.
 
+### Codex
+
+If you have OpenAI's [Codex](https://developers.openai.com/codex), Mitt can run on it in the same way: `"model": "codex/default"` is the model Codex would take itself, and the model picker lists the others you have there. It takes Codex 0.179 or later.
+
+Mitt uses Codex as you are signed in to it on that computer, with your ChatGPT plan or a key, and has no sign-in, key or endpoint for it. If it says that Codex isn't signed in, run `codex login` in a terminal. OpenAI's variables in the environment, such as `OPENAI_API_KEY`, are not passed on to it. `"providers": { "codex": { "executable": "/path/to/codex" } }` names the program if Mitt doesn't find it.
+
+Of [Claude Code's differences](#claude-code), these are Codex's too: it only thinks, with Mitt's tools and none of its own tools, instructions, hooks or MCP servers; a message you send meanwhile is read when the turn is through; what it uses has tokens and no cost here; auto mode's reviewer asks it unless `"auto"` names another; and it can be a [tier](#tiers) or look at pictures for another model. Others are its own:
+
+- Codex keeps no copy of the conversation. Each turn begins with Mitt's transcript, from its last summary on, so a long conversation reads more again than it would in Claude Code.
+- Codex uses less of a model's window than the model has elsewhere. Mitt goes by what Codex says of it, and summarises earlier work accordingly.
+- Mitt talks to it through `codex app-server`, in a way that OpenAI calls experimental. A later Codex may change that, and Mitt says so if it no longer gets a Codex without tools of its own.
+
 ### Changing the model, keys and endpoints
 
 You can edit the file by hand, or let Mitt do it. It keeps what it doesn't change as it was, refuses a change that would make the file invalid, and writes it readable only by you:
@@ -140,7 +152,7 @@ Mitt writes and speaks to you in your computer's language: on a Mac the first of
 
 ### Model lists
 
-`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code says itself which models you have. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code and Codex say themselves which models you have. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
 
 ```json
 {
@@ -154,7 +166,7 @@ Prices are US dollars per million tokens (`input`, `output`, and optionally `cac
 
 Each session can run on its own model and thinking level: `/model` and `/thinking` in the terminal, or the model chip under the message box on the web. Without a choice of its own a session follows the config's `"model"` and `"thinking"`. The choice is kept on the session in the daemon, and Mitt reads it at each run. The session's window, and so where it compacts, comes from its model's list entry.
 
-Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
+Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code and Codex `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
 
 A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
 
@@ -172,7 +184,7 @@ Work isn't all worth the same model. Under `"tiers"` you say which models [your 
 }
 ```
 
-It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`. One it can't call, for want of a key or a sign-in, it isn't told of. A model of [Claude Code's](#claude-code) has no price by the token: the agent is told that it is on your plan, which has limits.
+It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`. One it can't call, for want of a key or a sign-in, it isn't told of. A model of [Claude Code's](#claude-code) or [Codex's](#codex) has no price by the token: the agent is told that it is on your plan, which has limits.
 
 ```sh
 mitt config tier                                            # those there are
@@ -750,7 +762,7 @@ You can also call it. The phone in the conversation begins a call that knows wha
 }
 ```
 
-All of `"voice"` is optional. `use` says which service when several have a key. `voices` has a voice for each, by its name or id, and `speech` another speech model than the usual one. `model` is what thinks where the service only hears and speaks: by default your [tier](#tiers) `light`, or else a quick model that you have a key for. [Claude Code](#claude-code) takes too long to begin for that. A service is only asked at its own address: one behind a gateway of yours can't be used for calls.
+All of `"voice"` is optional. `use` says which service when several have a key. `voices` has a voice for each, by its name or id, and `speech` another speech model than the usual one. `model` is what thinks where the service only hears and speaks: by default your [tier](#tiers) `light`, or else a quick model that you have a key for. [Claude Code](#claude-code) and [Codex](#codex) take too long to begin for that. A service is only asked at its own address: one behind a gateway of yours can't be used for calls.
 
 - **Who you talk with is quick, and does little itself.** It answers from what it knows of you, looks at what your sessions are at, and searches the web if you have a [service](#searching-and-research) for that. What takes work it passes on to your agent, and goes on talking. What you said yourself goes along, so your agent can tell it from what the voice made of it, and asks you when the two don't match.
 - **What comes back is told at the next pause**, and is in the conversation in any case. So are the questions that need your yes: nothing is ever allowed by voice.

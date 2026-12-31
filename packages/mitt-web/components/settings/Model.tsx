@@ -37,20 +37,25 @@ function ChooseButton({ provider, inUse, onChoose }: RowProps) {
   );
 }
 
-/** Claude Code has no key and no address here: signing in is done in a terminal, with its own program. */
+const NOT_READY = { "signed-out": "Not signed in", outdated: "Too old", missing: "Not installed" } as const;
+
+/** Whose models such a program has. */
+const MAKER: Readonly<Record<string, string>> = { "claude-code": "Claude", codex: "OpenAI" };
+
+/** Claude Code and Codex have no key and no address here: signing in is done in a terminal, with their own programs. */
 function SignedInRow({ signIn: { state, help }, ...row }: RowProps & { signIn: NonNullable<ProviderView["signIn"]> }) {
-  const { name } = row.provider;
+  const { id, name } = row.provider;
   const ready = state === "ready";
   return (
     <li className="provider" data-set={ready ? "" : undefined}>
       <NameTile name={name} />
       <div className="set-text">
         <span className="set-label">{name}</span>
-        <span className="set-note">{row.inUse ? newSessionsUse(row.inUse) : ready ? "Claude's models, on your own sign-in" : help}</span>
+        <span className="set-note">{!ready ? help : row.inUse ? newSessionsUse(row.inUse) : `${MAKER[id] ?? name}'s models, on your own sign-in`}</span>
       </div>
       <span className="pill" data-tone={ready ? "ok" : undefined}>
         {ready ? <Icon name="check" /> : null}
-        {ready ? "Signed in" : state === "missing" ? "Not installed" : "Not signed in"}
+        {state === "ready" ? "Signed in" : NOT_READY[state]}
       </span>
       {ready ? <ChooseButton {...row} /> : null}
     </li>
@@ -130,13 +135,14 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
   const provider = config.providers.find(({ id }) => id === chosen)?.name ?? chosen;
   const model = modelNamed(config.chosen, lists);
   const main = config.chosen ? known.get(config.chosen) : undefined;
+  const signedIn = config.providers.filter((item) => item.signIn?.state === "ready").map(({ name }) => `${name}'s`);
   const rowOf = (item: ProviderView): RowProps => ({ provider: item, inUse: item.id === chosen ? model : undefined, onChoose: (button) => choose(item.id, button) });
   const about = config.chosen
     ? (config.problem ?? (config.model ? `from ${provider}` : `from ${provider}, the first provider with a key`))
     : config.providers.some((item) => item.keySet)
       ? config.problem
-      : config.providers.some((item) => item.signIn?.state === "ready")
-        ? "Choose one of Claude Code's models, or add a key to one of the providers below."
+      : signedIn.length
+        ? `Choose one of ${signedIn.join(" or ")} models, or add a key to one of the providers below.`
         : "Add a key to one of the providers below, or choose a model that runs on this computer.";
   const rows = (media: boolean) =>
     providers
@@ -158,7 +164,7 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
       </Group>
       {config.tiers ? <Tiers config={config} known={known} change={change} /> : null}
       {config.abilities ? <Abilities config={config} main={main} change={change} /> : null}
-      <Group title="Providers" about="With your own keys, or with Claude Code as you are signed in to it on this computer.">
+      <Group title="Providers" about="With your own keys, or with Claude Code or Codex as you are signed in to them on this computer.">
         <ul>{rows(false)}</ul>
       </Group>
       {media.length ? (
