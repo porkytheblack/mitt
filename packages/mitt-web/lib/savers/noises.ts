@@ -11,7 +11,24 @@ export type Noise =
   // The worlds'.
   | "whistle" | "joint" | "bubble" | "whale" | "chime" | "marble" | "bell" | "clank" | "drop" | "thunder" | "neon" | "bird" | "gull" | "owl" | "sprout" | "crane" | "set" | "comet" | "cat" | "horn" | "splash" | "steam"
   // And of what one is at the wheel of.
-  | "whoosh" | "pass" | "lamp" | "wiper" | "tick";
+  | "whoosh" | "pass" | "lamp" | "wiper" | "tick"
+  | Handiwork;
+
+/** What is heard where somebody works with their hands. No music goes with it, so it sounds as it does, on no note. */
+export type Handiwork =
+  | "door" | "order" | "thanks" | "laugh" | "grind" | "tamp" | "lock" | "pump" | "pour" | "froth" | "knock" | "cup" | "clink" | "ice" | "coin"
+  | "whisk" | "cream" | "shake" | "wipe" | "chair" | "tram" | "sip" | "switch" | "purr"
+  // Somebody speaks to one by radio, and what is heard where there is no air: oneself.
+  | "radio" | "breath" | "quindar" | "drill" | "latch" | "tape" | "crunch" | "thud"
+  // On the bridge of a ship.
+  | "blip" | "swoosh" | "alarm" | "warp" | "engine"
+  // Over a board, with a knife.
+  | "slice" | "chop" | "pat" | "torch" | "bowl"
+  // With ink and paper, and with keys.
+  | "type" | "ding" | "zip" | "crumple" | "scratch" | "feed" | "fire" | "tock"
+  | "keys" | "click" | "ping" | "squeak" | "plug"
+  // These two go on, as "engine" and "fire" do: `loud` is how much of it there is from now on. The voices of those who are there, and the rain on the windows.
+  | "murmur" | "shower";
 
 export interface Heard {
   /** 0 to 1; 1 unless said. */
@@ -20,6 +37,12 @@ export interface Heard {
   readonly side?: number;
   /** Which step of the chord, for what has a note: 0 is its root. */
   readonly step?: number;
+  /** For how many seconds, where it can go on. */
+  readonly long?: number;
+  /** How high a voice is: 1 is in the middle. */
+  readonly high?: number;
+  /** Which of its kinds, where that matters. */
+  readonly kind?: number;
 }
 export type Say = (noise: Noise, how?: Heard) => void;
 

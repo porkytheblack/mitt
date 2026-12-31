@@ -55,6 +55,8 @@ const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 
 /** The threshold a pixel has when a shade is made of dots of two, 0 to 1. */
 export const dither = (x: number, y: number): number => BAYER[((y & 7) << 3) | (x & 7)]!;
 
+const CUTS = new Float64Array(64);
+
 export interface Stop {
   readonly at: number;
   readonly paint: Paint;
@@ -149,15 +151,24 @@ export class Field {
 
   /** The shape between these corners, filled. */
   shape(corners: ReadonlyArray<readonly [number, number]>, colour: Paint): void {
-    const ys = corners.map(([, y]) => y);
-    for (let y = Math.max(0, Math.floor(Math.min(...ys))); y <= Math.min(this.height - 1, Math.ceil(Math.max(...ys))); y++) {
-      const cuts: number[] = [];
-      corners.forEach(([x0, y0], index) => {
-        const [x1, y1] = corners[(index + 1) % corners.length]!;
-        if ((y0 <= y + 0.5 && y1 > y + 0.5) || (y1 <= y + 0.5 && y0 > y + 0.5)) cuts.push(x0 + ((y + 0.5 - y0) / (y1 - y0)) * (x1 - x0));
-      });
-      cuts.sort((a, b) => a - b);
-      for (let index = 0; index + 1 < cuts.length; index += 2) this.run(cuts[index]!, cuts[index + 1]! - 1, y, colour);
+    let [top, foot] = [Infinity, -Infinity];
+    for (const [, y] of corners) {
+      if (y < top) top = y;
+      if (y > foot) foot = y;
+    }
+    const last = Math.min(this.height - 1, Math.ceil(foot));
+    for (let y = Math.max(0, Math.floor(top)); y <= last; y++) {
+      // Where its edges cross this row, from the left to the right.
+      let count = 0;
+      for (let index = 0; index < corners.length; index++) {
+        const [one, two] = [corners[index]!, corners[index + 1 === corners.length ? 0 : index + 1]!];
+        if (one[1] <= y + 0.5 === two[1] <= y + 0.5) continue;
+        const x = one[0] + ((y + 0.5 - one[1]) / (two[1] - one[1])) * (two[0] - one[0]);
+        let at = count++;
+        for (; at > 0 && CUTS[at - 1]! > x; at--) CUTS[at] = CUTS[at - 1]!;
+        CUTS[at] = x;
+      }
+      for (let index = 0; index + 1 < count; index += 2) this.run(CUTS[index]!, CUTS[index + 1]! - 1, y, colour);
     }
   }
 

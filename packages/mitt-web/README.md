@@ -43,7 +43,7 @@ pnpm typecheck && pnpm lint && pnpm test
 | `components/shell/Profiles.tsx`, `lib/profile.ts`, `lib/profiles.ts` | Your profiles at the foot of the sidebar: which one the address names, how the others stand, going to one and making one. |
 | `components/results`, `lib/model` | What the agent hands over: 3D models, pictures, PDFs, tables, pages and data, each shown as what it is. |
 | `components/mitt`, `lib/mitt` | The glove. |
-| `components/saver`, `lib/savers`, `lib/sound` | The scenes that fill the screen while the agent works, and their music. |
+| `components/saver`, `lib/savers`, `lib/sound` | The scenes that fill the screen while the agent works, their music, and what is heard in them. |
 | `components/ui`, `components/motion` | What every part is made of: trays, menus, tiles, switches; things that fold, swap and travel. |
 | `lib` | Everything without markup: the API, a conversation and its timeline, what `/` and `@` offer, what may be changed in Settings. |
 | `app/styles` | One stylesheet for each part. Colours, type and curves are in `tokens.css`, movement in `motion.css`. |
@@ -133,6 +133,13 @@ It is one journey without an end. No scene begins again: what comes next is made
 | **The long way round** | A steam train through fifteen countries, over viaducts, through tunnels cut open, up into the clouds | The whistle goes for every step |
 | **Are we there yet** | A road trip from the driver's seat, along the sea and under it, over the pass, through a city in the rain and a giant's garden, with the wipers in time | Every step is a mile on the clock, and every file changed a card behind the visor |
 | **Above it all** | From the seat of an open airplane: islands, alps, a sea of cloud and a land that somebody sewed, through rings of stars and right through a cloud | A balloon goes up for every step, and a pin into the map for every file changed |
+| **Out for a walk** | A spacewalk, seen from inside the helmet: your own two gloves swap boards, stop leaks and wipe the wings of a station, while the whole Earth goes by below, by day and by night | Every step lights a lamp along the beam, and every file changed unfolds another piece of a wing |
+| **One small hop** | A walk on the Moon in long, slow bounds: stones to crack, a flag to put up, a ball to hit, a car to drive, past the rabbits, the cheese and all that ever went missing on Earth | Every step puts a lamp by the way, and every file changed a crystal in the tray |
+| **Ahead, please** | The bridge of a starship, from the captain's chair: point ahead and it goes, take a call from a duck, sign for the cake, mind the rocks, and leave that one button alone. Now and then one comes out in another universe, where everything has another colour | Every step lights a lamp on the way to the next star, and every file changed puts another star on the chart |
+| **Behind the bar** | A café from behind its counter, with your own two gloves at work: they grind, press, froth and pour, for whoever comes in. Another café in another town every day | Every step brings somebody in, and every file changed puts a coin in the jar |
+| **Once round the counter** | A sushi place from behind its counter: cut it, press it, roll it, set it on fire, and over the belt with it. Every day another view from its windows, one of them from under the sea. On its break the glove takes a plate and goes round as well | Every step sends a plate with a flag along the belt, and every file changed puts a coin before the lucky cat |
+| **Chapter by chapter** | A desk, a typewriter and a fire: every sentence stands up out of a pop-up book as soon as it is written, and a finished one goes onto the shelf. Every day in another room, with something else outside the window. The cat has things to add, and on its break the glove climbs into its own story | Every step types the next sentence, and every file changed adds a page and has everybody in the story cheer |
+| **Works on my machine** | Two screens, a rubber duck to talk to, and a small robot that can do whatever has just been written. When something is wrong with it, that crawls out of the screen and has to be caught. Every day somewhere else with a plug, and a robot that can do everything is sent off by drone | Every step teaches the robot something new and turns a test green, and every file changed is another knot in the graph |
 | **Rain on the roofs** | A walk over the roofs of a city that has no edge, through rain, snow and clear nights | Somebody puts a lamp on for every step |
 | **Down there** | A yellow submarine over reefs, wrecks and towns, under ice, and where the fish bring their own lamps | A light more swims along for every step |
 | **The long build** | A tower up through storms, islands, stars and a sea that hangs in the air, and no roof in sight | Every file changed is another floor |
@@ -142,11 +149,11 @@ It is one journey without an end. No scene begins again: what comes next is made
 - **It comes when nobody is there.** After a minute without a touch while the agent works, or at once with `/saver`, which the chat with your agent takes too. There, the sessions it gave work to count as its work. Sent away, it stays away for 10 minutes. Started by hand it also takes the browser's full screen and keeps the display awake.
 - **A question comes to the middle.** The scene goes dim, the glove leaves it to stand on the card, and <kbd>Y</kbd>, <kbd>N</kbd> and <kbd>A</kbd> answer as they do over the message box. A question of any other session comes up too, with its name.
 - **It ends when the work does**, once it has said how that went. <kbd>Esc</kbd> ends it before, and never stops the work or answers a question. With no question up, any other key does the same.
-- **Arrows go on to another scene, or back, <kbd>M</kbd> is for the music.** Moving the pointer shows what the work is at. The glove can be pressed.
+- **Arrows go on to another scene, or back, <kbd>M</kbd> is for the sound.** Moving the pointer shows what the work is at. The glove can be pressed.
 
 Settings → Appearance says when one comes on, whether it stays in one scene or goes on through all of them, and when it plays.
 
-A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/pieces.ts` makes what is ahead from its number, so that nothing is kept and nothing comes round, and `lib/savers/passage.ts` with `between.ts` is what lies between two scenes. A scene one sits in has a `seat`: the glove gets out of it to travel, and into it when it comes. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else, and `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
+A scene is a `Scene` in `lib/savers/scenes`: it is told how much time went by, what the work has come to and which beat it is, and paints a `Field` of colours. It knows of no canvas, so the tests play an hour of each. `lib/savers/pieces.ts` makes what is ahead from its number, so that nothing is kept and nothing comes round, and `lib/savers/passage.ts` with `between.ts` is what lies between two scenes. A scene one sits in has a `seat`: the glove gets out of it to travel, and into it when it comes. `lib/savers/actor.ts` is the glove in it, with the same poses as anywhere else. In a scene where one works, `lib/savers/hands.ts` has the two hands one sees of oneself, a pair of whichever glove is worn: they are told where to be and how to hold what is there, and move as arms do. And `lib/savers/player.ts` puts it on the screen. Dots are as large as the screen makes them, so a big one costs no more than a small one: up to thirty pictures a second, fewer where that is much to ask, and none while the page is out of sight.
 
 ### What is heard
 
@@ -156,7 +163,9 @@ On the way to another scene the drums wait and the tempo glides, and what plays 
 
 What is seen and what is heard have one clock. The hammer falls on the beat because its reel is played a little faster or slower (`RHYTHM`), marbles land on theirs, and a whistle or a bubble waits for the next sixteenth and takes a note of the chord that sounds. A scene only says what happened (`Noise`), and the band decides how that sounds.
 
-A browser plays nothing before the page was touched, and by default there is music only in a saver you started yourself.
+A scene that is `live` in `MANNERS` has no music. One hears the place itself, which `lib/sound/room.ts` puts together, and music only comes back on the way out. No recording is played there either. `lib/sound/foley.ts` works out what things sound like from what they are made of: cups and glass have a few tones that die away, and what is poured is hundreds of small bubbles. `lib/sound/talk.ts` gives the guests voices that speak in no language, and they take turns at their tables, more of them the fuller it is. All of it is made a few milliseconds at a time, so that the picture doesn't wait.
+
+A browser plays nothing before the page was touched, and by default there is sound only in a saver you started yourself.
 
 ## What it can't do
 

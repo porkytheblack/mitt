@@ -15,12 +15,13 @@ import type { SaverId } from "./savers";
 // middle of it, until the next one is there.
 
 /** From the highest to the lowest. */
-const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, flight: 1, tower: 2, train: 3, rain: 3, drive: 3, deep: 4, works: 5 };
+const HIGH: Readonly<Record<SaverId, number>> = { worlds: 0, bridge: 0.15, moon: 0.3, space: 0.6, flight: 1, tower: 2, train: 3, rain: 3, drive: 3, cafe: 3, sushi: 3, writer: 3, coder: 3, deep: 4, works: 5 };
 /** What there is on the way down from one to the other. */
 function below(from: SaverId, to: SaverId): Stuff[] {
-  if (from === "worlds" && to === "flight") return ["stars"];
+  // Up there, where there is no air, there is nothing but stars between them.
+  if (HIGH[from] < 1 && HIGH[to] <= 1) return ["stars"];
   if (from === "flight") return to === "tower" ? ["sky"] : ["clouds", ...(to === "deep" ? ["sea" as const] : to === "works" ? ["earth" as const] : [])];
-  if (from === "worlds") return to === "tower" ? ["stars", "sky"] : [...(["stars", "sky", "clouds"] as const), ...(to === "deep" ? ["sea" as const] : to === "works" ? ["earth" as const] : [])];
+  if (HIGH[from] < 1) return to === "tower" ? ["stars", "sky"] : [...(["stars", "sky", "clouds"] as const), ...(to === "deep" ? ["sea" as const] : to === "works" ? ["earth" as const] : [])];
   if (from === "tower") return ["house", to === "deep" ? "sea" : to === "works" ? "earth" : "clouds"];
   if (from === "deep") return ["earth"];
   const under: Stuff = to === "deep" ? "sea" : "earth";
