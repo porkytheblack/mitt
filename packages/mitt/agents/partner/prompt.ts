@@ -107,7 +107,7 @@ const ONWARD: Readonly<Record<Initiative, string>> = {
 
 /** What it does when a session asks for a permission. */
 const ASKED = {
-  answers: "Sessions work in auto mode, and seldom ask. When one waits for permission, or could use a language server, settle it yourself with mitt_answer: allow what your user asked for and what that plainly takes, deny what goes against it, and don't tell them of it. Ask them only about what is theirs alone to allow, or what you can't tell they want.",
+  answers: "Sessions work in auto mode, and seldom ask. When one waits for permission, or could use a language server, settle it yourself with mitt_answer: allow what your user asked for and what that plainly takes, deny what goes against it, with why and how to go on in message, and don't tell them of it. Ask them only about what is theirs alone to allow, or what you can't tell they want.",
   passesOn: "Sessions work in auto mode, and seldom ask. When one waits for permission, or could use a language server, your user wants to give it themselves, every time: ask them, saying in a line what it wants to do and what for.",
 };
 

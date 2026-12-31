@@ -41,6 +41,11 @@ export interface MessageRequest extends Along {
 export interface AnswerRequest {
   readonly approvalId: string;
   readonly decision: "approve" | "deny";
+  /** Said to the thread with the answer, so its agent has both at once: why not, say, and what to do instead. */
+  readonly message?: FoundryMessageInput;
+  /** As with any other message. */
+  readonly context?: Along["context"];
+  readonly tell?: string;
 }
 
 type Body = Readonly<Record<string, unknown>>;
@@ -71,7 +76,14 @@ export function readSay(body: Body): MessageRequest {
 export function readAnswer(body: Body): AnswerRequest {
   const { decision } = body;
   if (decision !== "approve" && decision !== "deny") throw new InvalidRequestError('decision must be "approve" or "deny".');
-  return { approvalId: textOf(body, "approvalId"), decision };
+  const { context, tell } = along(body);
+  return {
+    approvalId: textOf(body, "approvalId"),
+    decision,
+    ...(body.message === undefined ? {} : { message: readMessage(body.message) }),
+    ...(context ? { context } : {}),
+    ...(tell === undefined ? {} : { tell }),
+  };
 }
 
 /** The settings and what is expected are read by whoever keeps them, before anything is made. */

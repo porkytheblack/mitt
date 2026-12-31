@@ -1,0 +1,118 @@
+diff --git a/dist/index.js b/dist/index.js
+index b3f8e3e..c1d3a0a 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -91,6 +91,8 @@ var ToolBridge = class {
+   saved = [];
+   /** Set when a call has to wait for a decision: the turn ends here and Glove resumes it later. */
+   suspended;
++  /** Tells Claude something while the turn runs. It reads that with the results of the step it is at. */
++  say = () => void 0;
+   /** Ends the Claude Code turn. */
+   stop = () => void 0;
+   text = [];
+@@ -170,6 +172,7 @@ var ToolBridge = class {
+       { sender: "agent", text: this.takeText(), tool_calls: [call] },
+       { sender: "user", text: "tool results", tool_results: [{ tool_name: name, call_id: id, call_uid: uid, result, duration_ms: Date.now() - started, ...deferred && { deferred } }] }
+     );
++    await this.passEvents();
+     return {
+       content: [{ type: "text", text: resultText(result) }, ...await this.changedContext()],
+       isError: result.status !== "success"
+@@ -181,6 +184,14 @@ var ToolBridge = class {
+     for (const release of this.waiting.values()) release();
+     await this.line;
+   }
++  /** Events that arrived meanwhile join between two steps, as they do in Glove's own loop. */
++  async passEvents() {
++    if (this.signal?.aborted) return;
++    const message = await this.host.takeEvents?.();
++    if (!message) return;
++    await this.append(message);
++    this.say(messageBlocks([message]));
++  }
+   async append(...messages) {
+     await this.host.store.appendMessages(messages);
+     this.saved.push(...messages);
+@@ -226,7 +237,8 @@ var ClaudeAgentAdapter = class {
+       store: agent.store,
+       toolCallIds: agent.toolCallIds ?? defaultToolCallIds,
+       runToolCall: agent.runToolCall.bind(agent),
+-      getRuntimeContext: agent.getRuntimeContext.bind(agent)
++      getRuntimeContext: agent.getRuntimeContext.bind(agent),
++      takeEvents: agent.takeEvents?.bind(agent)
+     };
+     this.detach();
+     this.detach = agent.addTurnPreparer(async () => {
+@@ -306,13 +318,17 @@ var ClaudeAgentAdapter = class {
+     const abort = () => controller.abort();
+     signal?.addEventListener("abort", abort, { once: true });
+     if (signal?.aborted) abort();
+-    if (bridge) bridge.stop = abort;
++    const input = new Input(content);
++    if (bridge) {
++      bridge.stop = abort;
++      bridge.say = (more) => input.say(more);
++    }
+     const { model, cwd, env, maxTurns = 50, sdk } = this.options;
+     let prompted = 0;
+     let written = 0;
+     try {
+       for await (const message of query({
+-        prompt: once(content),
++        prompt: input.messages(),
+         options: {
+           ...sdk,
+           ...model !== void 0 && { model },
+@@ -349,6 +365,7 @@ var ClaudeAgentAdapter = class {
+         } else if (message.type === "result") {
+           if (message.subtype !== "success") throw new Error(message.errors.join("\n") || `Claude Code stopped: ${message.subtype}`);
+           if (message.is_error) throw new Error(message.result || "Claude Code stopped with an error");
++          if (message.queued_turn_count) continue;
+           const { usage } = message;
+           return {
+             text: message.result,
+@@ -367,6 +384,7 @@ var ClaudeAgentAdapter = class {
+       }
+       throw new Error("Claude Code ended without a result");
+     } finally {
++      input.end();
+       signal?.removeEventListener("abort", abort);
+     }
+   }
+@@ -377,9 +395,32 @@ function unseen(messages, seen) {
+ }
+ var END_OF_INPUT = { type: "text", text: "<end_of_input />" };
+ var PLAIN_INPUT = { CLAUDE_CODE_DISABLE_ATTACHMENTS: "1" };
+-async function* once(content) {
+-  yield { type: "user", message: { role: "user", content: [...content, END_OF_INPUT] }, parent_tool_use_id: null, uuid: randomUUID2() };
+-}
++var Input = class {
++  unsent = [];
++  ended = false;
++  wake = () => void 0;
++  constructor(content) {
++    this.say(content);
++  }
++  /** `next` has Claude Code add it to the running turn, between two steps. */
++  say(content) {
++    this.unsent.push({ type: "user", message: { role: "user", content: [...content, END_OF_INPUT] }, parent_tool_use_id: null, uuid: randomUUID2(), priority: "next" });
++    this.wake();
++  }
++  end() {
++    this.ended = true;
++    this.wake();
++  }
++  async *messages() {
++    for (; ; ) {
++      for (let next = this.unsent.shift(); next; next = this.unsent.shift()) yield next;
++      if (this.ended) return;
++      await new Promise((resolve) => {
++        this.wake = resolve;
++      });
++    }
++  }
++};
+ export {
+   ClaudeAgentAdapter
+ };

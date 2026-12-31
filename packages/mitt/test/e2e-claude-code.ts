@@ -88,20 +88,45 @@ try {
     assert.match(api.asked.at(-1)!.messages, /Write hello\.txt\./);
   });
 
-  await check("a message sent while it works is read once the turn is through", async () => {
-    let sent: { joined: boolean } | undefined;
-    plays(write("one.txt", "1"), async () => {
-      sent = await session.send("Then write two.txt.");
+  await check("a message sent while it works is read at its next step, and one sent as it ends once the turn is through", async () => {
+    const sent: { joined: boolean }[] = [];
+    let heard = "";
+    plays(async () => {
+      sent.push(await session.send("Make it lowercase."));
+      // A turn looks for messages several times a second.
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      return write("one.txt", "ONE");
+    }, async () => {
+      heard = api.asked.at(-1)!.messages;
+      return write("one.txt", "one");
+    }, async () => {
+      sent.push(await session.send("Then write two.txt."));
       return { text: "One is written." };
     }, write("two.txt", "2"), { text: "Two is written." });
     await session.send("Write one.txt.");
     let state = await session.follow();
     if (state.reply !== "Two is written.") state = await session.follow();
-    assert.equal(sent?.joined, true);
+    assert.deepEqual(sent.map(({ joined }) => joined), [true, true]);
+    assert.match(heard, /one\.txt[^]*Make it lowercase\./);
     assert.equal(state.reply, "Two is written.");
     assert.equal(await readFile(join(project, "two.txt"), "utf8"), "2");
     const { messages } = await session.messages();
-    assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
+    const place = (words: string) => messages.flatMap(({ text }, index) => (text.includes(words) ? [index] : []));
+    assert.deepEqual([place("Make it lowercase.").length, place("Then write two.txt.").length], [1, 1]);
+    assert.ok(place("Make it lowercase.")[0]! < place("One is written.")[0]!);
+    assert.doesNotMatch(api.asked.at(-1)!.messages, /conversation_so_far/, "the same session of Claude Code's goes on");
+  });
+
+  await check("why something was denied is read together with the denial", async () => {
+    plays(tool("bash", { command: "touch /tmp-not-yours/x" }), { text: "I left it." });
+    await session.send("Touch it.");
+    const asks = await session.wait();
+    assert.equal(asks.state, "waiting");
+    const before = api.asked.length;
+    await session.answer(asks.approvals[0]!.id, "deny", "It is outside the project: use notes.txt here.");
+    assert.equal((await session.follow()).reply, "I left it.");
+    assert.equal(api.asked.length, before + 1);
+    assert.match(api.asked.at(-1)!.messages, /[Pp]ermission denied[^]*outside the project: use notes\.txt here/);
   });
 
   await check("a turn that would leave its task list open is sent back for it once, and the next one is told what is open", async () => {

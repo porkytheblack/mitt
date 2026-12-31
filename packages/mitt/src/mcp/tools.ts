@@ -278,17 +278,22 @@ const read = (review: Review): Tool => tool({
 const answer = (setting: Setting, review: Review): Tool => tool({
   name: "mitt_answer",
   title: "Answer a Mitt session for the user",
-  description: "Answers what a session waits for or works without, in your user's place. Approve only what they want done: it is done with their rights, on their computer.",
+  description: "Answers what a session waits for or works without, in your user's place. Approve only what they want done: it is done with their rights, on their computer. When you deny, say in message why, and how to go on without it: the session reads that with your answer, so don't send it with mitt_send as well.",
   annotations: WORKS,
-  takes: { session, approval: z.string().min(1).describe("Its id, as you were told it"), decision: z.enum(["approve", "deny"]) },
-  async run({ session: id, approval, decision }, { mitt, signal }) {
+  takes: {
+    session,
+    approval: z.string().min(1).describe("Its id, as you were told it"),
+    decision: z.enum(["approve", "deny"]),
+    message: z.string().trim().min(1).optional().describe("What the session is to know along with your answer"),
+  },
+  async run({ session: id, approval, decision, message }, { mitt, signal }) {
     if (decision === "approve") {
       const asked = (await mitt.session(id).state(signal)).approvals.find((one) => one.id === approval);
       const unread = asked ? review.unread(asked) : [];
       if (unread.length) throw new Error(`Read all of it first, with mitt_read: ${unread.map(({ path }) => quoted(path, 500)).join(", ")}.`);
     }
-    const { status, already } = await mitt.session(id).answer(approval, decision);
-    return already ? `It needed no answer any more: it was ${status} before yours came. ${hearing(setting)}` : `It is ${status}, and the session goes on. ${hearing(setting)}`;
+    const { status, already } = await mitt.session(id).answer(approval, decision, message);
+    return already ? `It needed no answer any more: it was ${status} before yours came.${message ? " Your message wasn't sent." : ""} ${hearing(setting)}` : `It is ${status}, and the session goes on. ${hearing(setting)}`;
   },
 });
 

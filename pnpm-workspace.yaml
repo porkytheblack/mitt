@@ -16,3 +16,6 @@ ignoredOptionalDependencies:
 overrides:
   "glove-voice>onnxruntime-web": "-"
   "glove-voice>@ricky0123/vad-web": "-"
+# What is sent while a turn runs in Claude Code reaches it between two steps. Goes when glove-claude-agent does so itself.
+patchedDependencies:
+  glove-claude-agent@0.1.0: patches/glove-claude-agent@0.1.0.patch

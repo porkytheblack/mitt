@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { MemoryStore, markRetriedByTransport, type IGloveRunnable, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
+import { MemoryStore, markRetriedByTransport, type IGloveRunnable, type Message, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
 import { ClaudeAgentAdapter, type ClaudeAgentAdapterOptions, type ClaudeAgentSessionStore } from "glove-claude-agent";
 import type { MittConfig, Thinking } from "../../project/config.js";
 import { PatientModel, type Patience } from "../patience.js";
@@ -70,6 +70,7 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
 
   override attach(agent: Attached): this {
     this.store = agent.store;
+    offerEvents(agent);
     this.letGo();
     // Added first, so it comes before the look at whether the conversation has to be summarised.
     this.letGo = agent.addTurnPreparer(() => this.weigh(agent.store));
@@ -133,6 +134,18 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
     };
     return new PatientModel(turn, patience, { wholeTurns: true }).prompt(request, hear, signal);
   }
+}
+
+/**
+ * What is sent while a turn runs waits in the agent's queue, which Glove reads
+ * between the steps of its own loop. Claude Code has a loop of its own, and
+ * the adapter asks for it after each call. A glove-core that has `takeEvents`
+ * keeps its own.
+ */
+function offerEvents(agent: Attached): void {
+  const queued = agent as { takeEvents?: () => Promise<Message | null>; drainEvents?: (phase: "loop") => Promise<Message[]> };
+  if (!queued.drainEvents) return;
+  queued.takeEvents ??= async () => (await queued.drainEvents!("loop"))[0] ?? null;
 }
 
 /** What takes back words that were on their way when a turn was cut off, for they come again. */
