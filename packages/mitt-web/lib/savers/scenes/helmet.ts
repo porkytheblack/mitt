@@ -7,6 +7,8 @@ import { letters } from "../letters";
 const [EDGE, RIM, RIM_DIM, INK] = paints("#6a7084", "#2a2d3c", "#1a1c28", "#0b0c14") as [Paint, Paint, Paint, Paint];
 const [SIGN, WARN, EMPTY, MIST, WHITE] = paints("#8ff0ff", "#ffb46a", "#2c4a5c", "#dfeaf8", "#ffffff") as [Paint, Paint, Paint, Paint, Paint];
 
+const [GLASS, SHINE] = paints("#5f94c8", "#bfe8ff") as [Paint, Paint];
+
 export interface Worn {
   readonly t: number;
   /** How far it is on: one takes it off to go elsewhere. */
@@ -88,4 +90,15 @@ export function helmet(field: Field, { t, on, fog, air, left, right, heart, talk
     const tall = 1 + Math.round(Math.abs(Math.sin(t * 13 + bar * 1.9) * Math.sin(t * 5 + bar)) * 6);
     field.rect(middle - 13 + bar * 3, top + 3 - tall / 2, 2, tall, SIGN);
   }
+}
+
+/** For the glove, out there by itself: round, and a little too large. */
+export function bubble(field: Field, x: number, y: number): void {
+  field.ring(x, y, 23, GLASS, 1);
+  for (let row = -21; row <= 21; row++) for (let column = -21; column <= 21; column++) {
+    const far = row * row + column * column;
+    if (far > 324 && far < 506) field.tint(x + column, y + row, SHINE, row < 0 ? 0.16 : 0.3);
+  }
+  field.line(x - 16, y - 9, x - 9, y - 16, WHITE, 2);
+  field.put(x + 15, y + 12, WHITE);
 }

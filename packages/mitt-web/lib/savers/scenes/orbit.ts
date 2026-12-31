@@ -1,4 +1,4 @@
-import { clamp, dither, ease, hash, lerp, mix, noise, paint, paints, picture, type Field, type Paint } from "../field";
+import { clamp, dither, ease, hash, lerp, mix, noise, paint, paints, picture, wrap, type Field, type Paint } from "../field";
 import { kindAt } from "../pieces";
 
 // The Earth from four hundred kilometres up, going by under one: seas, coasts
@@ -268,12 +268,12 @@ export class Dark {
 
   constructor(width: number, bottom: number, seed: number) {
     const stars: [number, number, number, Paint][] = [];
-    this.still = picture(width + 2 * SIDE, bottom, (field) => {
+    this.still = picture(width + SIDE, bottom, (field) => {
       field.fill(BLACK);
       // The river of them.
       const milk = paint("#2a2a58");
       for (let y = 0; y < bottom; y++) for (let x = (y * 3) % 2; x < field.width; x += 2) {
-        const off = Math.abs(y - bottom * 0.42 + (x - field.width / 2) * 0.34 + Math.sin(x / 31) * 6);
+        const off = Math.abs(y - bottom * (0.46 - Math.sin((x / field.width) * Math.PI * 2 - 1.6) * 0.42) + Math.sin((x / field.width) * Math.PI * 14) * 5);
         if (off < 30 && noise(x / 8, seed + (y >> 3)) * (1 - off / 30) > dither(x, y) * 0.8) field.put(x, y, off < 12 && dither(x + 3, y + 5) > 0.55 ? paint("#4a427a") : milk);
       }
       for (let star = 0; star < (field.width * bottom) / 190; star++) {
@@ -288,11 +288,17 @@ export class Dark {
   }
 
   paint(field: Field, t: number, cam: number, bottom: number): void {
-    const left = Math.round(clamp(cam * 0.3, -SIDE, SIDE)) + SIDE;
-    const foot = Math.min(bottom, this.still.height);
-    for (let y = 0; y < foot; y++) field.cells.set(this.still.cells.subarray(y * this.still.width + left, y * this.still.width + left + field.width), y * field.width);
-    for (const [star, [x, y, pace, ink]] of this.stars.entries()) if (y < foot && Math.sin(t * pace + star) > -0.93) field.put(x - left, y, ink);
+    const { still } = this;
+    const left = wrap(Math.round(cam * 0.3), still.width);
+    const foot = Math.min(bottom, still.height);
+    // It goes all the way round.
+    const first = Math.min(field.width, still.width - left);
+    for (let y = 0; y < foot; y++) {
+      field.cells.set(still.cells.subarray(y * still.width + left, y * still.width + left + first), y * field.width);
+      if (first < field.width) field.cells.set(still.cells.subarray(y * still.width, y * still.width + field.width - first), y * field.width + first);
+    }
+    for (const [star, [x, y, pace, ink]] of this.stars.entries()) if (y < foot && Math.sin(t * pace + star) > -0.93) field.put(wrap(x - left, still.width), y, ink);
   }
 }
-/** So far the stars go to the side. */
-const SIDE = 30;
+/** So much more of it there is than one sees. */
+const SIDE = 180;

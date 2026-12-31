@@ -5,7 +5,7 @@ import { kindAt } from "../pieces";
 import type { Moment, Scene, Show, Size } from "../scene";
 import { kept, past, Worker, type Kept, type Spot, type Step } from "../worker";
 import { guestOf, person } from "./guests";
-import { helmet } from "./helmet";
+import { bubble, helmet } from "./helmet";
 import { Dark, Orbit } from "./orbit";
 import { BAD, BOLTS, BOX, bulb, card, gear, GOOD, NIGHT, PLACE, PORTS, Station, stray, STRAYS, type Gear, type Stray } from "./station";
 
@@ -942,14 +942,7 @@ class Walk extends Worker<"ice" | "bit" | "heart"> {
         [wx, wy] = [nx, ny];
       }
       this.me.paint(field, this.meAt + drop, { x: this.sx(this.me.x) });
-      const middle = y - 15;
-      field.ring(x, middle, 23, paint("#5f94c8"), 1);
-      for (let row = -21; row <= 21; row++) for (let column = -21; column <= 21; column++) {
-        const far = Math.hypot(row, column);
-        if (far > 18 && far < 22.5) field.tint(x + column, middle + row, paint("#bfe8ff"), row < 0 ? 0.16 : 0.3);
-      }
-      field.line(x - 16, middle - 9, x - 9, middle - 16, WHITE, 2);
-      field.put(x + 15, middle + 12, WHITE);
+      bubble(field, x, y - 15);
     }
 
     const inIt = (hand: Hand, which: "left" | "right") => () => {
