@@ -41,6 +41,8 @@ export interface Heard {
   readonly long?: number;
   /** How high a voice is: 1 is in the middle. */
   readonly high?: number;
+  /** Which of its kinds, where that matters. */
+  readonly kind?: number;
 }
 export type Say = (noise: Noise, how?: Heard) => void;
 

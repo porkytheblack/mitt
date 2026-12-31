@@ -7,12 +7,13 @@ import { RHYTHM, type Noise } from "../lib/savers/noises";
 import { Passage } from "../lib/savers/passage";
 import { kindAt, Pieces } from "../lib/savers/pieces";
 import { dotFor, Reel, SAVERS, saverOf, workOf } from "../lib/savers/savers";
-import type { Moment, Show, Size } from "../lib/savers/scene";
+import type { Moment, Scene, Show, Size } from "../lib/savers/scene";
 import { FAR } from "../lib/savers/scenes/aloft";
 import { SPOTS } from "../lib/savers/scenes/bar";
 import { CAFE } from "../lib/savers/scenes/cafe";
 import { FLIGHT } from "../lib/savers/scenes/flight";
 import { Ground, LAND, LANDS } from "../lib/savers/scenes/ground";
+import { SPACE } from "../lib/savers/scenes/space";
 import { isTime } from "../lib/savers/use-saver";
 import { MANNERS } from "../lib/sound/sound";
 import type { Item, ToolItem } from "../lib/timeline";
@@ -144,7 +145,7 @@ for (const saver of SAVERS) {
 
 test("one gets out of a seat to travel, and sits in it again as before", () => {
   const seats = SAVERS.filter((saver) => saver.begin(DESK, MITT, 1).seat);
-  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "cafe"]);
+  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "space", "cafe"]);
   for (const saver of seats) for (const size of [DESK, PHONE]) {
     const show = saver.begin(size, MITT, 4);
     play(show, 12);
@@ -221,6 +222,29 @@ test("whoever comes into the café gets what they asked for, and all goes back t
   assert.deepEqual([...got.keys()].sort(), ["cake", "cocoa", "espresso", "iced", "latte", "matcha", "tea"]);
   assert.ok([...got.values()].reduce((sum, count) => sum + count, 0) > 40, JSON.stringify([...got]));
   assert.ok(towns.size > 4);
+});
+
+const JOBS: ReadonlyArray<readonly [Scene, ReadonlyArray<string>]> = [
+  [SPACE, ["board", "bulb", "cables", "leak", "photo", "stray", "wing"]],
+];
+for (const [scene, jobs] of JOBS) test(`${scene.name}: every job is come to, and what was taken is put back`, () => {
+  const show = scene.begin(DESK, MITT, 5);
+  const one = show as unknown as { readonly doing: string; readonly job: unknown[]; readonly step: unknown; readonly pause: unknown; readonly tools: Readonly<Record<string, { readonly at: unknown }>> };
+  const where = () => Object.entries(one.tools).map(([kind, { at }]) => [kind, at]);
+  const home = where();
+  const done = new Set<string>();
+  let idle = 0;
+  play(show, 1_500, {
+    dt: 0.1,
+    each: (t) => {
+      if (one.doing !== "none") done.add(one.doing);
+      if (one.step || one.job.length || one.pause) return;
+      idle++;
+      assert.deepEqual(where(), home, `at ${t.toFixed(1)}`);
+    },
+  });
+  assert.ok(idle > 20);
+  assert.deepEqual([...done].sort(), jobs);
 });
 
 test("the one behind the bar waits with the cup in hand while it is called away, and then goes on", () => {

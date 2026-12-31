@@ -300,7 +300,7 @@ export class Room {
     source.start(Math.max(time, context.currentTime));
   }
 
-  play(noise: Handiwork, { loud = 1, side = 0, step = 0, long, high = 1 }: Heard, time: number): void {
+  play(noise: Handiwork, { loud = 1, side = 0, step = 0, long, high = 1, kind }: Heard, time: number): void {
     const { context } = this;
     if (noise === "murmur") {
       this.crowd = loud;
@@ -322,7 +322,7 @@ export class Room {
     const near = loud > 0.6;
     const { dull } = this.place;
     const under = dull && !dull.but.includes(which) ? dull.over : near ? 14_000 : 3_800;
-    this.sound(this.stock.foley(which, turn % kindsOf(which)), pan, time, { much: much * loud, room: near ? room : 0.8, rate: long ? 1 : 0.95 + this.random() * 0.1, ...(long ? { long } : {}), under });
+    this.sound(this.stock.foley(which, (kind ?? turn) % kindsOf(which)), pan, time, { much: much * loud, room: near ? room : 0.8, rate: long ? 1 : 0.95 + this.random() * 0.1, ...(long ? { long } : {}), under });
   }
   /** By way of a small loudspeaker at one's ear, with a tone before it and one after. */
   private radio(step: number, high: number, loud: number, time: number, long = 9): void {

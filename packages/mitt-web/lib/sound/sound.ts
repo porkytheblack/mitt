@@ -16,6 +16,7 @@ export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air; rea
   deep: { key: 2, modes: ["dorian", "minor", "lydian"], tempo: 66, leads: ["glass", "bells", "vibes"], arps: ["box", "glass", "vibes"], busy: 0.25, swing: 0.56, air: "sea" },
   tower: { key: 5, modes: ["major", "lydian"], tempo: 82, leads: ["kalimba", "bells", "horn", "guitar"], arps: ["kalimba", "guitar", "box"], busy: 0.8, swing: 0.6, air: "wind" },
   cafe: { key: 5, modes: ["major", "dorian"], tempo: 76, leads: ["vibes", "guitar", "horn"], arps: ["guitar", "vibes"], busy: 0.5, swing: 0.62, air: "cafe", live: "cafe" },
+  space: { key: 3, modes: ["lydian", "major"], tempo: 68, leads: ["glass", "bells", "horn"], arps: ["glass", "box"], busy: 0.25, swing: 0.55, air: "suit", live: "space" },
   rain: { key: 9, modes: ["minor", "dorian"], tempo: 70, leads: ["horn", "vibes", "flute", "guitar"], arps: ["vibes", "guitar"], busy: 0.65, swing: 0.63, air: "rain" },
   worlds: { key: 3, modes: ["lydian", "major"], tempo: 72, leads: ["glass", "bells", "flute", "box"], arps: ["box", "glass"], busy: 0.35, swing: 0.55, air: "space" },
   works: { key: 0, modes: ["major", "dorian"], tempo: 80, leads: ["kalimba", "flute", "box", "vibes"], arps: ["box", "kalimba"], busy: 0.6, swing: 0.6, air: "room" },
