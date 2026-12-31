@@ -42,6 +42,7 @@ import { useLetterTrust, useNotNow } from "@/lib/trust";
 import { commandsOf, type ListedSession } from "@/lib/types";
 import { useDrop } from "@/lib/use-drop";
 import { useTalking } from "@/lib/voice/use-talking";
+import { WithdrawingHere } from "@/lib/withdrawing";
 import { doingNow } from "@/lib/work";
 import type { Spot } from "@/lib/writing";
 import { UndoTray } from "./chat/Changes";
@@ -176,7 +177,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
   const archived = session !== undefined && isArchived(session);
   const projectId = inSession ? stage.projectId : start.choice?.id ?? null;
   const { project, trust, allow } = useProject(projectId, hub);
-  const { state, controller, renew } = useConversation(stage, hub, {
+  const { state, controller, renew, recall, withdrawing } = useConversation(stage, hub, {
     onCreated: (created, isShown) => {
       sessions.put(created);
       if (!isShown) return;
@@ -640,7 +641,9 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
                     {session?.workspace.detail?.note ? <p className="note begins">{session.workspace.detail.note}</p> : null}
                     <SessionImages.Provider value={images}>
                       <SessionResults.Provider value={handed}>
-                        <Thread items={items} running={running} waiting={state.waiting} wait={state.wait} onAgain={again} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
+                        <WithdrawingHere.Provider value={withdrawing}>
+                          <Thread items={items} running={running} waiting={state.waiting} wait={state.wait} onAgain={again} sentFrom={sentFrom.current} {...(footers ? { footers } : {})} />
+                        </WithdrawingHere.Provider>
                       </SessionResults.Provider>
                     </SessionImages.Provider>
                   </div>
@@ -671,6 +674,7 @@ export function Workbench({ place, navigate, hub, hubStatus, hasProfiles }: Work
                     onMode={setMode}
                     running={running}
                     lastSent={said}
+                    onRecall={recall}
                     actions={actions}
                     commands={commands}
                     agents={agents}

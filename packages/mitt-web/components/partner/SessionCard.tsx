@@ -2,18 +2,19 @@ import type { LetterSession } from "@/lib/partner";
 import { urlOf } from "@/lib/routes";
 import { useNow } from "@/lib/time";
 import { SessionEnd } from "../shell/SessionEnd";
+import { Gears } from "../ui/Gears";
 import { NameTile } from "../ui/Icon";
 import type { LetterSessions } from "./LetterView";
 
-/** A session it gave work to, as it stands now, and the way there. */
-export function SessionCard({ about: { projectId, id, title }, sessions, waiting, onSession }: { about: LetterSession } & Pick<LetterSessions, "sessions" | "waiting" | "onSession">) {
+/** A session it gave work to, and the way there. The latest card about one shows how it stands now. */
+export function SessionCard({ about: { projectId, id, title }, isLatest, sessions, waiting, onSession }: { about: LetterSession; isLatest: boolean } & Pick<LetterSessions, "sessions" | "waiting" | "onSession">) {
   const now = useNow(30_000);
   const listed = sessions?.find((session) => session.id === id);
+  const isWaiting = waiting.has(id);
   const project = listed?.instance.name;
   return (
     <a
       className="letter-session"
-      data-working={listed?.running && !waiting.has(id) ? "" : undefined}
       href={urlOf({ kind: "session", projectId, sessionId: id })}
       onClick={(event) => {
         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -28,7 +29,14 @@ export function SessionCard({ about: { projectId, id, title }, sessions, waiting
           <span>{project ?? "Session"}</span>
         </span>
       </span>
-      {listed ? <SessionEnd session={listed} waiting={waiting.has(id)} now={now} /> : null}
+      {!listed || !isLatest ? null : listed.running && !isWaiting ? (
+        <span className="session-end" title="Working">
+          <Gears />
+          <span className="aside">Working</span>
+        </span>
+      ) : (
+        <SessionEnd session={listed} waiting={isWaiting} now={now} />
+      )}
     </a>
   );
 }

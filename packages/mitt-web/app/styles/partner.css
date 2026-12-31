@@ -97,15 +97,21 @@
   color: var(--text);
 }
 
-/* A seam is sewn along it while its session works. */
-.letter-session[data-working]::after {
-  content: "";
-  position: absolute;
-  inset: auto 14px 4px;
-  height: 2px;
-  border-radius: 1px;
-  background: linear-gradient(90deg, var(--sun) 50%, transparent 50%) 0 0 / 200% 100%;
-  animation: sewing 1.8s ease-in-out infinite paused;
+/* They turn while its session works, each tooth into the other's gap. */
+.gears {
+  display: block;
+  height: 34px;
+}
+
+.gear {
+  fill: var(--sun);
+  animation: spin 5s linear infinite paused;
+}
+
+.gear[data-small] {
+  fill: color-mix(in srgb, var(--sun) 55%, var(--text-2));
+  animation-duration: 3.5s;
+  animation-direction: reverse;
 }
 
 /* What comes with a message comes after it. */

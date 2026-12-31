@@ -29,6 +29,8 @@ interface LetterBoxProps {
   /** The daemon can take any file as it is. */
   readonly anyFile: boolean;
   readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
+  /** Brings back the last message it hasn't read; false when there is none. */
+  readonly onRecall: () => boolean;
   readonly onStop: () => void;
   /** Where the caret is while the person writes. */
   readonly onWriting: (spot: Spot | undefined) => void;
@@ -37,7 +39,7 @@ interface LetterBoxProps {
 }
 
 /** Where the person writes to their own agent: words and files, and nothing to set. */
-export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, onStop, onWriting, onCall }: LetterBoxProps) {
+export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, onRecall, onStop, onWriting, onCall }: LetterBoxProps) {
   const { area, text, now, typed, write } = useWriting(draft);
   const attachments = useAttachments(anyFile);
   const files = useRef<HTMLInputElement>(null);
@@ -56,6 +58,7 @@ export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, on
     restore: ({ text: back, files: list }) => {
       write(withBack(now(), back));
       attachments.putBack(list);
+      area.current?.focus();
     },
   }));
   const send = () => {
@@ -68,7 +71,9 @@ export function LetterBox({ ref, draft, name, busy, actions, anyFile, onSend, on
     attachments.clear();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.shiftKey) return;
+    if (event.key === "ArrowUp" && !text && onRecall()) event.preventDefault();
+    if (event.key !== "Enter") return;
     event.preventDefault();
     send();
   };

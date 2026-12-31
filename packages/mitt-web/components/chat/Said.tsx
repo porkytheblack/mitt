@@ -3,8 +3,9 @@
 import { useRef } from "react";
 import { useKnownNames } from "@/lib/known";
 import { LOOKS, lookOfName } from "@/lib/results";
-import { isWaiting, type UserItem } from "@/lib/timeline";
+import { isUnread, type UserItem } from "@/lib/timeline";
 import { tokensOf } from "@/lib/triggers";
+import { useWithdrawing } from "@/lib/withdrawing";
 import { Unfold } from "../motion";
 import { Icon, type IconName } from "../ui/Icon";
 import { Picture } from "../ui/Picture";
@@ -35,16 +36,25 @@ const waitsFor = ({ queued, left, why = "Queued." }: UserItem): string => {
   return left === undefined ? "Mitt reads this as soon as it can." : "Not read yet. It goes with your next message.";
 };
 
-const isUnread = (item: UserItem): boolean => item.left !== undefined || isWaiting(item);
-
-/** What a message waits for. It folds away with the words it had once Mitt has read the message. */
+/** What a message waits for, and the ways to take it back. It folds away with the words it had once Mitt has read the message. */
 function Waits({ item }: { item: UserItem }) {
   const waiting = isUnread(item);
+  const withdrawing = useWithdrawing();
   const words = useRef("");
-  if (waiting) words.current = waitsFor(item);
+  if (waiting) words.current = item.leaving ? "Taking it back…" : waitsFor(item);
   return (
     <Unfold open={waiting} className="said-note">
       {words.current}
+      {waiting && withdrawing && !item.leaving ? (
+        <span className="said-ways">
+          <button type="button" title="Take it back into the box to change it" onClick={() => withdrawing.edit(item.key)}>
+            Edit
+          </button>
+          <button type="button" title="Take it back for good" onClick={() => withdrawing.remove(item.key)}>
+            Delete
+          </button>
+        </span>
+      ) : null}
     </Unfold>
   );
 }

@@ -349,6 +349,9 @@ export const api = {
   deleteProject: (projectId: string) => call<unknown>(`/daemon/instances/${enc(projectId)}`, { method: "DELETE" }),
   /** Stops what a session is doing. What was sent to it and it hasn't read is dropped, so nothing goes on by itself. */
   stopSession: (sessionId: string) => call<{ stopped: boolean }>(`/daemon/threads/${enc(sessionId)}/stop`, post({})),
+  /** Takes back a message nobody has read, by the event it was sent in or by its run, and answers with it. */
+  takeBack: (sessionId: string, which: { readonly event: string } | { readonly run: string }) =>
+    call<{ taken: true; message: string | ContentPart[] } | { taken: false }>(`/daemon/threads/${enc(sessionId)}/take-back`, post(which)),
   /** A session's runs, oldest first, from the daemon's record: those from before it last restarted too. */
   sessionRuns: (sessionId: string) => call<Run[]>(`/daemon/threads/${enc(sessionId)}/runs`),
   run: (id: string) => call<Run>(`/api/runs/${enc(id)}`),

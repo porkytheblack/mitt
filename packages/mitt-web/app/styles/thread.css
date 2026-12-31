@@ -112,6 +112,24 @@
 
 .said-note > div {
   padding-top: 5px;
+  text-align: right;
+}
+
+.said-ways {
+  white-space: nowrap;
+}
+
+.said-ways button {
+  margin-left: 10px;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+}
+
+.said-ways button:hover {
+  color: var(--text);
+  text-decoration-color: currentColor;
 }
 
 .happened {

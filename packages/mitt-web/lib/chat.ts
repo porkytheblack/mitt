@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { api } from "./api";
 import { ConversationController, type ConversationHooks, type ConversationState } from "./conversation";
 import { draftOf, keepDraft, withBack } from "./drafts";
 import type { EventHub } from "./hub";
 import type { Place } from "./routes";
 import type { ListedSession, Session } from "./types";
+import type { Withdrawing } from "./withdrawing";
 
 const IDLE: ConversationState = { id: null, items: [], loading: false, running: false, waiting: false, marks: [], notices: [] };
 const noSubscribe = () => () => undefined;
@@ -24,6 +25,9 @@ export interface Chat {
    * Answers whether there was one.
    */
   readonly renew: () => boolean;
+  /** Brings back the last message that wasn't read, to change it; false when there is none. */
+  readonly recall: () => boolean;
+  readonly withdrawing: Withdrawing;
 }
 
 /** The conversation on screen: one controller for each session, kept while the address catches up with one it just made. */
@@ -63,6 +67,14 @@ export function useConversation(place: Place, hub: EventHub, hooks: ChatHooks): 
     show(null);
     return true;
   }, [show]);
+  const recall = useCallback(() => controller.current?.recall() ?? false, []);
+  const withdrawing = useMemo<Withdrawing>(
+    () => ({
+      edit: (key) => void controller.current?.withdraw(key, true),
+      remove: (key) => void controller.current?.withdraw(key, false),
+    }),
+    [],
+  );
   useEffect(
     () => () => {
       controller.current?.dispose();
@@ -88,7 +100,7 @@ export function useConversation(place: Place, hub: EventHub, hooks: ChatHooks): 
     });
   }, [sessionId, hub]);
 
-  return { state: useSyncExternalStore(shown?.subscribe ?? noSubscribe, shown?.getState ?? idle, idle), controller, renew };
+  return { state: useSyncExternalStore(shown?.subscribe ?? noSubscribe, shown?.getState ?? idle, idle), controller, renew, recall, withdrawing };
 }
 
 /**

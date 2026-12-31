@@ -10,7 +10,7 @@ const KEYS: ReadonlyArray<readonly [group: string, keys: ReadonlyArray<readonly 
       ["@", "Files, folders and agents"],
       ["⇧ ⇥", "Plan, build or auto"],
       ["⇧ ⏎", "A new line"],
-      ["↑", "Your last message, in an empty box"],
+      ["↑", "In an empty box: your last message, taken back if Mitt hasn’t read it"],
       ["⌥ ⏎", "Send after the current work"],
     ],
   ],

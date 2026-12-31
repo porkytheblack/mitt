@@ -56,6 +56,7 @@ function Files({ sessionId, files, fresh, onOpen, onCarryOn }: { sessionId: stri
 /** One message, of either of the two. */
 export function LetterView({
   letter,
+  isLatest,
   sentFrom,
   onFile,
   Terminal,
@@ -65,7 +66,7 @@ export function LetterView({
   profiles,
   onAgain,
   ...sessions
-}: { /** What the profiles of the agents it writes with look like. */ profiles: ReadonlyArray<ProfileView> | undefined; /** Has work that was cut off go on. */ onAgain: () => void; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
+}: { /** What the profiles of the agents it writes with look like. */ profiles: ReadonlyArray<ProfileView> | undefined; /** Has work that was cut off go on. */ onAgain: () => void; /** What it asks to be allowed. */ trust: Trust; letter: Letter; /** No later card is about its session. */ isLatest: boolean; /** Where the person's own left from. */ sentFrom: DOMRect | undefined; onFile: (sessionId: string, file: Output) => void; /** Draws what it opened for them. */ Terminal: ComponentType<{ url: string }> } & LetterSessions) {
   switch (letter.kind) {
     case "said":
       return (
@@ -104,7 +105,7 @@ export function LetterView({
               onDismiss={(keys) => trust.dismiss(session.projectId, keys)}
             />
           ) : null}
-          {session ? <SessionCard about={session} {...sessions} /> : null}
+          {session ? <SessionCard about={session} isLatest={isLatest} {...sessions} /> : null}
         </div>
       );
     }

@@ -3,7 +3,7 @@ import type { FoundryAgentDefinition } from "glove-foundry";
 import { PROMPT_BLOCKED_EVENT, SERVER_SOURCE, type PromptBlockedEvent } from "../../src/protocol.js";
 import { admit } from "./admit.js";
 import { GO_ON } from "../../src/again.js";
-import { Readings, isAgain, isPerson } from "../../src/events.js";
+import { Readings, TAKEN_BACK, isAgain, isPerson } from "../../src/events.js";
 import type { RunContext } from "./run-context.js";
 
 /*
@@ -36,12 +36,13 @@ export const takeServers = (runId: string, take: TakeServer): void => void arriv
 
 const readings = new Readings();
 
-export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId, signal }) => {
+export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId, conversationId, signal }) => {
   // Its tools are there by the time the agent reads of it.
   if (event.source === SERVER_SOURCE && typeof event.metadata?.server === "string") await arriving.get(runId)?.(event.metadata.server);
   if (isAgain(event)) return readings.say(event, GO_ON);
   const taking = joining.get(runId);
   if (!taking || !isPerson(event)) return readings.say(event, event.content);
+  if (!(await taking.run.host.reads(conversationId, event.id))) return TAKEN_BACK;
   const message = await admit(event.content, taking.run, { signal });
   if ("refused" in message) {
     taking.run.emit({ type: PROMPT_BLOCKED_EVENT, data: { reason: message.refused, messageId: event.id } satisfies PromptBlockedEvent });

@@ -9,6 +9,7 @@ import type { PersonSettings } from "./live.js";
 import type { FromResult } from "../../src/results/from.js";
 import type { FoundResult } from "../../src/results/hand-on.js";
 import { daemonHome } from "../../src/state/paths.js";
+import { readsOf } from "../../src/events.js";
 import { serverDesk, type ServerDesk } from "../../src/tools/servers.js";
 
 /**
@@ -28,6 +29,8 @@ export interface Host {
   /** Notes for the model about files it just changed, such as type errors in them. */
   filesChanged(files: ReadonlyArray<string>, signal?: AbortSignal): Promise<string[]>;
   turnEnded(status: TurnStatus): Promise<void>;
+  /** Before a message sent while the turn works is read: false when the person took it back. */
+  reads(conversationId: string, eventId: string): Promise<boolean>;
   /** Stops this run, as the person's Stop would. */
   stopRun(): Promise<void>;
   /** Who the person is signed in as at MCP servers. */
@@ -110,6 +113,7 @@ function daemonHost(client: DaemonClient, runId: string): Host {
     async turnEnded(status) {
       if (joined) await client.turnEnded(runId, status).catch(() => undefined);
     },
+    reads: (conversationId, eventId) => readsOf(client, conversationId, eventId),
     async stopRun() {
       await client.foundry.cancelRun(runId).catch(() => undefined);
     },
@@ -181,6 +185,7 @@ const NO_HOST: Host = {
   turnStarted: async () => undefined,
   filesChanged: async () => [],
   turnEnded: async () => undefined,
+  reads: async () => true,
   // Without a daemon nothing can cancel the run from inside; the hook's
   // denial and its reason, which the model reads, end the work instead.
   stopRun: async () => undefined,

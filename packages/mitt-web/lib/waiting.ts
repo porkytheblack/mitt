@@ -12,8 +12,11 @@ import type { ContentPart, MittEvent, Run } from "./types";
 /** Written on this page, so it can go back to the box it came from. */
 export const isOurs = ({ key }: Item): boolean => key.startsWith("u:");
 
+/** What the daemon says once somebody took a message back: which one, or without an id that of the run it comes from. */
+export const TAKEN_BACK = "message.taken-back";
+
 /** The event a message was sent in, while Mitt hasn't read it. */
-const unreadEvent = (item: Item): string | undefined => (item.kind === "user" ? (item.joining ?? item.left) : undefined);
+export const unreadEvent = (item: Item): string | undefined => (item.kind === "user" ? (item.joining ?? item.left) : undefined);
 
 /** With a run of its own a message is no longer part of the work it was sent into; it waits only while other work goes on. */
 const withItsRun = (item: UserItem, queued: boolean): UserItem => ({ ...item, queued, joined: undefined, joining: undefined, left: undefined });
@@ -33,6 +36,10 @@ export function settledBy({ type, data }: MittEvent): ReadonlyArray<unknown> | u
 /** These messages sent into the work wait no longer. */
 export const settled = (items: ReadonlyArray<Item>, events: ReadonlyArray<unknown>): Item[] =>
   items.map((item) => (unreadEvent(item) !== undefined && events.includes(unreadEvent(item)) ? { ...item, joining: undefined, left: undefined } : item));
+
+/** Without the message sent into the work that this event says was taken back. */
+export const withoutTaken = (items: ReadonlyArray<Item>, { type, data }: MittEvent): ReadonlyArray<Item> =>
+  type === TAKEN_BACK && data.messageId !== undefined ? items.filter((item) => unreadEvent(item) !== data.messageId) : items;
 
 /** The run that this message began failed before it had read anything: it is left for the next one, with what was sent in after it. */
 export const leftOver = (items: ReadonlyArray<Item>, key: string | undefined): Item[] =>
@@ -76,13 +83,17 @@ function partsIn(message: unknown): ReadonlyArray<ContentPart> | undefined {
 /** What begins a run besides a message to it: an event sent to the conversation, the clock, and an answer on a terminal. */
 const INDIRECT: ReadonlySet<string> = new Set(["agent-message", "activation", "terminal"]);
 
-/** A run's message as an item: its text, and the files and pictures that came with it. */
-function sentWith(run: Run): UserItem | undefined {
-  const message = run.input?.message;
+/** A message as it was sent: its text, and the files and pictures that came with it. */
+export function messageAsSent(key: string, message: unknown): UserItem | undefined {
   const parts = partsIn(message);
   const text = parts ? parts.flatMap((part) => (part.type === "text" && part.text ? [part.text] : [])).join("\n") : message;
   if (typeof text !== "string" || !(text || parts?.length)) return undefined;
-  const { item } = messageItem(`q:${run.id}`, text, parts);
+  return messageItem(key, text, parts).item;
+}
+
+/** A run's message as an item. */
+function sentWith(run: Run): UserItem | undefined {
+  const item = messageAsSent(`q:${run.id}`, run.input?.message);
   return item && INDIRECT.has(run.input?.source?.kind ?? "") ? { ...item, indirect: true } : item;
 }
 

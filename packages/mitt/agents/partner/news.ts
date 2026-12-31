@@ -2,7 +2,7 @@ import type { EventFormatter } from "glove-core";
 import type { FoundryAgentDefinition } from "glove-foundry";
 import { DaemonError, THREAD_NEWS, type DaemonClient, type ThreadNews } from "mitt-daemon/client";
 import { GO_ON } from "../../src/again.js";
-import { Readings, isAgain, isPerson } from "../../src/events.js";
+import { Readings, TAKEN_BACK, isAgain, isPerson, readsOf } from "../../src/events.js";
 import { tellState, type Listener } from "../../src/mcp/say.js";
 import { heardAs, type HeardFrom } from "../../src/partner/others.js";
 import { AGENT_SOURCE, CALL_SOURCE, PREFERENCES_SOURCE } from "../../src/protocol.js";
@@ -33,7 +33,7 @@ export async function sessionNews({ threadId, state: then, approvals }: ThreadNe
 
 const readings = new Readings();
 
-export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId }) => {
+export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> = async (event, { runId, conversationId }) => {
   if (event.source === PREFERENCES_SOURCE) {
     // A run that begins now has its schedules from the new ones already.
     const run = await contextOf(runId);
@@ -56,6 +56,7 @@ export const prepareEvent: NonNullable<FoundryAgentDefinition["prepareEvent"]> =
     await heardMore(isAskedOnCall(event));
     return { say: readAs(fromCallIn(event.metadata), String(event.content)) };
   }
+  if (isPerson(event) && !(await readsOf(await hostDaemon(), conversationId, event.id))) return TAKEN_BACK;
   await heardMore(isPerson(event) || isAgain(event));
   return readings.say(event, isAgain(event) ? GO_ON : event.content);
 };

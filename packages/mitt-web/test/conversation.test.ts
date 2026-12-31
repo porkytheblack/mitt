@@ -16,6 +16,8 @@ class Daemon {
   readonly transcript: Stored[] = [];
   /** What was sent into the work, by event id. */
   readonly injected: string[] = [];
+  /** What was sent into the work and nothing has read, and what was taken back of it. */
+  readonly unread = new Map<string, unknown>();
   readonly runs = new Map<string, Run>();
   /** The sessions that were made, by title. */
   readonly made: string[] = [];
@@ -79,28 +81,46 @@ class Daemon {
     return Response.json(this.answer(call, JSON.parse(typeof init.body === "string" ? init.body : "{}")));
   };
 
-  private answer(call: string, body: { message?: unknown; event?: { id: string; content: unknown }; root?: string; title?: string; about?: string }): unknown {
+  private answer(call: string, body: { message?: unknown; run?: string; event?: string | { id: string; content: unknown }; root?: string; title?: string; about?: string }): unknown {
     const [, id, events] = /^GET \/(?:api|v1)\/runs\/(\w+)(\/events)?$/.exec(call) ?? [];
     if (id) return events ? this.events.get(id) ?? [] : this.runs.get(id);
     switch (call) {
       case "GET /api/conversations/s1/messages": return { messages: this.transcript };
       case "GET /daemon/threads/s1/runs": return [...this.runs.values()].map(({ input, ...run }) => ({ ...run, message: input?.message }));
       case "POST /api/conversations/s1/messages": return this.add(body.message);
-      case "POST /api/events":
-        this.injected.push(body.event!.id);
-        return { messageId: body.event!.id, ...(this.wakes ? { runId: this.add(body.event!.content, "agent-message").id } : {}) };
+      case "POST /api/events": {
+        const { id, content } = body.event as { id: string; content: unknown };
+        this.injected.push(id);
+        this.unread.set(id, content);
+        return { messageId: id, ...(this.wakes ? { runId: this.add(content, "agent-message").id } : {}) };
+      }
       case "POST /daemon/app/results.handOn": return { result: { beside: [HANDED_OVER] } };
       case "POST /daemon/folders": return { id: "p1", name: "fix-the-sum", root: `/made/${body.about}`, made: true };
       case "POST /daemon/instances": return { id: "p1", name: "shop", root: body.root };
       case "POST /daemon/instances/p1/threads":
         this.made.push(body.title!);
         return { id: "s1", instanceId: "p1", title: body.title };
+      case "POST /daemon/threads/s1/take-back": return this.takeBack(body as { run?: string; event?: string });
       case "POST /daemon/threads/s1/stop":
         this.stopped.push(call);
         this.stopping();
         return { stopped: true };
       default: return call.startsWith("GET") ? [] : {};
     }
+  }
+
+  private takeBack({ run, event }: { run?: string; event?: string }): unknown {
+    if (run) {
+      if (this.runs.get(run)?.status !== "pending") return { taken: false };
+      this.emit(run, "message.taken-back", { conversationId: "s1" });
+      this.end(run, "cancelled");
+      return { taken: true, message: this.runs.get(run)!.input!.message };
+    }
+    if (!this.unread.has(event!)) return { taken: false };
+    const message = this.unread.get(event!);
+    this.unread.delete(event!);
+    this.emit("r1", "message.taken-back", { conversationId: "s1", messageId: event });
+    return { taken: true, message };
   }
 }
 
@@ -149,6 +169,90 @@ async function atWork(): Promise<void> {
   await applied();
   assert.deepEqual(thread(), ["Fix the sum", "< Looking "]);
 }
+
+describe("a message that Mitt hasn't read", () => {
+  const keyOf = (text: string) => talk.getState().items.find((item) => item.kind === "user" && item.text === text)!.key;
+
+  test("comes back to the box to be changed, the last one first, and the work goes on", async () => {
+    await atWork();
+    assert.equal(talk.recall(), false, "there is none");
+    await talk.send("Then the changelog", "build", { after: true });
+    await talk.send("Use reduce", "build", { attachments: NOTES });
+    assert.equal(talk.recall(), true);
+    await applied();
+    assert.equal(talk.recall(), true);
+    await applied();
+    assert.deepEqual(unsent, [{ text: "Then the changelog", files: [] }, { text: "Use reduce", files: NOTES }]);
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking "], "and nothing is said to be stopped");
+    assert.equal(talk.getState().running, true);
+    assert.equal(talk.recall(), false);
+  });
+
+  test("goes for good when it is deleted", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    await talk.send("Use reduce", "build");
+    await talk.withdraw(keyOf("Then the changelog"), false);
+    await talk.withdraw(keyOf("Use reduce"), false);
+    await applied();
+    assert.deepEqual([thread(), back()], [["Fix the sum", "< Looking "], []]);
+    daemon.end("r1", "completed");
+    await applied();
+    assert.deepEqual([thread(), back()], [["Fix the sum"], []]);
+  });
+
+  test("stays when it was read just before", async () => {
+    await atWork();
+    await talk.send("Use reduce", "build");
+    daemon.unread.clear();
+    await talk.withdraw(keyOf("Use reduce"), true);
+    assert.deepEqual([thread(), back()], [["Fix the sum", "< Looking ", "Use reduce (joining)", "! Too late to take that back: Mitt is reading it."], []]);
+    await talk.send("Then the changelog", "build", { after: true });
+    daemon.runs.set("r2", { ...daemon.runs.get("r2")!, status: "running" });
+    await talk.withdraw(keyOf("Then the changelog"), false);
+    assert.ok(thread().includes("Then the changelog (queued)"));
+    daemon.end("r2", "cancelled");
+    await settle();
+    assert.deepEqual(back(), ["Then the changelog"], "a stop gives it back as ever");
+  });
+
+  test("stays when the daemon can't be asked", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    daemon.refuses = /take-back/;
+    await talk.withdraw(keyOf("Then the changelog"), false);
+    assert.deepEqual(thread(), ["Fix the sum", "< Looking ", "Then the changelog (queued)", "! Couldn't take it back: No."]);
+  });
+
+  test("is waited for while it is being sent", async () => {
+    await atWork();
+    const sent = talk.send("Use reduce", "build");
+    await talk.withdraw(keyOf("Use reduce"), true);
+    await sent;
+    assert.deepEqual([thread(), back(), daemon.unread.size], [["Fix the sum", "< Looking "], ["Use reduce"], 0]);
+  });
+
+  test("leaves the thread when it was taken back elsewhere, and isn't put in this page's box", async () => {
+    await atWork();
+    await talk.send("Then the changelog", "build", { after: true });
+    await talk.send("Use reduce", "build");
+    await daemon.fetch("/api/mitt/daemon/threads/s1/take-back", { method: "POST", body: JSON.stringify({ event: daemon.injected[0] }) });
+    await daemon.fetch("/api/mitt/daemon/threads/s1/take-back", { method: "POST", body: JSON.stringify({ run: "r2" }) });
+    await applied();
+    assert.deepEqual([thread(), back()], [["Fix the sum", "< Looking "], []]);
+  });
+
+  test("from elsewhere comes back whole, and says when its files don't", async () => {
+    await atWork();
+    const whole = `Use reduce, ${"and take care. ".repeat(20)}`.trim();
+    daemon.unread.set("m-far", `${whole}\n\n<attachment name="notes.md">\nhi\n</attachment>`);
+    daemon.emit("r1", "agent.event_received", { id: "m-far", source: "mitt:person", disposition: "queued", preview: whole.slice(0, 60) });
+    await applied();
+    assert.equal(talk.recall(), true);
+    await applied();
+    assert.deepEqual([back(), thread().at(-1)], [[whole], "! Only its words came back. Add its files again."]);
+  });
+});
 
 describe("messages while Mitt works", () => {
   test("stay below what it goes on to say, which stays in one piece", async () => {

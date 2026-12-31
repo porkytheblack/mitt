@@ -19,6 +19,8 @@ export interface UserItem {
   readonly joining?: string;
   /** The same, once the run that should have read it failed first. The next one does. */
   readonly left?: string;
+  /** It is being taken back. */
+  readonly leaving?: boolean;
   /** Sent into work already running, so part of the same run as the turns before it. */
   readonly joined?: boolean;
   /** Files sent with the message. */
@@ -92,6 +94,9 @@ export type Item = UserItem | TextItem | ToolItem | CompactionItem | NoteItem | 
 
 /** A message Mitt hasn't read: it waits for the work's next step, or in line behind the work. */
 export const isWaiting = (item: Item): item is UserItem => item.kind === "user" && (item.queued === true || item.joining !== undefined);
+
+/** Mitt hasn't read this one: it waits, or is left for the next run. */
+export const isUnread = (item: Item): item is UserItem => item.kind === "user" && (item.queued === true || item.joining !== undefined || item.left !== undefined);
 
 /** What waits goes after what happened: first the messages sent into the work, then those in line behind it. */
 export function waitingLast(items: ReadonlyArray<Item>): Item[] {

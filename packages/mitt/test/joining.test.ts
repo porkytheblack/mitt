@@ -20,6 +20,8 @@ await writeFile(join(root, "src", "app.ts"), "export const a = 1;\n");
 /** What the person's hook says of a message. */
 let hook: (text: string) => { block: boolean; reason?: string; context?: string } = () => ({ block: false });
 const emitted: unknown[] = [];
+/** The messages the person took back. */
+const takenBack = new Set<string>();
 /** How often the files the person handed over were brought to where the agent works. */
 let brought = 0;
 const run = {
@@ -29,6 +31,7 @@ const run = {
   hooks: { userPromptSubmit: async (text: string) => hook(text) },
   bringUploads: async () => void brought++,
   emit: (event: unknown) => emitted.push(event),
+  host: { reads: async (_thread: string, id: string) => !takenBack.has(id) },
 } as unknown as RunContext;
 
 let kept: Message[] = [];
@@ -109,6 +112,14 @@ describe("a message that joins a turn", () => {
     assert.equal(brought, 1, "for the one that went through");
     assert.deepEqual(emitted, [{ type: PROMPT_BLOCKED_EVENT, data: { reason: "no deploys from here", messageId: "m-6" } }]);
     assert.equal(messages.taken - before, 1);
+  });
+
+  test("isn't read when the person took it back, and runs nothing", async () => {
+    takenBack.add("m-8");
+    const before = messages.taken;
+    const { message } = await read(person("m-8", "/greet Ada"), person("m-9", "Test it."));
+    assert.equal(message!.text, "Test it.");
+    assert.deepEqual([kept, brought, emitted, messages.taken - before], [[], 1, [], 1]);
   });
 
   test("what isn't the person's runs nothing and is told as it came", async () => {

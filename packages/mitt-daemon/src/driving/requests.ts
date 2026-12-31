@@ -4,6 +4,7 @@ import type { Expectation } from "../plugins/outputs/index.js";
 import type { Opening } from "../roots.js";
 import { flagOf, optionalTextOf, textOf } from "../routing.js";
 import type { Settings } from "../settings.js";
+import type { WaitingMessage } from "./waiting-messages.js";
 
 /** What a message brings with it besides its words. */
 interface Along {
@@ -55,6 +56,12 @@ export function readStart(body: Body): StartRequest {
     ...(body.message === undefined ? {} : { message: readMessage(body.message) }),
     ...along(body),
   };
+}
+
+/** Which message is meant, by its event or by its run. */
+export function readWaiting(body: Body): WaitingMessage {
+  const run = optionalTextOf(body, "run");
+  return run ? { run } : { event: textOf(body, "event") };
 }
 
 export function readSay(body: Body): MessageRequest {

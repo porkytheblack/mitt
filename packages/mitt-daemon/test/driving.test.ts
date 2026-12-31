@@ -246,6 +246,33 @@ describe("a turn under way", () => {
     assert.match((await settled(thread.id)).reply!, /by the way, hello/, "though it was sent before that turn listened");
   });
 
+  test("a message it hasn't read can be taken back, and then nothing reads it", async () => {
+    const file = join(base, "hold-3");
+    const { instance, thread, run } = await client.start({ root: project, message: `hold ${file}` });
+    await doing(thread.id);
+    const send = (id: string, content: string) => daemon.runtime.emitEvent({ agentId: instance.id, conversationId: thread.id }, { id, source: "test", content }, { whenIdle: "wake" });
+    await send("m-1", "by the way, it rains");
+    await send("m-2", "by the way, it snows");
+    const later = await daemon.runtime.send(instance.id, thread.id, "say this later");
+    assert.deepEqual(await client.takeBack(thread.id, { event: "m-1" }), { taken: true, message: "by the way, it rains" });
+    assert.deepEqual(await client.takeBack(thread.id, { event: "m-1" }), { taken: false }, "only once");
+    assert.deepEqual(await client.takeBack(thread.id, { run: later.id }), { taken: true, message: "say this later" });
+    assert.deepEqual(await client.takeBack(thread.id, { run: run!.id }), { taken: false }, "a turn under way has read its message");
+    const told = daemon.runtime.observability.list({ runId: run!.id }).filter(({ type }) => type === "message.taken-back");
+    assert.deepEqual(told.map(({ data }) => (data as { messageId: string }).messageId), ["m-1"]);
+    assert.equal((await client.state(thread.id)).state, "working");
+
+    await release(file);
+    const over = await settled(thread.id);
+    assert.equal(over.state, "done");
+    assert.match(over.reply!, /it snows/);
+    assert.deepEqual(await client.takeBack(thread.id, { event: "m-2" }), { taken: false }, "it was read");
+    const { messages } = await client.foundry.conversationTranscript(instance.id, thread.id);
+    assert.doesNotMatch(JSON.stringify(messages), /it rains|this later/);
+    const begun = (await client.threadRuns(thread.id)).filter(({ status }) => status !== "cancelled");
+    assert.doesNotMatch(JSON.stringify(begun), /it rains|this later/, "and nothing starts for it");
+  });
+
   test("stopping it stops what a message it hadn't read would start, too", async () => {
     const { thread } = await client.start({ root: project, message: `hold ${join(base, "never")}` });
     await doing(thread.id);

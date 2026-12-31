@@ -89,6 +89,7 @@ export function Composer({
   onMode,
   running,
   lastSent,
+  onRecall,
   actions,
   commands,
   agents,
@@ -105,8 +106,10 @@ export function Composer({
   mode: Mode;
   onMode: (mode: Mode) => void;
   running: boolean;
-  /** What the person sent last, for ↑ in an empty box. */
+  /** What the person sent last, for ↑ in an empty box, once Mitt has read all they sent. */
   lastSent: string | undefined;
+  /** Brings back the last message Mitt hasn't read; false when there is none. */
+  onRecall: () => boolean;
   /** What `/` does on this page, runs, and what `@` names. */
   actions: ReadonlyArray<PageAction>;
   commands: ReadonlyArray<SlashCommand>;
@@ -227,7 +230,9 @@ export function Composer({
     } else if (event.key === "Tab" && event.shiftKey) {
       event.preventDefault();
       onMode(nextMode(mode));
-    } else if (event.key === "ArrowUp" && !text && lastSent) {
+    } else if (event.key === "ArrowUp" && plain && !text) {
+      if (onRecall()) return event.preventDefault();
+      if (!lastSent) return;
       event.preventDefault();
       write(lastSent);
     }

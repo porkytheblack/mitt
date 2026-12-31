@@ -1,6 +1,7 @@
 import type { FoundryApproval, FoundryResult, FoundryRuntime } from "glove-foundry";
 import type { RunHistory, RunRecord } from "../history/index.js";
 import type { Standing } from "./state.js";
+import { wasTakenBack } from "./waiting-messages.js";
 
 /** How a thread stands at one moment: enough to tell whether it goes on by itself. */
 export interface Look {
@@ -39,7 +40,7 @@ export class Looks {
     const [runs, everything] = await Promise.all([this.history.ofConversation(threadId, this.runtime), this.runtime.listApprovals()]);
     const own = everything.filter((approval) => approval.conversationId === threadId);
     const approvals = own.filter(({ status }) => status === "pending");
-    const run = runs.find(isLive) ?? runs.at(-1);
+    const run = runs.find(isLive) ?? runs.filter((one) => !wasTakenBack(this.runtime, one)).at(-1);
     if (!run) return { state: "new", approvals };
     if (isLive(run)) return { state: approvals.some(({ runId }) => runId === run.id) ? "waiting" : "working", run, approvals };
     if (approvals.length) return { state: "waiting", run, approvals };

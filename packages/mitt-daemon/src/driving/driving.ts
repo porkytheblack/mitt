@@ -15,6 +15,7 @@ import type { ThreadState } from "./state.js";
 import { stopThread } from "./stopping.js";
 import { Telling } from "./telling.js";
 import { waitUntil, type Patience } from "./wait.js";
+import { WaitingMessages, type TakenBack, type WaitingMessage } from "./waiting-messages.js";
 import { Wants } from "./wants.js";
 import { titleOf } from "./words.js";
 
@@ -61,9 +62,11 @@ export class Driving {
   private readonly asked = new InTurn();
   private readonly telling: Telling;
   private readonly wants = new Wants();
+  private readonly waiting: WaitingMessages;
 
   constructor(private readonly services: DrivingServices) {
     this.looks = new Looks(services.runtime, services.runs);
+    this.waiting = new WaitingMessages(services.runtime, this.looks);
     this.telling = new Telling({
       runtime: services.runtime,
       dir: services.tellingDir,
@@ -179,9 +182,26 @@ export class Driving {
 
   /** Stops what a thread is doing, and voids what it waits for and what it hasn't read. */
   async stop(threadId: string): Promise<{ readonly stopped: boolean }> {
-    const { runtime, threads, standing } = this.services;
+    await this.known(threadId);
+    return this.asked.run(threadId, async () => ({ stopped: await stopThread(this.services.runtime, this.looks, threadId) }));
+  }
+
+  /** Takes back a message that no turn has read yet. */
+  async takeBack(threadId: string, which: WaitingMessage): Promise<TakenBack> {
+    await this.known(threadId);
+    return this.waiting.takeBack(threadId, which);
+  }
+
+  /** A turn is about to read a message that was sent while it worked; false when that was taken back. */
+  async reads(threadId: string, eventId: string): Promise<boolean> {
+    await this.known(threadId);
+    return this.waiting.reads(threadId, eventId);
+  }
+
+  /** Refuses a thread that is neither a project's nor a standing agent's. */
+  private async known(threadId: string): Promise<void> {
+    const { threads, standing } = this.services;
     if (!(await standing.withThread(threadId))) await threads.find(threadId);
-    return this.asked.run(threadId, async () => ({ stopped: await stopThread(runtime, this.looks, threadId) }));
   }
 
   /** Ends a thread that isn't at work: what it waits for is void, nobody is told of it any more, and `remove` does the rest before anything else is asked of it. */
@@ -192,6 +212,7 @@ export class Driving {
       await stopThread(runtime, this.looks, threadId);
       await this.telling.forget(threadId);
       this.wants.keep(threadId, new Set());
+      this.waiting.forget(threadId);
       await remove();
     });
   }

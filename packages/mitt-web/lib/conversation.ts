@@ -6,8 +6,8 @@ import type { EventHub } from "./hub";
 import type { RunMark } from "./placement";
 import { Reports } from "./reports";
 import { fromOf, type Carried, type Expectation } from "./results";
-import { applyEvents, fromTranscript, waitingLast, withApprovals, type Item, type NoteItem, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
-import { begun, cameLate, isOurs, joinedFrom, leftOver, refusedIn, settled, settledBy, withMessageOf, withUnread } from "./waiting";
+import { applyEvents, fromTranscript, isUnread, waitingLast, withApprovals, type Item, type NoteItem, type NoticeItem, type ToolItem, type UserItem } from "./timeline";
+import { TAKEN_BACK, begun, cameLate, isOurs, joinedFrom, leftOver, messageAsSent, refusedIn, settled, settledBy, unreadEvent, withMessageOf, withUnread, withoutTaken } from "./waiting";
 import { cutOff, waitAfter, type ModelWait } from "./waits";
 import { ACTIVE, MODE_SETTING, TERMINAL_EVENTS, type Approval, type ContentPart, type MittEvent, type ListedSession, type Mode, type Run, type Settings, type Transcript, type Usage, type Workplace } from "./types";
 
@@ -88,6 +88,8 @@ interface Followed {
   /** The message it works on, and whether it has read that. */
   userKey?: string;
   hasRead: boolean;
+  /** Its message is being taken back, or was: its end is no news. */
+  withdrawn?: boolean;
   lastSequence: number;
   ready: boolean;
   held: MittEvent[];
@@ -139,6 +141,8 @@ export class ConversationController {
   private readonly allowances = new Allowances();
   /** The messages being sent. Until their run is followed the transcript doesn't have them, so it isn't read for its own sake. */
   private readonly sending = new Set<string>();
+  /** The ones on their way to the daemon by now, each until it is there. */
+  private readonly delivering = new Map<string, Promise<void>>();
   /** They go one after the other: the first may have to wait for its project, and none overtakes one with large files. */
   private line: Promise<void> = Promise.resolve();
   /** The session that the first message makes. */
@@ -336,6 +340,10 @@ export class ConversationController {
       if (followed.userKey) this.set({ items: begun(this.state.items, followed.userKey) });
       if (this.reports.begun(followed.runId, event.timestamp)) this.set({ marks: this.reports.marks });
     }
+    if (event.type === TAKEN_BACK && event.data.messageId === undefined) {
+      followed.withdrawn = true;
+      this.takeOut((item) => item.key === followed.userKey);
+    }
     followed.hasRead ||= READ_EVENTS.has(event.type);
     this.reports.hear(event);
     this.pending.push(event);
@@ -380,6 +388,7 @@ export class ConversationController {
     for (const event of events) {
       wait = waitAfter(wait, event);
       if (event.type === "agent.event_received") items = joinedFrom(items, event.data);
+      items = withoutTaken(items, event);
       const now = settledBy(event);
       if (now) {
         apply();
@@ -398,10 +407,13 @@ export class ConversationController {
     this.followed.delete(followed.runId);
     const { status, output, error } = endOf(outcome);
     if (this.state.wait?.runId === followed.runId) this.set({ wait: undefined });
-    if (status !== "completed") this.takeBack(followed, status === "cancelled");
+    const isWithdrawn = followed.withdrawn && status === "cancelled";
+    if (status !== "completed" && !isWithdrawn) this.takeBack(followed, status === "cancelled");
     if (status === "failed" || status === "timeout") {
       const why = error || (await api.run(followed.runId).then((run) => run.error, () => undefined));
       this.notes = [failureOf(followed.runId, why, followed.hasRead || followed.late || !followed.userKey)];
+    } else if (isWithdrawn) {
+      // It never was work: what was said last still holds.
     } else if (status === "cancelled") {
       this.notes = [{ kind: "note", key: `n:${followed.runId}`, tone: "quiet", text: "Stopped." }];
     } else if (output?.status === "suspended") {
@@ -432,13 +444,18 @@ export class ConversationController {
 
   /** Takes messages out of the thread; what was written here goes back to the composer. */
   private giveBack(which: (item: UserItem) => boolean): void {
+    const ours = this.takeOut(which).filter(isOurs);
+    if (ours.length) this.hooks.onUnsent({ text: ours.flatMap(({ text }) => (text ? [text] : [])).join("\n\n"), files: ours.flatMap(({ files = [] }) => files) });
+  }
+
+  /** Takes messages out of the thread, and answers with them. */
+  private takeOut(which: (item: UserItem) => boolean): UserItem[] {
     const gone = this.state.items.filter((item): item is UserItem => item.kind === "user" && which(item));
-    if (gone.length === 0) return;
+    if (gone.length === 0) return [];
     // Nobody read what went with it: the next message tells it again.
     if (gone.some(({ key }) => key === this.carried.toldBy)) this.carried = { from: this.carried.from };
     this.set({ items: this.state.items.filter((item) => !(item.kind === "user" && which(item))) });
-    const ours = gone.filter(isOurs);
-    if (ours.length) this.hooks.onUnsent({ text: ours.flatMap(({ text }) => (text ? [text] : [])).join("\n\n"), files: ours.flatMap(({ files = [] }) => files) });
+    return gone;
   }
 
   // ── Acting ─────────────────────────────────────────────────────────────────
@@ -472,8 +489,6 @@ export class ConversationController {
     this.say({ kind: "user", key, ...shown, queued: this.followed.size > 0 || this.sending.size > 0, ...(why ? { why } : {}) });
     this.sending.add(key);
     const deliver = async () => {
-      // It went back to the composer with the one before it.
-      if (!this.sending.has(key)) return;
       try {
         const id = this.state.id ?? (await (this.making ??= this.make(titleFrom(body || attachments[0]!.name), start)));
         await this.keepMode(id, mode);
@@ -486,11 +501,20 @@ export class ConversationController {
         this.giveBack((item) => gone.has(item.key));
         for (const each of gone) this.sending.delete(each);
         if (!wasStopped(error)) this.complain("Couldn't send", error);
-      } finally {
-        this.sending.delete(key);
       }
     };
-    return (this.line = this.line.then(deliver));
+    // By then it may have gone back to the composer with the one before it, or been taken back.
+    return (this.line = this.line.then(() => (this.sending.has(key) ? this.delivers(key, deliver) : undefined)));
+  }
+
+  /** Sends a message; one that is taken back meanwhile waits for that. */
+  private delivers(key: string, send: () => Promise<void>): Promise<void> {
+    const delivery = send().finally(() => {
+      this.sending.delete(key);
+      this.delivering.delete(key);
+    });
+    this.delivering.set(key, delivery);
+    return delivery;
   }
 
   /** The session of the first message, where that says it starts. */
@@ -513,23 +537,76 @@ export class ConversationController {
     }
   }
 
-  private async inject(id: string, contentFor: (id: string) => Promise<string | ContentPart[]>, shown: Pick<UserItem, "text" | "attachments" | "files" | "images">, mode: Mode): Promise<void> {
+  private inject(id: string, contentFor: (id: string) => Promise<string | ContentPart[]>, shown: Pick<UserItem, "text" | "attachments" | "files" | "images">, mode: Mode): Promise<void> {
     const eventId = `m-${crypto.randomUUID()}`;
     const key = `u:${eventId}`;
     this.say({ kind: "user", key, ...shown, joined: true, joining: eventId });
     this.sending.add(key);
-    try {
-      await this.keepMode(id, mode);
-      const receipt = await api.inject(this.agentId, id, eventId, await contentFor(id), mode);
-      this.told(key);
-      // The work ended just before: the message started the next run.
-      if (receipt.runId && !this.followed.has(receipt.runId)) await this.follow(await api.run(receipt.runId), true, key);
-    } catch (error) {
-      this.giveBack((item) => item.key === key);
-      this.complain("Couldn't send", error);
-    } finally {
+    return this.delivers(key, async () => {
+      try {
+        await this.keepMode(id, mode);
+        const receipt = await api.inject(this.agentId, id, eventId, await contentFor(id), mode);
+        this.told(key);
+        // The work ended just before: the message started the next run.
+        if (receipt.runId && !this.followed.has(receipt.runId)) await this.follow(await api.run(receipt.runId), true, key);
+      } catch (error) {
+        this.giveBack((item) => item.key === key);
+        this.complain("Couldn't send", error);
+      }
+    });
+  }
+
+  /** Brings the last message that Mitt hasn't read back to the composer. False when there is none. */
+  recall(): boolean {
+    const last = this.state.items.findLast((item): item is UserItem => isUnread(item) && !item.leaving);
+    if (last) void this.withdraw(last.key, true);
+    return last !== undefined;
+  }
+
+  /** Takes back a message that Mitt hasn't read: to the composer, to `edit` it, or for good. */
+  async withdraw(key: string, edit: boolean): Promise<void> {
+    const waiting = this.unreadOne(key);
+    if (!waiting || waiting.leaving) return;
+    if (this.sending.has(key) && !this.delivering.has(key)) {
       this.sending.delete(key);
+      this.takenBack(waiting, edit);
+      return;
     }
+    this.leaves(key, true);
+    // One that couldn't be sent is back in the composer by itself.
+    await this.delivering.get(key);
+    const item = this.unreadOne(key);
+    if (!item || !this.state.id) return this.leaves(key, false);
+    const event = unreadEvent(item);
+    const run = event === undefined ? [...this.followed.values()].find(({ userKey }) => userKey === key) : undefined;
+    const which = event !== undefined ? { event } : run && { run: run.runId };
+    if (run) run.withdrawn = true;
+    const answer = which ? await api.takeBack(this.state.id, which).catch((error: unknown) => ({ taken: false as const, error })) : { taken: false as const };
+    if (answer.taken) return this.takenBack(item, edit, answer.message);
+    if (run) run.withdrawn = false;
+    // It was stopped meanwhile, which gives back what wasn't read.
+    if (run && !this.followed.has(run.runId)) return this.giveBack((one) => one.key === key);
+    this.leaves(key, false);
+    if ("error" in answer) this.complain("Couldn't take it back", answer.error);
+    else this.remark("Too late to take that back: Mitt is reading it.");
+  }
+
+  private unreadOne(key: string): UserItem | undefined {
+    return this.state.items.find((item): item is UserItem => item.key === key && isUnread(item));
+  }
+
+  private leaves(key: string, leaving: boolean): void {
+    this.set({ items: this.state.items.map((item) => (item.kind === "user" && item.key === key ? { ...item, leaving } : item)) });
+  }
+
+  /** `message`: as the daemon had it. This page has only the beginning of one that was sent from elsewhere, and none of its files. */
+  private takenBack(item: UserItem, edit: boolean, message?: unknown): void {
+    this.takeOut(({ key }) => key === item.key);
+    if (item.key === this.carried.toldBy) this.carried = { from: this.carried.from };
+    if (!edit) return;
+    const whole = isOurs(item) ? item : (messageAsSent(item.key, message) ?? item);
+    this.hooks.onUnsent({ text: whole.text, files: item.files ?? [] });
+    if (!isOurs(item) && (whole.attachments?.length || whole.images?.length)) this.remark("Only its words came back. Add its files again.");
   }
 
   /** What it goes on from that no message has told its agent yet. */
@@ -559,8 +636,12 @@ export class ConversationController {
 
   /** Says at the end of the thread what didn't work. */
   private complain(what: string, error: unknown): void {
+    this.remark(`${what}: ${message(error)}`, "error");
+  }
+
+  private remark(text: string, tone: NoteItem["tone"] = "quiet"): void {
     const items = this.withoutNotes();
-    this.notes = [{ kind: "note", key: `n:${Date.now()}`, tone: "error", text: `${what}: ${message(error)}` }];
+    this.notes = [{ kind: "note", key: `n:${Date.now()}`, tone, text }];
     this.set({ items: [...items, ...this.notes] });
   }
 

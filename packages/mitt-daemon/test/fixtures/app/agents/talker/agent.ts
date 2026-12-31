@@ -1,5 +1,7 @@
 import { access } from "node:fs/promises";
+import { dirname } from "node:path";
 import { defineAgent } from "glove-foundry";
+import { hostingDaemon } from "../../../../../src/client/index.js";
 
 /*
  * Does what its message says, a word and the rest of its line, so a test can
@@ -48,6 +50,10 @@ export default defineAgent({
   description: "Does as it is told",
   systemPrompt: "Do as you are told.",
   terminals: { inReplies: false },
+  prepareEvent: async (event, { conversationId }) => {
+    const daemon = await hostingDaemon(dirname(process.env.DAEMON_TEST_DATA!));
+    return !daemon || (await daemon.reads(conversationId, event.id)) ? { say: String(event.content) } : { suppress: "it was taken back" };
+  },
   run: (_agent, ctx) => {
     const [, why] = /^ignore (.*)/.exec(ctx.messageText) ?? [];
     if (why === undefined) return ctx.defaultRun();

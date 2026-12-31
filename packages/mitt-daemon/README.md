@@ -400,6 +400,8 @@ A person watches a thread's events. A program, a script or another agent that gi
 | `POST /daemon/threads/:id/messages` | `{ message, settings?, expects?, context?, tell? }` → `{ run }`, or `{ joined: true }` when a turn is under way: its agent reads the message at its next step |
 | `GET /daemon/threads/:id/state?wait=45&known=…` | how the thread stands. With `wait`, the answer comes once it stops working or needs someone, or after that many seconds, at most 60 |
 | `POST /daemon/threads/:id/answer` | `{ approvalId, decision: "approve" \| "deny" }` → `{ status, already? }` |
+| `POST /daemon/threads/:id/take-back` | `{ event }`, for a message that joined a turn, or `{ run }`, for one in line → `{ taken: true, message }`, or `{ taken: false }` when a turn has read it |
+| `POST /daemon/threads/:id/reads` | `{ event }` → `{ reads }`. An agent asks it in Foundry's `prepareEvent`, and suppresses the message when it is false: it was taken back |
 | `POST /daemon/threads/:id/stop` | `{ stopped }`, false when there was nothing to stop |
 
 ```ts

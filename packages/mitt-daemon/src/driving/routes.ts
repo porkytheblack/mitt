@@ -1,7 +1,7 @@
 import { InvalidRequestError } from "../errors.js";
-import { bodyOf, queried, route, type Route } from "../routing.js";
+import { bodyOf, queried, route, textOf, type Route } from "../routing.js";
 import type { Driving } from "./driving.js";
-import { readAnswer, readSay, readStart } from "./requests.js";
+import { readAnswer, readSay, readStart, readWaiting } from "./requests.js";
 import { LONGEST_WAIT_S } from "./state.js";
 
 /** What whoever drives threads asks for. `bytes` is the most a message may hold. */
@@ -15,6 +15,8 @@ export function drivingRoutes(driving: Driving, bytes: number): Route[] {
       return driving.state(id!, seconds > 0 ? { ms: seconds * 1_000, signal, ...(known ? { known } : {}) } : undefined);
     }),
     route("POST", "/daemon/threads/:id/answer", async (request, { id }) => driving.answer(id!, readAnswer(await bodyOf(request)))),
+    route("POST", "/daemon/threads/:id/take-back", async (request, { id }) => driving.takeBack(id!, readWaiting(await bodyOf(request)))),
+    route("POST", "/daemon/threads/:id/reads", async (request, { id }) => ({ reads: await driving.reads(id!, textOf(await bodyOf(request), "event")) })),
     route("POST", "/daemon/threads/:id/stop", async (_request, { id }) => driving.stop(id!)),
   ];
 }

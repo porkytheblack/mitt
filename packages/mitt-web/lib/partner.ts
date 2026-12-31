@@ -13,6 +13,7 @@ import { suggestedBy } from "./suggested-server";
 import { terminalFetch } from "./terminals";
 import { fromTranscript, isWaiting, unescapeXml, type Item, type NoteItem, type TextItem, type ToolItem, type UserItem } from "./timeline";
 import { isTurnNews, type ListedSession, type Thinking } from "./types";
+import type { Withdrawing } from "./withdrawing";
 
 // The person's own agent. Of a conversation with it the page shows what the two
 // of them say to each other: the person's messages, what the agent sent them,
@@ -341,6 +342,10 @@ export function workingFor(its: Pick<PartnerView, "name" | "threads">, threadId:
   return sessions.filter((session) => session.running && !shown.has(session.id) && isItsSession(session, its, threadId));
 }
 
+/** The last message about each session, by the session's id: that one shows how it stands. */
+export const lastAbout = (letters: ReadonlyArray<Letter>): ReadonlyMap<string, string> =>
+  new Map(letters.flatMap((letter) => (letter.kind === "sent" && letter.session ? [[letter.session.id, letter.key] as const] : [])));
+
 /** Nothing was ever said in it. */
 const isUnused = ({ createdAt, updatedAt }: PartnerThread): boolean => createdAt === updatedAt;
 
@@ -377,6 +382,10 @@ export interface Partner {
   /** Goes to another conversation: a new one, unless told which. */
   readonly open: (threadId?: string) => void;
   readonly send: (text: string, attachments: ReadonlyArray<Attachment>) => void;
+  /** Brings its last message that wasn't read back to the box; false when there is none. */
+  readonly recall: () => boolean;
+  /** Takes back messages it hasn't read. */
+  readonly withdrawing: Withdrawing;
   readonly stop: () => void;
   /** Has it try again: now, if it waits for its model, or where it was cut off. */
   readonly again: () => void;
@@ -437,7 +446,7 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
   }, []);
 
   const place = useMemo<Place>(() => (threadId ? { kind: "session", projectId: AGENT, sessionId: threadId } : { kind: "home" }), [threadId]);
-  const { state, controller } = useConversation(place, hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent });
+  const { state, controller, recall, withdrawing } = useConversation(place, hub, { onCreated: () => undefined, onSettled: () => undefined, onUnsent });
   const letters = useMemo(() => lettersOf(state.items, state.running), [state.items, state.running]);
   // Just after the person went to another, the last one is still here.
   const ready = threadId !== undefined && state.id === threadId && !state.loading;
@@ -456,6 +465,8 @@ export function usePartner(hub: EventHub, { isOpen, onUnsent }: { readonly isOpe
       // Without its thread a message would begin a session.
       if (controller.current?.id) void controller.current.send(text, "build", { attachments, keep: true });
     }, [controller]),
+    recall,
+    withdrawing,
     stop: useCallback(() => void controller.current?.stop(), [controller]),
     again: useCallback(() => void controller.current?.again(), [controller]),
     terminals: useMemo(() => terminalFetch(hub), [hub]),

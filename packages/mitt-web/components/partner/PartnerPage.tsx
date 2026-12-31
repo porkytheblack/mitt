@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type
 import { useFollow } from "@/lib/follow";
 import type { HubStatus } from "@/lib/hub";
 import { useMoments, useMood } from "@/lib/moments";
-import { doingOf, workingFor, type Partner, type PartnerView } from "@/lib/partner";
+import { doingOf, lastAbout, workingFor, type Letter, type Partner, type PartnerView } from "@/lib/partner";
 import type { ProfileView } from "@/lib/profiles";
 import { titleOf, type Output } from "@/lib/results";
 import type { LetterTrust } from "@/lib/trust";
@@ -12,6 +12,7 @@ import { useDrop } from "@/lib/use-drop";
 import type { PageAction } from "@/lib/suggestions";
 import { firstAfterCalls, withCalls } from "@/lib/voice/calls";
 import type { Talking } from "@/lib/voice/use-talking";
+import { WithdrawingHere } from "@/lib/withdrawing";
 import type { Spot } from "@/lib/writing";
 import { ModelWaits } from "../chat/ModelWaits";
 import { Latest } from "../dock/Latest";
@@ -65,7 +66,7 @@ export function PartnerPage(props: PartnerPageProps) {
 
 /** As with anybody they write to. */
 function Conversation({ partner, profiles, view, sides, box, trust, hub, works, glove, actions, anyFile, onMenu, onSettings, talking, ...sessions }: PartnerPageProps & { view: PartnerView }) {
-  const { threadId = "", letters, state, loading, open, send, stop, again, terminals } = partner;
+  const { threadId = "", letters, state, loading, open, send, recall, withdrawing, stop, again, terminals } = partner;
   const { running, items, error } = state;
   const follow = useFollow(threadId);
   const dock = useRef<HTMLDivElement>(null);
@@ -99,6 +100,10 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
   const working = workingFor(view, threadId, sessions.sessions ?? [], letters);
   const [lastWorking, setLastWorking] = useState(working);
   if (working.length && (working.length !== lastWorking.length || working.some((session, index) => session !== lastWorking[index]))) setLastWorking(working);
+
+  const last = useMemo(() => lastAbout(letters), [letters]);
+  // Those at work without a message about them have a card below all messages.
+  const isLatest = (letter: Letter) => letter.kind === "sent" && letter.session !== undefined && last.get(letter.session.id) === letter.key && !working.some(({ id }) => id === letter.session!.id);
 
   // ── A file it sent, whole ──────────────────────────────────────────────
   const whole = useTray("letter-file");
@@ -160,16 +165,18 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
             {isNew && !running ? (
               <Nothing title={`This is ${view.name}, an agent of your own`}>Ask for something to be done, remembered or looked after. Work on a project goes to a session, and you hear here what came of it.</Nothing>
             ) : null}
-            {all.map((letter) =>
-              letter.kind === "call" ? (
-                <PastCall key={letter.key} call={letter.call} agent={view.name} />
-              ) : (
-                <LetterView key={letter.key} letter={letter} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} profiles={profiles} onAgain={again} {...sessions} />
-              ),
-            )}
+            <WithdrawingHere.Provider value={withdrawing}>
+              {all.map((letter) =>
+                letter.kind === "call" ? (
+                  <PastCall key={letter.key} call={letter.call} agent={view.name} />
+                ) : (
+                  <LetterView key={letter.key} letter={letter} isLatest={isLatest(letter)} sentFrom={sentFrom.current} onFile={onFile} Terminal={Terminal} trust={trust} profiles={profiles} onAgain={again} {...sessions} />
+                ),
+              )}
+            </WithdrawingHere.Provider>
             <Unfold open={working.length > 0} className="letter-working">
               {(working.length ? working : lastWorking).map(({ id, instance, title }) => (
-                <SessionCard key={id} about={{ projectId: instance.id, id, ...(title ? { title } : {}) }} {...sessions} />
+                <SessionCard key={id} about={{ projectId: instance.id, id, ...(title ? { title } : {}) }} isLatest {...sessions} />
               ))}
             </Unfold>
             <Unfold open={running}>
@@ -214,6 +221,7 @@ function Conversation({ partner, profiles, view, sides, box, trust, hub, works, 
                   follow.jump("instant");
                   send(text, attachments);
                 }}
+                onRecall={recall}
                 onStop={stop}
                 onWriting={onWriting}
                 onCall={desk.call ? undefined : talking.onCall}

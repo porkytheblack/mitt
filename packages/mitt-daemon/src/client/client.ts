@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { FoundryEvent } from "glove-foundry";
 import { createFoundryClient, type FoundryClient } from "glove-foundry/client";
 import type { ProjectInstance } from "../app.js";
-import type { AnswerRequest, Answered, MessageRequest, Said, StartRequest, Started, ThreadState } from "../driving/index.js";
+import type { AnswerRequest, Answered, MessageRequest, Said, StartRequest, Started, TakenBack, ThreadState, WaitingMessage } from "../driving/index.js";
 import { LONGEST_WAIT_S } from "../driving/state.js";
 import { computerOnDemand, connectComputer, type OnDemandComputer } from "../computer/index.js";
 import type { FolderListing } from "../folders.js";
@@ -183,6 +183,17 @@ export class DaemonClient {
   /** Stops what a thread is doing. */
   stopThread(threadId: string): Promise<{ readonly stopped: boolean }> {
     return this.request("POST", `/daemon/threads/${encodeURIComponent(threadId)}/stop`, {});
+  }
+
+  /** Takes back a message that no turn has read yet, and answers with it; one that a turn has read stays. */
+  takeBack(threadId: string, which: WaitingMessage): Promise<TakenBack> {
+    return this.request("POST", `/daemon/threads/${encodeURIComponent(threadId)}/take-back`, which);
+  }
+
+  /** For a turn that is about to read a message sent while it worked: false when that was taken back. */
+  async reads(threadId: string, eventId: string): Promise<boolean> {
+    const { reads } = await this.request<{ reads: boolean }>("POST", `/daemon/threads/${encodeURIComponent(threadId)}/reads`, { event: eventId });
+    return reads;
   }
 
   /** Calls a plugin method, such as `checkpoints.undo`. */

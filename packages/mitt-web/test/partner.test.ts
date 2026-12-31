@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { messageParts, splitAttachments } from "../lib/attachments";
-import { conversationsIn, doingOf, isFromIt, isItsSession, lastLetterOf, lettersOf, titleIn, wordsOf, workingFor, type Letter, type PartnerThread } from "../lib/partner";
+import { conversationsIn, doingOf, isFromIt, isItsSession, lastAbout, lastLetterOf, lettersOf, titleIn, wordsOf, workingFor, type Letter, type PartnerThread } from "../lib/partner";
 import { countsFrom, dueIn, unreadIn, withRead, withShown } from "../lib/partner-unread";
 import { wantedIn } from "../lib/trust";
 import { isCover, placeOf, urlOf } from "../lib/routes";
@@ -192,6 +192,13 @@ test("a file that is read into a message can be kept as well, so it can go on fr
   assert.doesNotMatch(await written(false), /path=/);
   const { text: said, attachments } = splitAttachments(await written(true));
   assert.deepEqual([said.trim(), attachments.map(({ name }) => name)], ["Pass it on", ["notes.md"]]);
+});
+
+test("only the last message about a session shows how it stands", () => {
+  const about = (call: string, id: string) => [calls(call, "send_message", { text: call, session: id }), answers(call, { status: "success", data: { session: { projectId: "p", id } } })];
+  const letters = lettersOf(fromTranscript([user("Do it"), ...about("1", "lamp"), ...about("2", "shop"), user("And that"), ...about("3", "lamp")]));
+  const last = lastAbout(letters);
+  assert.deepEqual(letters.flatMap((letter) => (isFromIt(letter) && letter.kind === "sent" && last.get(letter.session!.id) === letter.key ? [letter.text] : [])), ["2", "3"]);
 });
 
 test("a session at work for it is shown until a message about it is", () => {
