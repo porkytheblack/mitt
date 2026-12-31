@@ -13,6 +13,7 @@ import { FLIGHT } from "./scenes/flight";
 import { MOON } from "./scenes/moon";
 import { RAIN } from "./scenes/rain";
 import { SPACE } from "./scenes/space";
+import { SUSHI } from "./scenes/sushi";
 import { TOWER } from "./scenes/tower";
 import { TRAIN } from "./scenes/train";
 import { WORKS } from "./scenes/works";
@@ -23,7 +24,7 @@ import { WORLDS } from "./scenes/worlds";
 // every step lights a window or lets a marble go. Nothing here knows of the
 // page, so all of it can be painted and tested without one.
 
-export const SAVERS = [TRAIN, DRIVE, FLIGHT, SPACE, MOON, BRIDGE, CAFE, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
+export const SAVERS = [TRAIN, DRIVE, FLIGHT, SPACE, MOON, BRIDGE, CAFE, SUSHI, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
 export type Saver = (typeof SAVERS)[number];
 export type SaverId = Saver["id"];
 /** One of them, or on and on from one to another. */

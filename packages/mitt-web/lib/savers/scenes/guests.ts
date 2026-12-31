@@ -1,4 +1,4 @@
-import { hash, mix, paint, type Field, type Paint } from "../field";
+import { hash, lerp, mix, paint, type Field, type Paint } from "../field";
 
 // Who comes in: nobody twice, and now and then somebody one wouldn't have
 // thought of. All are drawn from their number, at any size, so that they can
@@ -49,7 +49,7 @@ export function guestOf(seed: number, odd?: Odd): Guest {
   };
 }
 
-export type Doing = "stand" | "cup" | "read" | "type" | "wave" | "phone" | "talk" | "knit";
+export type Doing = "stand" | "cup" | "read" | "type" | "wave" | "phone" | "talk" | "knit" | "eat";
 export interface Bearing {
   readonly turn?: -1 | 0 | 1;
   /** Steps it has made; without them it stands. */
@@ -68,6 +68,8 @@ export interface Bearing {
   readonly share?: number;
   /** What it carries. */
   readonly holds?: Paint;
+  /** While it eats: how far what it has between its sticks is up at its mouth. */
+  readonly lift?: number;
   /** Seen from behind. */
   readonly back?: boolean;
 }
@@ -76,7 +78,7 @@ export interface Bearing {
 export const tallOf = ({ child }: Guest): number => (child ? FULL * 0.8 : FULL);
 
 /** Paints one that stands with its feet at x, foot. `size`: half a head, in cells. */
-export function person(field: Field, guest: Guest, x: number, foot: number, size: number, { turn = 0, walk, sits = false, doing = "stand", talks = false, glad = false, blink = false, look = [0, 0], t = 0, wash = 0, share = 0, holds, back = false }: Bearing = {}): void {
+export function person(field: Field, guest: Guest, x: number, foot: number, size: number, { turn = 0, walk, sits = false, doing = "stand", talks = false, glad = false, blink = false, look = [0, 0], t = 0, wash = 0, share = 0, holds, lift = 0, back = false }: Bearing = {}): void {
   const { seed, odd, child } = guest;
   const any = (which: number) => hash(seed, which);
   const ink = (hex: string): Paint => (share > 0 ? mix(paint(hex), wash, share) : paint(hex));
@@ -284,6 +286,14 @@ export function person(field: Field, guest: Guest, x: number, foot: number, size
       sleeve(-1, -1.9, 5.6, -0.6, 5.2);
       sleeve(1, 1.9, 5.7 + up, cx + 0.45, cy);
       box(cx - 0.32, cy - 0.2, cx + 0.3, cy + 0.42, holds ?? white);
+    } else if (doing === "eat") {
+      // With two sticks, from what is before it up to its mouth.
+      const [hx, hy] = [lerp(1.5, 1.35, lift), lerp(5.3, 7.9, lift)];
+      const [mx, my] = [lerp(0.2, 0.1 + face, lift), lerp(4.5, 9, lift)];
+      sleeve(-1, -1.9, 5.7, -1, 5);
+      sleeve(1, 2, 5.9 + lift, hx, hy);
+      for (const stick of [-0.12, 0.12]) line(hx + 0.3, hy + 0.5, mx + 0.2, my + stick, ink("#8a3a2c"), 0.11);
+      if (holds) oval(mx, my, 0.34, 0.24, holds);
     } else if (doing === "read") {
       sleeve(-1, -1.9, 5.8, -1, 6);
       sleeve(1, 1.9, 5.8, 1, 6);
