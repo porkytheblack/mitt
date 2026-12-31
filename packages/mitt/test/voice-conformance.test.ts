@@ -11,6 +11,7 @@ import { geminiLive } from "../src/voice/speech/gemini-live.js";
 import { gptLive } from "../src/voice/speech/gpt-live.js";
 import { LiveSession, type LiveService } from "../src/voice/speech/live.js";
 import { bytesOf } from "../src/voice/speech/sound.js";
+import { inWords } from "../src/voice/speech/trouble.js";
 import type { VoiceService } from "../src/voice/service.js";
 
 /*
@@ -162,4 +163,19 @@ describe("what Glove asks of a speech session", () => {
       assert.ok(results.length >= 9);
       assert.deepEqual(results.filter(({ passed }) => !passed).map(({ error }) => error), []);
     });
+});
+
+test("a model that a provider doesn't have is said on the call, with where to choose another", async () => {
+  const refuses = { name: "test", setSystemPrompt: () => undefined, prompt: async () => Promise.reject(new Error("400 Unsupported model old-flash")) } as unknown as ModelAdapter;
+  const adapter = new Cascade({
+    model: refuses,
+    troubled: (error) => inWords({ name: "Example AI", what: "old-flash" }, error),
+    ears: () => ({ open: async () => undefined, hear: () => undefined, close: async () => undefined }),
+    mouth: async () => ({ begin: () => ({ say: () => undefined, end: () => undefined, cut: () => undefined }) }),
+  });
+  running.push(adapter);
+  const told = new Promise<Error>((resolve) => void adapter.on("error", resolve));
+  await adapter.connect();
+  adapter.injectText("Say hello.", { respond: true, role: "system" });
+  assert.equal((await told).message, "Example AI doesn't have old-flash for your key. Choose another under Voice in the settings.");
 });

@@ -20,7 +20,7 @@ const QUICK: ReadonlyArray<readonly [provider: string, model: string]> = [
   ["gemini", "gemini-3.6-flash"],
   ["openai", "gpt-4.1-mini"],
   ["anthropic", "claude-haiku-5-5"],
-  ["mimo", "mimo-v2.5"],
+  ["mimo", "mimo-v2.6-flash"],
   ["openrouter", "google/gemini-3.6-flash"],
   ["vercel", "google/gemini-3.6-flash"],
 ];

@@ -72,9 +72,11 @@ export function serviceOf(config: MittConfig, id: VoiceServiceId): VoiceService 
 
 /** The service calls go through: the one the person named, else the first with a key. Undefined when that one has none. */
 export function voiceService(config: MittConfig): VoiceService | undefined {
-  const id = config.voice?.use ?? keyed(config)[0];
+  const id = usedBy(config);
   return id && serviceOf(config, id);
 }
+
+const usedBy = (config: MittConfig): VoiceServiceId | undefined => config.voice?.use ?? keyed(config)[0];
 
 /** The voice texts are read aloud with, where that is ElevenLabs' work too: it is the voice Mitt has already. */
 const readAloudWith = ({ abilities }: MittConfig, id: VoiceServiceId): string | undefined =>
@@ -107,6 +109,7 @@ export function whyNoCall(config: MittConfig): string | undefined {
 }
 
 export interface VoiceView {
+  /** What a call goes through, whether the person named it or it is the one with a key. */
   readonly use?: VoiceServiceId;
   /** What thinks on a call, where the service leaves that to Mitt: `provider/model`. */
   readonly model?: string;
@@ -124,7 +127,8 @@ export interface VoiceView {
 }
 
 export function voiceView(config: MittConfig): VoiceView {
-  const { use, voices, speech: chosen } = config.voice ?? {};
+  const { voices, speech: chosen } = config.voice ?? {};
+  const use = usedBy(config);
   const { model, problem } = frontOf(config);
   const usable = keyed(config);
   return {

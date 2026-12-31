@@ -323,6 +323,14 @@ describe("the settings of a call", () => {
     assert.match(frontOf({ model: "claude-code/opus" }).problem!, /Claude Code/);
   });
 
+  it("begins with a model that MiMo still has", () => assert.deepEqual(frontOf({ model: "claude-code/opus", providers: { mimo: key } }), { model: "mimo/mimo-v2.6-flash" }));
+
+  it("shows what a call goes through, though nobody named it", () => {
+    assert.equal(voiceView({ providers: { elevenlabs: key } }).use, "elevenlabs");
+    assert.equal(voiceView({ providers: { elevenlabs: key, openai: key }, voice: { use: "openai" } }).use, "openai");
+    assert.equal(voiceView({}).use, undefined);
+  });
+
   it("shows no key, and what is there for each service", () => {
     const view = voiceView({ providers: { elevenlabs: key }, voice: { use: "elevenlabs", voices: { elevenlabs: "Ann" } } });
     assert.ok(!JSON.stringify(view).includes(key.apiKey));

@@ -49,6 +49,8 @@ export interface CascadeParts {
   /** One for the call, once it is known to work. */
   mouth(): Promise<Mouth>;
   readonly model: ModelAdapter;
+  /** What goes wrong with the model, in words for the person. */
+  troubled?(error: Error): Error;
   /** Tools whose answer the model needn't hear when it has said something as it called them: what they do is done. */
   readonly settled?: ReadonlySet<string>;
   /** What a request to the model took. */
@@ -279,7 +281,7 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
 
   /** One request to the model, and what it calls for. Whether it has to go on from there. */
   private async think(answer: Answer): Promise<boolean> {
-    const { model, spent, settled } = this.parts;
+    const { model, troubled, spent, settled } = this.parts;
     const sentences = new Sentences();
     const say = (sentence: string): void => {
       const text = forEars(sentence);
@@ -290,13 +292,17 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
       this.emit("agent_transcript_delta", piece);
     };
     const before = answer.text.length;
-    const result = await model.prompt(
-      { messages: joined(this.history), tools: this.tools },
-      async (type, data) => {
-        if (type === "text_delta") for (const sentence of sentences.push((data as { readonly text: string }).text)) say(sentence);
-      },
-      answer.stop.signal,
-    );
+    const result = await model
+      .prompt(
+        { messages: joined(this.history), tools: this.tools },
+        async (type, data) => {
+          if (type === "text_delta") for (const sentence of sentences.push((data as { readonly text: string }).text)) say(sentence);
+        },
+        answer.stop.signal,
+      )
+      .catch((error: unknown) => {
+        throw troubled?.(asError(error)) ?? error;
+      });
     spent?.(result);
     if (this.answer !== answer) return false;
     const text = result.messages.map((message) => message.text).join("");

@@ -1,6 +1,7 @@
 import type { S2SAdapter } from "glove-voice-s2s";
 import { voiceDemo } from "../../models/demo.js";
-import { mittModel } from "../../models/index.js";
+import { chooseModel, mittModel } from "../../models/index.js";
+import { providers } from "../../models/providers.js";
 import type { MittConfig } from "../../project/config.js";
 import { frontOf } from "../front.js";
 import { VOICE_SERVICES, isStandIn, voiceService, whyNoCall, type VoiceService } from "../service.js";
@@ -10,6 +11,7 @@ import { scribe, speech } from "./elevenlabs.js";
 import { geminiLive } from "./gemini-live.js";
 import { gptLive } from "./gpt-live.js";
 import { LiveSession } from "./live.js";
+import { inWords } from "./trouble.js";
 
 export interface Speech {
   readonly session: S2SAdapter;
@@ -34,10 +36,17 @@ export function speechFor(config: MittConfig, { settled, spent }: Pick<CascadePa
       ears: scribe(service),
       mouth: () => speech(service),
       model: mittModel(config, voiceDemo(), { model, thinking, quick: thinking === undefined }),
+      troubled: (error) => modelTrouble(config, model!, error),
       settled,
       spent: (result) => spent(model!, result),
     }),
   };
+}
+
+function modelTrouble(config: MittConfig, chosen: string, error: Error): Error {
+  const { provider, model } = chooseModel(config, chosen);
+  const { status } = error as { readonly status?: unknown };
+  return inWords({ name: providers[provider]?.name ?? provider, apiKey: config.providers?.[provider]?.apiKey, what: model }, error, typeof status === "number" ? { status } : {});
 }
 
 const liveServiceOf = (service: VoiceService) => (service.id === "openai" ? gptLive(service) : geminiLive(service));
