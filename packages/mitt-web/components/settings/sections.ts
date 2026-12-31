@@ -15,6 +15,7 @@ export const SECTION: Readonly<Record<Section, SectionInfo>> = {
   model: { label: "Models", about: "The main one, tiers for your agent to choose from, those that see and make things, and your keys.", kind: "ask", icon: "spark" },
   agent: { label: "Personal agent", about: "What it is called, how it works for you, and what it remembers.", kind: "mitt", icon: "hand" },
   voice: { label: "Voice", about: "Talking with your agent: what carries the call, and how it sounds.", kind: "check", icon: "call" },
+  language: { label: "Language", about: "What Mitt speaks and writes to you in.", kind: "ask", icon: "speech" },
   profiles: { label: "Profiles", about: "Each a Mitt of its own, with its own agent and settings.", kind: "agent", icon: "layers" },
   auto: { label: "Auto mode", about: "What the reviewer settles alone, and what it brings to you.", kind: "git", icon: "bolt" },
   permissions: { label: "Permissions", about: "What runs without asking, and what never does.", kind: "check", icon: "shield", scoped: true },
@@ -31,7 +32,7 @@ export const SECTION: Readonly<Record<Section, SectionInfo>> = {
 };
 
 export const SECTION_GROUPS: ReadonlyArray<readonly [name: string, sections: ReadonlyArray<Section>]> = [
-  ["How it works", ["model", "agent", "voice", "profiles", "auto", "permissions"]],
+  ["How it works", ["model", "agent", "voice", "language", "profiles", "auto", "permissions"]],
   ["What it can use", ["kits", "servers", "skills", "plugins", "browser", "sandboxes"]],
   ["Here", ["look", "drivers", "storage", "daemon"]],
 ];

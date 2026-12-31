@@ -24,7 +24,7 @@ export function heardOf(text: string, { share, ms }: { readonly share?: number; 
   return /\s/.test(text[chars] ?? " ") ? cut.trim() : cut.replace(/\S*$/, "").trim();
 }
 
-const ENDS = /(?<=[.?!…:;](?:["'”’)]*))\s+|(?<=[。！？])|\n+/u;
+const ENDS = /(?<=[.?!…:;](?:["'”’)*_]*))\s+|(?<=[。！？])|\n+/u;
 
 /** A text that comes in pieces, by the sentence: each once it is whole. The point in 3.5 ends none. */
 export class Sentences {

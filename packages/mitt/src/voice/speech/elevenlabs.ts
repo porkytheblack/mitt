@@ -2,6 +2,7 @@ import { ElevenLabsSTTAdapter, ElevenLabsTTSAdapter } from "glove-voice";
 import type { AbilityModel } from "../../models/abilities.js";
 import { sendForJson } from "../../models/media/ask.js";
 import { voiceId } from "../../models/media/sound.js";
+import { plainOf, type Language } from "../../project/language.js";
 import type { VoiceService } from "../service.js";
 import type { Ears, Mouth, MouthEvents, Utterance } from "./cascade.js";
 import { samplesOf } from "./sound.js";
@@ -50,12 +51,12 @@ class Tokens {
   }
 }
 
-/** What hears. The tokens go with it, so that a new connection has one at once. */
-export function scribe(service: VoiceService): () => Ears {
+/** What hears: the language Mitt goes by, and the others the person is likely to speak. The tokens go with it, so that a new connection has one at once. */
+export function scribe(service: VoiceService, { tag, others }: Language): () => Ears {
   goTo(service);
   const tokens = new Tokens(service, "realtime_scribe");
   return () => {
-    const adapter = new ElevenLabsSTTAdapter({ getToken: () => tokens.take(), model: SCRIBE, language: null, commitStrategy: "turn_prediction", maxReconnects: 0 });
+    const adapter = new ElevenLabsSTTAdapter({ getToken: () => tokens.take(), model: SCRIBE, language: plainOf(tag), ...(others.length ? { secondaryLanguages: [...new Set(others.map(plainOf))] } : {}), commitStrategy: "turn_prediction", maxReconnects: 0 });
     let trouble: Error | undefined;
     return {
       async open(events) {

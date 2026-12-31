@@ -1,6 +1,7 @@
 import { EventEmitter } from "eventemitter3";
 import type { Message, ModelAdapter, ModelPromptResult, Tool, ToolResult } from "glove-core";
 import type { S2SAdapter, S2SEvents, S2SSessionConfig, S2STool } from "glove-voice-s2s";
+import { Aloud, aloud, withoutTags } from "./aloud.js";
 import { Playback } from "./playback.js";
 import { LINE_FORMAT, LINE_RATE } from "./sound.js";
 import { Steady } from "./steady.js";
@@ -49,6 +50,8 @@ export interface CascadeParts {
   /** One for the call, once it is known to work. */
   mouth(): Promise<Mouth>;
   readonly model: ModelAdapter;
+  /** What the model left out of an answer, as a note that has it make up for it. `said`: what it had spoken; `called`: the tools it used for it. */
+  amiss?(answer: { readonly said: string; readonly called: ReadonlyArray<string> }): string | undefined;
   /** What goes wrong with the model, in words for the person. */
   troubled?(error: Error): Error;
   /** Tools whose answer the model needn't hear when it has said something as it called them: what they do is done. */
@@ -67,6 +70,12 @@ interface Answer {
   readonly from: number;
   /** What was given to be spoken. */
   text: string;
+  /** Some of it was made, so they may have heard it. */
+  hasSound: boolean;
+  /** The tools the model used for it. */
+  readonly called: string[];
+  /** The model was told once what it had left out. */
+  isReminded: boolean;
   /** The speech of all of it is there. */
   isMade: boolean;
   /** The results of the calls it waits for, by id. */
@@ -88,7 +97,8 @@ const TRIES = 3;
  * work before the one before has finished. It is the session that Foundry's
  * `voiceCall` runs, and owns what a service that does all three does itself:
  * whose turn it is, stopping when it is spoken over, what of a reply was
- * heard, and the model's tools.
+ * heard, and the model's tools. What the model wants heard it puts in
+ * <speech>; nothing else it writes is spoken.
  */
 export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
   readonly mode = "transport" as const;
@@ -253,11 +263,15 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
       stop: new AbortController(),
       from: this.history.length,
       text: "",
+      hasSound: false,
+      called: [],
+      isReminded: false,
       isMade: false,
       results: new Map(),
       utterance: this.mouth.begin({
         sound: (pcm) => {
           if (this.answer !== answer) return;
+          answer.hasSound = true;
           this.playback.play(pcm, LINE_RATE);
           this.emit("audio", pcm, LINE_FORMAT);
         },
@@ -282,7 +296,9 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
   /** One request to the model, and what it calls for. Whether it has to go on from there. */
   private async think(answer: Answer): Promise<boolean> {
     const { model, troubled, spent, settled } = this.parts;
+    const heard = new Aloud();
     const sentences = new Sentences();
+    let hasStreamed = false;
     const say = (sentence: string): void => {
       const text = forEars(sentence);
       if (!text || this.answer !== answer) return;
@@ -296,7 +312,9 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
       .prompt(
         { messages: joined(this.history), tools: this.tools },
         async (type, data) => {
-          if (type === "text_delta") for (const sentence of sentences.push((data as { readonly text: string }).text)) say(sentence);
+          if (type !== "text_delta") return;
+          hasStreamed = true;
+          for (const sentence of sentences.push(heard.push((data as { readonly text: string }).text))) say(sentence);
         },
         answer.stop.signal,
       )
@@ -306,14 +324,37 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
     spent?.(result);
     if (this.answer !== answer) return false;
     const text = result.messages.map((message) => message.text).join("");
-    say(sentences.end());
     // Not every model sends its words as it finds them.
-    if (answer.text.length === before) for (const sentence of sentences.push(`${text}\n`)) say(sentence);
+    if (!hasStreamed) for (const sentence of sentences.push(heard.push(text))) say(sentence);
+    say(sentences.end());
+    // The voice may fail at the last of it, and then none of this was said.
+    if (this.answer !== answer) return false;
     const calls = result.messages.flatMap(({ tool_calls = [] }) => tool_calls);
     this.history.push({ sender: "agent", text, ...(calls.length ? { tool_calls: calls } : {}) });
-    if (!calls.length) return false;
+    if (!calls.length) {
+      const missing = this.missing(answer, text);
+      if (!missing) return false;
+      if (answer.isReminded) {
+        // It doesn't take to <speech>: better all it writes than nothing.
+        if (!answer.text) for (const sentence of sentences.push(`${withoutTags(text)}\n`)) say(sentence);
+        return false;
+      }
+      answer.isReminded = true;
+      this.history.push({ sender: "user", text: asNote(missing) });
+      return true;
+    }
+    answer.called.push(...calls.map(({ tool_name }) => tool_name));
     await this.call(calls, answer);
-    return this.answer === answer && !(answer.text.length > before && calls.every(({ tool_name }) => settled?.has(tool_name)));
+    // Reminded to call it, it had said what there was to say.
+    const hasSaid = answer.text.length > before || (answer.isReminded && answer.text.length > 0);
+    return this.answer === answer && !(hasSaid && calls.every(({ tool_name }) => settled?.has(tool_name)));
+  }
+
+  /** What an answer lacks as the model ends it. Quick models forget themselves, and the person would wait for nothing. */
+  private missing({ text, called }: Answer, written: string): string | undefined {
+    if (text) return this.parts.amiss?.({ said: text, called });
+    // Nothing written and nothing looked up is silence as it is meant to be.
+    return written.trim() || called.length ? NOT_HEARD : undefined;
   }
 
   /** Has the tools run, and keeps what they answer. The history is whole at any time: a call the person speaks over counts as under way. */
@@ -360,6 +401,7 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
       return;
     }
     this.drop();
+    if (answer?.text && !answer.hasSound) this.unsay(answer, "", "What you said couldn't be spoken, and they heard nothing of it:");
     this.emit("agent_speech_stopped");
   }
 
@@ -378,13 +420,13 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
   }
 
   /** Has the history say only what was heard of an answer, and the model know of the rest. */
-  private unsay({ from, text }: Answer, heard: string): void {
+  private unsay({ from, text }: Answer, heard: string, why = heard ? "They spoke over you after that, and didn't hear:" : "They spoke before you did, and heard nothing of:"): void {
     const since = this.history.splice(from).filter(({ sender, tool_calls }) => sender === "user" || tool_calls?.length);
     const missed = text.trim().slice(heard.length).trim();
     this.history.push(
       ...since.map((message) => (message.sender === "agent" ? { ...message, text: "" } : message)),
-      ...(heard ? [{ sender: "agent" as const, text: heard }] : []),
-      ...(missed ? [{ sender: "user" as const, text: asNote(heard ? `They spoke over you after that, and didn't hear: ${missed}` : `They spoke before you did, and heard nothing of: ${missed}`) }] : []),
+      ...(heard ? [{ sender: "agent" as const, text: aloud(heard) }] : []),
+      ...(missed ? [{ sender: "user" as const, text: asNote(`${why} ${missed}`) }] : []),
     );
   }
 
@@ -397,6 +439,8 @@ export class Cascade extends EventEmitter<S2SEvents> implements S2SAdapter {
 }
 
 const asError = (error: unknown): Error => (error instanceof Error ? error : new Error(String(error)));
+
+const NOT_HEARD = "Your user has heard nothing: only what stands in <speech> is spoken. If there is something for them to hear, say it now, in <speech>. If not, write nothing.";
 
 /** What the model is told that the person didn't say. */
 const asNote = (text: string): string => `<note>\n${text}\n</note>`;

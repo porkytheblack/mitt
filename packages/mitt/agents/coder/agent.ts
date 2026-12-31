@@ -10,6 +10,7 @@ import { PatientModel } from "../../src/models/patience.js";
 import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { agentsComputer } from "../../src/project/computer.js";
 import { lookForNeeds } from "../../src/project/kits/needs.js";
+import { languageOf } from "../../src/project/language.js";
 import { mcpAllowed } from "../../src/project/plugins.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
 import { observing } from "./changes.js";
@@ -82,6 +83,7 @@ export default defineAgent({
       delivers: Boolean(await run.results()),
       abilities: abilityGuide(await run.studio(), { makes: mode !== "plan" }),
       eyes: Boolean(await run.eyes()),
+      language: (await languageOf(config)).name,
     });
   },
   tools: async (_agent, ctx) => {

@@ -11,6 +11,7 @@ import { cachedInInput, sessionModel } from "../../src/models/session.js";
 import { shownIn } from "../../src/partner/clock.js";
 import { preferencesIn } from "../../src/partner/preferences.js";
 import { readUserConfig } from "../../src/project/config.js";
+import { languageOf } from "../../src/project/language.js";
 import { FileStore, meterConversation } from "../../src/state/file-store.js";
 import { abilityGuide } from "../../src/tools/abilities.js";
 import { helpers } from "./helpers.js";
@@ -54,7 +55,7 @@ export default defineAgent({
   },
   systemPrompt: async (_agent, ctx) => {
     const { config, kits, skills, services, tiers, studio, others } = await partnerContext(ctx);
-    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services, tiers, abilities: abilityGuide(studio), others: others.length > 0 });
+    return partnerPrompt(preferencesIn(ctx.agentInstance), { web: config.web, kits, skills, services, tiers, abilities: abilityGuide(studio), others: others.length > 0, language: (await languageOf(config)).name });
   },
   tools: async (_agent, ctx) => partnerTools(await partnerContext(ctx), ctx),
   subagents: async (_agent, ctx) => helpers(await partnerContext(ctx), ctx),

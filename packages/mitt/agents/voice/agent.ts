@@ -1,5 +1,6 @@
 import { defineAgent } from "glove-foundry";
 import { s2sDrivenModel } from "glove-voice-s2s";
+import { thinksWithMitt } from "../../src/voice/service.js";
 import { FileStore } from "../../src/state/file-store.js";
 import { callContext } from "./context.js";
 import { voicePrompt } from "./prompt.js";
@@ -20,7 +21,7 @@ export default defineAgent({
   model: () => s2sDrivenModel("voice"),
   systemPrompt: async (_agent, ctx) => {
     const call = await callContext(ctx);
-    return voicePrompt(call, { canSearch: voiceTools(call).some(({ name }) => name === "web_search") });
+    return voicePrompt(call, { canSearch: voiceTools(call).some(({ name }) => name === "web_search"), tagged: thinksWithMitt(call.config) });
   },
   tools: async (_agent, ctx) => voiceTools(await callContext(ctx)),
   builtins: [],

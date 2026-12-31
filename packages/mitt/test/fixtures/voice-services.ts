@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import type { DemoStep } from "../../src/models/demo-model.js";
 import { demoScript } from "../../src/models/demo-scripts.js";
 import type { VoiceServiceId } from "../../src/project/voice-config.js";
 import { DemoEars } from "../../src/voice/speech/demo.js";
@@ -49,8 +50,11 @@ interface Turn {
   readonly called: string[];
   lastResult: string;
 }
+/** A service that thinks itself speaks all it says, and knows of no <speech>. */
+const itself = (step: DemoStep): DemoStep => JSON.parse(JSON.stringify(step).replace(/<\/?speech>/g, "")) as DemoStep;
+
 const nextOf = (turn: Turn): { readonly say?: string; readonly call?: string; readonly input?: Record<string, unknown>; readonly along?: string } =>
-  demoScript("voice")({ text: turn.text, called: turn.called, results: turn.lastResult ? [turn.lastResult] : [], lastResult: turn.lastResult, context: "" } as unknown as Parameters<ReturnType<typeof demoScript>>[0]) as never;
+  itself(demoScript("voice")({ text: turn.text, called: turn.called, results: turn.lastResult ? [turn.lastResult] : [], lastResult: turn.lastResult, context: "" } as unknown as Parameters<ReturnType<typeof demoScript>>[0])) as never;
 
 type Answer = readonly [status: number, body: unknown];
 

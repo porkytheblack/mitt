@@ -1,5 +1,6 @@
 import { MEDIA_PROVIDERS } from "../project/model-roles.js";
 import type { MittConfig } from "../project/config.js";
+import { plainOf, type Language } from "../project/language.js";
 import { VOICE_SERVICE_IDS, type VoiceServiceId } from "../project/voice-config.js";
 import { isDemo } from "../models/demo.js";
 import { providers } from "../models/providers.js";
@@ -94,6 +95,12 @@ function isAtHome({ id, baseURL }: VoiceService): boolean {
 /** Whether a call goes through the stand-in that tests and demos talk with. */
 export const isStandIn = (config: MittConfig): boolean => isDemo() && !voiceService(config);
 
+/** Whether a model of the person's thinks on a call, between something that hears and something that speaks. */
+export function thinksWithMitt(config: MittConfig): boolean {
+  const service = voiceService(config);
+  return service ? VOICE_SERVICES[service.id].thinks === "mitt" : isStandIn(config);
+}
+
 /** Why the person can't call, in words for them; undefined when they can. */
 export function whyNoCall(config: MittConfig): string | undefined {
   if (isStandIn(config)) return undefined;
@@ -115,6 +122,8 @@ export interface VoiceView {
   readonly model?: string;
   /** What is wrong with the model the person set, whether another one stands in for it or not. */
   readonly modelProblem?: string;
+  /** Why the service calls go through can't well speak the language Mitt goes by. */
+  readonly languageProblem?: string;
   readonly services: ReadonlyArray<{
     readonly id: VoiceServiceId;
     readonly name: string;
@@ -126,15 +135,25 @@ export interface VoiceView {
   }>;
 }
 
-export function voiceView(config: MittConfig): VoiceView {
+/** What ElevenLabs' quick voices speak. The other services' speak all that Mitt knows. */
+const FLASH: ReadonlySet<string> = new Set("ar bg cs da de el en es fi fil fr hi hr hu id it ja ko ms nl no pl pt ro ru sk sv ta tr uk vi zh".split(" "));
+
+function whyNotIn({ tag, name }: Language, id: VoiceServiceId | undefined, speech: string): string | undefined {
+  if (id !== "elevenlabs" || !speech.startsWith("eleven_flash_") || FLASH.has(plainOf(tag))) return undefined;
+  return `ElevenLabs' quick voices don't speak ${name}, and it will sound wrong. Gemini Live speaks it.`;
+}
+
+export function voiceView(config: MittConfig, language: Language): VoiceView {
   const { voices, speech: chosen } = config.voice ?? {};
   const use = usedBy(config);
   const { model, problem } = frontOf(config);
   const usable = keyed(config);
+  const languageProblem = whyNotIn(language, use, (use && chosen?.[use]) ?? VOICE_SERVICES.elevenlabs.speech);
   return {
     ...(use ? { use } : {}),
     ...(model ? { model } : {}),
     ...(problem ? { modelProblem: problem } : {}),
+    ...(languageProblem ? { languageProblem } : {}),
     services: VOICE_SERVICE_IDS.map((id) => {
       const { name, about, thinks, speech } = VOICE_SERVICES[id];
       return { id, name, about, thinks, hasKey: usable.includes(id), speech: chosen?.[id] ?? speech, ...(voices?.[id] ? { voice: voices[id] } : {}) };

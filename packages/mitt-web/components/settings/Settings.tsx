@@ -20,6 +20,7 @@ import { BrowserSection } from "./Browser";
 import { DaemonSection } from "./Daemon";
 import { DriversSection } from "./Drivers";
 import { KitsSection } from "./Kits";
+import { LanguageSection } from "./Language";
 import { LookSection } from "./Look";
 import { ModelSection } from "./Model";
 import { Behind } from "./parts";
@@ -136,6 +137,8 @@ export function SettingsPage({ place, onGo, onClose, onMenu, projects, setup, hu
         return <AgentSection partner={partner} config={config} profiles={profiles} />;
       case "voice":
         return config ? <VoiceSection config={config} onConfig={onConfig} /> : null;
+      case "language":
+        return config ? <LanguageSection config={config} onConfig={onConfig} /> : null;
       case "profiles":
         return <ProfilesSection profiles={profiles} onNew={onNewProfile} />;
       case "auto":

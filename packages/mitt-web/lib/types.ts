@@ -171,6 +171,8 @@ export interface ConfigView {
   /** The names tiers usually have, and what each is for. */
   readonly usualTiers?: Readonly<Record<string, string>>;
   readonly abilities?: ReadonlyArray<AbilityView>;
+  /** Absent from an older daemon. */
+  readonly language?: LanguageView;
   /** What there is to talk with; absent from an older daemon. */
   readonly voice?: VoiceView;
   readonly auto: AutoView;
@@ -185,6 +187,19 @@ export interface ConfigView {
   readonly remotes?: ReadonlyArray<RemoteView>;
   /** Where this one listens, for others to reach it. */
   readonly server?: { readonly host?: string; readonly port?: number; readonly tokenSet: boolean };
+}
+
+/** What Mitt speaks and writes to the person in. Languages go by their codes: `it`, `pt-BR`. */
+export interface LanguageView {
+  readonly tag: string;
+  readonly name: string;
+  /** Others that the daemon's computer is set to, which a call listens for too. */
+  readonly others: ReadonlyArray<string>;
+  /** The one the person chose. Without it, it is the computer's. */
+  readonly set?: string;
+  /** The computer's first one. */
+  readonly here: string;
+  readonly known: ReadonlyArray<string>;
 }
 
 /** One of the services a call can go through. All of them hear and speak; they differ in who thinks. */
@@ -209,6 +224,8 @@ export interface VoiceView {
   /** What thinks on a call where the service leaves that to Mitt. */
   readonly model?: string;
   readonly modelProblem?: string;
+  /** Why its voices can't well speak the language that is set. */
+  readonly languageProblem?: string;
   readonly services: ReadonlyArray<VoiceServiceView>;
 }
 
@@ -321,6 +338,8 @@ export interface ConfigChange {
   readonly tiers?: Readonly<Record<string, { readonly model?: string; readonly thinking?: Thinking | null; readonly about?: string | null } | null>>;
   /** `null` turns one off, or puts a setting of it back. */
   readonly abilities?: { readonly [Id in AbilityId]?: { readonly model?: string; readonly ask?: boolean | null; readonly voice?: string | null } | null };
+  /** By its code; `null` is the computer's. */
+  readonly language?: string | null;
   /** `null` puts a setting back to its default. */
   readonly voice?: { readonly use?: string | null; readonly model?: string | null; readonly voices?: Readonly<Record<string, string | null>> };
   /** `null` puts a setting back to the profile's. */

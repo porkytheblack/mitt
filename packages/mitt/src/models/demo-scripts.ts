@@ -1,3 +1,4 @@
+import { aloud } from "../voice/speech/aloud.js";
 import { MESSAGE_AGENT_TOOL, NOTHING_TO_TELL, OPEN_TERMINAL_TOOL } from "../protocol.js";
 import type { DemoStep, DemoTurn } from "./demo-model.js";
 
@@ -374,7 +375,13 @@ function partner(turn: DemoTurn): DemoStep {
 }
 
 /** The agent on a call. What isn't the person's own words reaches it as a note. */
-function voice({ text, called, lastResult }: DemoTurn): DemoStep {
+function voice(turn: DemoTurn): DemoStep {
+  const step = onCall(turn);
+  if ("say" in step) return say(aloud(step.say));
+  return step.along ? { ...step, along: aloud(step.along) } : step;
+}
+
+function onCall({ text, called, lastResult }: DemoTurn): DemoStep {
   const word = /<word-from-mitt>\n([^]*?)\n<\/word-from-mitt>/.exec(text)?.[1];
   const asked = text.replace(/<note>[^]*?<\/note>|<word-from-mitt>[^]*/g, "").trim();
   if (!asked && word) return say(`Mitt says: ${word}`);

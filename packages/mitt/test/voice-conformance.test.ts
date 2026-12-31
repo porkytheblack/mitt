@@ -54,7 +54,7 @@ const WIRES: Readonly<Record<Exclude<VoiceServiceId, "elevenlabs">, Wire>> = {
     },
   },
   gemini: {
-    service: geminiLive,
+    service: (service) => geminiLive(service, { tag: "it" }),
     say(said) {
       if (said.__conformance === "audio") return [{ serverContent: { modelTurn: { parts: [{ inlineData: { mimeType: "audio/pcm;rate=24000", data: base64(said.samples) } }] } } }];
       if (said.__conformance === "user_transcript") return [{ serverContent: { inputTranscription: { text: said.text } } }];
@@ -119,7 +119,7 @@ function inParts(): ConformanceContext {
       outbound.push(JSON.parse(JSON.stringify(request)));
       const call = next;
       next = undefined;
-      return { messages: [{ sender: "agent", text: call ? "" : "Well.", ...(call ? { tool_calls: [call] } : {}) }], tokens_in: 1, tokens_out: 1 };
+      return { messages: [{ sender: "agent", text: call ? "" : "<speech>Well.</speech>", ...(call ? { tool_calls: [call] } : {}) }], tokens_in: 1, tokens_out: 1 };
     },
   } as unknown as ModelAdapter;
   const adapter = new Cascade({

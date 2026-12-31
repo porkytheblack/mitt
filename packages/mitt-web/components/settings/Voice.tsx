@@ -10,6 +10,7 @@ import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Tray, useTray } from "../ui/Tray";
 import { KeyForm, type ProviderChange } from "./Keys";
+import { LanguageLine, listensFor } from "./Language";
 import { Behind, Group, Problem, messageOf, useConfigChange, useSaving } from "./parts";
 
 /** While the person still types, nothing is asked for. */
@@ -148,11 +149,12 @@ function useVoiceName({ id, voice }: VoiceServiceView): [name: string, named: (c
 }
 
 /** What can be chosen about the service that calls go through. */
-function OnACall({ service, config, change }: { service: VoiceServiceView; config: ConfigView; change: (change: ConfigChange) => Promise<void> }) {
+function OnACall({ service, config, change, onConfig }: { service: VoiceServiceView; config: ConfigView; change: (change: ConfigChange) => Promise<void>; onConfig: (config: ConfigView) => void }) {
   const voices = useTray("voices");
   const models = useTray("voice-model");
   const [voiceName, named] = useVoiceName(service);
-  const { model, modelProblem } = config.voice ?? {};
+  const { model, modelProblem, languageProblem } = config.voice ?? {};
+  const { problem, save } = useConfigChange(onConfig);
   return (
     <Group title="On a call" about="Call your agent with the receiver beside the box you write to it in, or with ⌘⇧K.">
       <div className="set-line role-line" data-set="">
@@ -164,6 +166,8 @@ function OnACall({ service, config, change }: { service: VoiceServiceView; confi
           <span className="role-name">{voiceName}</span>
         </button>
       </div>
+      {config.language ? <LanguageLine language={config.language} about={service.id === "elevenlabs" ? listensFor(config.language) : undefined} save={save} /> : null}
+      <Problem>{problem ?? languageProblem}</Problem>
       {service.thinks === "mitt" ? (
         <div className="set-line role-line" data-set="">
           <div className="set-text">
@@ -223,7 +227,7 @@ export function VoiceSection({ config, onConfig }: { config: ConfigView; onConfi
         </ul>
         <Problem>{problem}</Problem>
       </Group>
-      {inUse ? <OnACall key={inUse.id} service={inUse} config={config} change={change} /> : null}
+      {inUse ? <OnACall key={inUse.id} service={inUse} config={config} change={change} onConfig={onConfig} /> : null}
       <p className="set-empty voice-apart">&ldquo;Speaking&rdquo; and &ldquo;Listening&rdquo; under Models are something else: they make sound files and write down recordings.</p>
     </>
   );

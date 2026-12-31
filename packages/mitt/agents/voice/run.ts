@@ -6,6 +6,7 @@ import { speechFor } from "../../src/voice/speech/index.js";
 import type { EndedBecause } from "../../src/voice/line.js";
 import { callContext, forgetCall, type CallContext } from "./context.js";
 import { GREETING } from "./prompt.js";
+import { promisedOnly } from "./promises.js";
 import { CallRoom } from "./room.js";
 import { SETTLED } from "./tools/index.js";
 import { meterCall } from "./meter.js";
@@ -37,12 +38,12 @@ export async function callRun(agent: IGloveRunnable, ctx: AgentHandlerContext): 
 }
 
 async function hold(agent: IGloveRunnable, ctx: AgentHandlerContext, context: CallContext): Promise<void> {
-  const { log, config, preferences, redact } = context;
+  const { log, config, language, preferences, redact } = context;
   let room: CallRoom | undefined;
   let because: EndedBecause = "failed";
   let problem: string | undefined;
   try {
-    const { session, model } = speechFor(config, { settled: SETTLED, spent: meterCall(agent.store, ctx.conversationId) });
+    const { session, model } = speechFor(config, { language, settled: SETTLED, amiss: promisedOnly, spent: meterCall(agent.store, ctx.conversationId) });
     room = new CallRoom(context, { agent: preferences.name, model });
     const here = room;
     await here.listen();

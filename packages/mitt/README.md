@@ -126,12 +126,17 @@ You can edit the file by hand, or let Mitt do it. It keeps what it doesn't chang
 mitt config                         # the model, thinking, the kit, and each provider: key set or not, endpoint
 mitt config model mimo/mimo-v2.6-pro
 mitt config thinking high           # auto, off, low, medium or high
+mitt config language it             # what Mitt speaks to you in; or: default
 mitt config key openrouter          # asks for the key without echoing it; or pipe it in
 mitt config endpoint mimo https://token-plan-ams.xiaomimimo.com/v1   # or: default
 mitt config remove openrouter       # forgets the provider's key and endpoint
 ```
 
 The web front has the same under Settings, at the bottom of the sessions list. A key you paste there goes to the daemon and never comes back to the page.
+
+### Language
+
+Mitt writes and speaks to you in your computer's language: on a Mac the first of its preferred languages, elsewhere the one of your terminal. `"language": "it"` in your config, `mitt config language it` or **Language** in the settings sets another, by its code. When you use another language yourself, you are answered in that one. Code, comments and commit messages stay in the project's own.
 
 ### Model lists
 
@@ -749,6 +754,8 @@ All of `"voice"` is optional. `use` says which service when several have a key. 
 
 - **Who you talk with is quick, and does little itself.** It answers from what it knows of you, looks at what your sessions are at, and searches the web if you have a [service](#searching-and-research) for that. What takes work it passes on to your agent, and goes on talking. What you said yourself goes along, so your agent can tell it from what the voice made of it, and asks you when the two don't match.
 - **What comes back is told at the next pause**, and is in the conversation in any case. So are the questions that need your yes: nothing is ever allowed by voice.
+- **It speaks your [language](#language)**, and listens for the others your computer is set to as well. ElevenLabs' quick voices don't have all of them, and the settings say when they lack yours.
+- **Not all it thinks is spoken.** With ElevenLabs, only what your quick model puts in `<speech>` is. So it may keep a note to itself, or say nothing to what wasn't meant for it.
 - **Speak over it** and it stops. It knows how far you heard it.
 - **You can leave the page.** The call waits half a minute for you to come back. It ends when you hang up or say goodbye, after three minutes without a word, and after half an hour. There is one call at a time.
 - **What was said stays in the conversation**, and your agent reads it with its next turn there. If you were cut off, or your last words had no answer, it looks at once whether something is still to be done.
@@ -973,7 +980,7 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 
 | Method | What it does |
 | --- | --- |
-| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, `tiers`, `abilities`, auto mode, `browser`, `sandboxes`, `web`, `voice` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays; the same goes for `tiers`, by name, and `abilities`, by id. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
+| `config.get`, `config.set {…}` | your model, thinking, providers, model settings, `tiers`, `abilities`, auto mode, `browser`, `sandboxes`, `web`, `language`, `voice` and `remotes`. In `web`, `hosts` is the list read without asking, `services` changes the ones it names (`null` forgets one with its key), and `search` says which is asked first. In `remotes`, `null` forgets one, and what isn't said stays; the same goes for `tiers`, by name, and `abilities`, by id. In `sandboxes`, `null` puts a setting back to its default. `config.get` also says how this computer runs `mitt`, as `command` |
 | `remotes.check { name }` | whether another computer's Mitt answers, since when it runs, or what is wrong |
 | `models.list { provider?, refresh? }` | the models your providers offer |
 | `models.forAbility { ability, provider }` | what one provider has for an [ability](#what-the-main-model-cant-do), with the voices where it says |

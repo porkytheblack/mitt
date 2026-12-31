@@ -23,6 +23,8 @@ export interface PromptPlaces {
   readonly signIns?: ReadonlyArray<string>;
   /** The MCP servers with several accounts of the person's, by what they call those. */
   readonly accounts?: ReadonlyArray<{ readonly server: string; readonly names: ReadonlyArray<string> }>;
+  /** The language the person is written to in: "Italian". */
+  readonly language?: string;
   /** The session's scratch folder, outside the project. */
   readonly scratch?: string;
   /** The browser tools are there: the daemon runs a browser for the session. */
@@ -46,7 +48,7 @@ export interface PromptPlaces {
  * of any work. It isn't told of what isn't there: images it can't look at,
  * the explorer, or somewhere to hand things over.
  */
-const base = ({ kit, explorer = true, delivers = false, suggests = false, eyes = false }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
+const base = ({ kit, explorer = true, delivers = false, suggests = false, eyes = false, language = "English" }: PromptPlaces, sandboxed: boolean): string => `You are Mitt, an agent working in the user's project through tools. You make real changes to real files.${kit ? `
 
 ${kit.role}` : ""}
 
@@ -74,6 +76,7 @@ What you hand over:
 - <expected-results>, when you see it, lists what whoever asked for the work wants back. The work isn't done until each of them is handed over as it was asked for, or you have said why it can't be.` : ""}
 
 How you write:
+- Write to the user in ${language}, and when they write to you in another language, in that one. What goes into the project, such as code, comments, texts and commit messages, is in the project's own.
 - Your replies are read in a terminal or on a web page. Be brief and direct. No preamble, no closing summary of what you're about to do.
 - Numbers that are easier seen than read, such as measurements, a trend or a comparison, you can draw: a \`\`\`chart block is a chart on the web page, and its numbers in the terminal. It holds "type: line" (or area, bar, scatter), "title: …" and "unit: …", each on a line of its own, then the numbers as CSV: a row of names, then a row for each point, the first column going along the axis.
 - When you finish, say what changed and how you checked it, in a few lines. Mention anything you could not verify.`;

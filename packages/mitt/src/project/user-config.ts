@@ -10,6 +10,7 @@ import { voiceView, type VoiceView } from "../voice/service.js";
 import { mittCommand, listening, type Listening } from "../state/here.js";
 import { editUserConfig } from "./config-file.js";
 import { ModelPricing, ProviderSettings, Thinking, browserOn, globalConfigPath, readUserConfig, type MittConfig } from "./config.js";
+import { LanguageTag, knownLanguage, languageView, type LanguageView } from "./language.js";
 import { ABILITIES, ABILITY_IDS, AbilityChanges, MEDIA_PROVIDERS, TierChanges, USUAL_TIERS, aboutTier, changedAbilities, changedTiers, isMaking, ASKS, tierNames, type AbilityId } from "./model-roles.js";
 import { AUTO_KINDS, AUTO_PROFILES, autoSettings, type AutoConfig, type AutoSettings } from "./auto-settings.js";
 import { RemoteChanges, changedRemotes, remoteViews, type RemoteView } from "./remotes.js";
@@ -69,6 +70,8 @@ export const ConfigChange = z.object({
   sandboxes: SandboxChanges.optional(),
   /** What of the web is read without asking, and the services asked about it. */
   web: WebChanges.optional(),
+  /** The language Mitt writes and speaks to you in; `null` is this computer's. */
+  language: LanguageTag.nullable().optional(),
   /** Talking with your own agent: the service, the model that thinks on a call, and the voices. */
   voice: VoiceChanges.optional(),
   /** Mitt on other computers, by name. The token a remote has is kept when none is given, unless its address now leads elsewhere. */
@@ -140,6 +143,7 @@ export interface ConfigView {
   readonly browser: BrowserView;
   readonly sandboxes: SandboxesView;
   readonly web: WebView;
+  readonly language: LanguageView;
   readonly voice: VoiceView;
   /** Mitt on other computers. */
   readonly remotes: ReadonlyArray<RemoteView>;
@@ -181,7 +185,7 @@ export async function configView(): Promise<ConfigView> {
   } catch (error) {
     problem = error instanceof Error ? error.message : String(error);
   }
-  const claudeCode = await claudeCodeState(config);
+  const [claudeCode, language] = await Promise.all([claudeCodeState(config), languageView(config)]);
   const views = Object.values(providers).map((def): ProviderView => {
     const settings = config.providers?.[def.id] ?? {};
     const keyField = def.requiresApiKey === false ? null : def.format === "bedrock" ? "accessKeyId" : "apiKey";
@@ -222,7 +226,8 @@ export async function configView(): Promise<ConfigView> {
     browser: await browserView(config),
     sandboxes: sandboxesView(config.sandboxes),
     web: webView(config.web),
-    voice: voiceView(config),
+    language,
+    voice: voiceView(config, language),
     remotes: remoteViews(config.remotes),
     server: { ...(await listening()), tokenSet: Boolean(config.server?.token) },
     command: await mittCommand(),
@@ -314,6 +319,7 @@ export async function updateUserConfig(input: unknown): Promise<ConfigView> {
     if (change.browser) changeBrowser(config, change.browser);
     if (change.sandboxes) changeSandboxes(config, change.sandboxes);
     if (change.web) changeWeb(config, change.web);
+    if (change.language !== undefined) config.language = change.language ? knownLanguage(change.language) : undefined;
     if (change.voice) changeVoice(config, change.voice);
     if (change.remotes) changeRemotes(config, change.remotes);
   });

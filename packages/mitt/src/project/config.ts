@@ -6,6 +6,7 @@ import { z } from "zod";
 import { configDir } from "../state/profile.js";
 import { parseJson } from "./json.js";
 import type { Kit } from "./kits/types.js";
+import { LanguageTag } from "./language.js";
 import { Abilities, Tiers } from "./model-roles.js";
 import { OffLists } from "./off.js";
 import { expandHome } from "./paths.js";
@@ -124,6 +125,12 @@ export const MittConfig = z.object({
    * have a tool for each that is set. Only in `~/.config/mitt/config.json`.
    */
   abilities: Abilities.optional(),
+  /**
+   * The language Mitt writes and speaks to you in, unless you use another one,
+   * by its code: `it`, `pt-BR`. Default: this computer's. Only in
+   * `~/.config/mitt/config.json`.
+   */
+  language: LanguageTag.optional(),
   /**
    * Talking with your own agent: which service hears and speaks, what thinks
    * on a call, and whose voice it has: `{ "use": "elevenlabs", "voices": { "elevenlabs": "…" } }`.
@@ -398,6 +405,7 @@ function personalFields(): Partial<Record<keyof MittConfig, string>> {
     auto: `Auto mode's reviewer is yours to set, in ${mine}, not the project's.`,
     tiers: `Which models your own agent chooses from is yours to set, in ${mine}.`,
     abilities: `Which models see, draw, film, speak and listen is yours to set, in ${mine}: each costs you.`,
+    language: `The language Mitt speaks to you in is yours to set, in ${mine}, not the project's.`,
     voice: `Who hears and speaks when you talk with your own agent is yours to set, in ${mine}: it costs you.`,
     web: `Which sites Mitt reaches without asking, and search keys, are yours to set, in ${mine}.`,
     plugins: `A project's own plugins go in .mitt/plugins/; the list of yours is in ${mine}.`,
@@ -491,6 +499,7 @@ export function mergeConfigs({ user, project, kit }: ConfigLayers): RunConfig {
     plugins: user.plugins,
     kits: user.kits,
     off: user.off,
+    language: user.language,
     voice: user.voice,
     web: user.web,
     mcpServers: user.mcpServers,

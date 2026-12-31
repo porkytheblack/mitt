@@ -28,6 +28,8 @@ delete process.env.MITT_DEMO;
 after(() => rm(scratch, { recursive: true, force: true }));
 const { beginCall, callLog, callOn, callsDir, callsFrom, isGoing } = await import("../src/voice/calls.js");
 
+const ENGLISH = { tag: "en", name: "English", others: [] };
+
 const sound = (ms: number, level = 3_000, rate = LINE_RATE): Int16Array => new Int16Array(samplesFor(ms, rate)).fill(level);
 
 /** Lets time go by. All at once, every timer would find it at the end. */
@@ -326,13 +328,13 @@ describe("the settings of a call", () => {
   it("begins with a model that MiMo still has", () => assert.deepEqual(frontOf({ model: "claude-code/opus", providers: { mimo: key } }), { model: "mimo/mimo-v2.6-flash" }));
 
   it("shows what a call goes through, though nobody named it", () => {
-    assert.equal(voiceView({ providers: { elevenlabs: key } }).use, "elevenlabs");
-    assert.equal(voiceView({ providers: { elevenlabs: key, openai: key }, voice: { use: "openai" } }).use, "openai");
-    assert.equal(voiceView({}).use, undefined);
+    assert.equal(voiceView({ providers: { elevenlabs: key } }, ENGLISH).use, "elevenlabs");
+    assert.equal(voiceView({ providers: { elevenlabs: key, openai: key }, voice: { use: "openai" } }, ENGLISH).use, "openai");
+    assert.equal(voiceView({}, ENGLISH).use, undefined);
   });
 
   it("shows no key, and what is there for each service", () => {
-    const view = voiceView({ providers: { elevenlabs: key }, voice: { use: "elevenlabs", voices: { elevenlabs: "Ann" } } });
+    const view = voiceView({ providers: { elevenlabs: key }, voice: { use: "elevenlabs", voices: { elevenlabs: "Ann" } } }, ENGLISH);
     assert.ok(!JSON.stringify(view).includes(key.apiKey));
     assert.deepEqual(view.services.map(({ id, hasKey, thinks, voice }) => [id, hasKey, thinks, voice]), [["elevenlabs", true, "mitt", "Ann"], ["openai", false, "itself", undefined], ["gemini", false, "itself", undefined]]);
   });

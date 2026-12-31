@@ -4,6 +4,7 @@ import { hostingDaemon, type DaemonClient, type ThreadSummary } from "mitt-daemo
 import { memoryOf, remembered, type Remembered } from "../../src/partner/memory.js";
 import { preferencesOf, type PartnerPreferences } from "../../src/partner/preferences.js";
 import { readUserConfig, type MittConfig } from "../../src/project/config.js";
+import { languageOf, type Language } from "../../src/project/language.js";
 import { makeRedactor, secretValues, type Redactor } from "../../src/project/redact.js";
 import { PARTNER, isArchived } from "../../src/protocol.js";
 import { FileStore } from "../../src/state/file-store.js";
@@ -17,6 +18,8 @@ export interface CallContext {
   /** The call as it was when the run began. */
   readonly call: CallRecord;
   readonly config: MittConfig;
+  /** What they are spoken to in. */
+  readonly language: Language;
   /** Takes the person's keys out of what comes from outside. */
   readonly redact: Redactor;
   readonly daemon: DaemonClient;
@@ -63,7 +66,8 @@ async function open(id: string): Promise<CallContext> {
   const [config, standing, sessions] = await Promise.all([readUserConfig(), daemon.standing(), latestSessions(daemon)]);
   const partner = standing.find(({ id }) => id === PARTNER);
   if (!partner) throw new Error("The daemon doesn't know the person's own agent.");
-  const [memory, messages, secrets] = await Promise.all([
+  const [language, memory, messages, secrets] = await Promise.all([
+    languageOf(config),
     memoryOf({ workspaceId: partner.workspaceId, agentId: PARTNER }).then(remembered),
     FileStore.open(call.threadId).then((store) => store.getMessages()),
     secretValues(config, scratchDir(id)),
@@ -72,6 +76,7 @@ async function open(id: string): Promise<CallContext> {
     log,
     call,
     config,
+    language,
     redact: makeRedactor(secrets),
     daemon,
     preferences: preferencesOf(partner),

@@ -12,6 +12,8 @@ export const CONFIG_HELP = `  mitt config               your config: the model, 
                                the model new sessions use
   mitt config thinking <auto|off|low|medium|high>
                                how much it thinks, where the model takes it
+  mitt config language <code|default>
+                               what Mitt speaks and writes to you in, such as it or pt-BR; by default this computer's
 ${ROLES_HELP}
   mitt config key <provider>
                                set a provider's key: typed hidden, or piped on stdin
@@ -71,6 +73,7 @@ function printView(view: ConfigView): void {
   print(`  model     ${view.model ?? dim("(not set)")}${view.chosen && view.chosen !== view.model ? dim(` → sessions use ${view.chosen}`) : ""}\n`);
   if (view.problem) print(red(`            ${view.problem}\n`));
   print(`  thinking  ${view.thinking}\n`);
+  print(`  language  ${view.language.name}${view.language.set ? "" : dim(" (this computer's)")}\n`);
   print(`  kit       ${view.kit ?? dim("coding")}${dim(" (mitt kits)")}\n`);
   print(`  ${bold("Providers")}\n`);
   for (const provider of view.providers) {
@@ -207,6 +210,12 @@ export async function configCommand(args: ReadonlyArray<string>): Promise<number
       const view = await updateUserConfig({ model: first });
       print(`new sessions use ${view.chosen ?? first}\n`);
       if (view.problem) print(red(`${view.problem}\n`));
+      return 0;
+    }
+    case "language": {
+      if (!first) throw new Error("mitt config language <code|default>, such as it or pt-BR.");
+      const { language } = await updateUserConfig({ language: first === "default" ? null : first });
+      print(`Mitt speaks ${language.name}${language.set ? "" : ", as this computer does"}\n`);
       return 0;
     }
     case "thinking": {

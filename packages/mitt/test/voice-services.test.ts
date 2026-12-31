@@ -86,7 +86,7 @@ afterEach(async () => {
 
 const spent: string[] = [];
 async function call(service: VoiceServiceStandIn, apiKey?: string): Promise<Host> {
-  const { session } = speechFor(configFor(service, apiKey) as never, { settled: SETTLED, spent: (model) => void spent.push(model) });
+  const { session } = speechFor(configFor(service, apiKey) as never, { language: { tag: "it", name: "Italian", others: ["fr"] }, settled: SETTLED, spent: (model) => void spent.push(model) });
   const host = new Host(session);
   hosts.add(host);
   await session.connect({ instructions: "You are on a call.", tools: TOOLS });
@@ -102,6 +102,7 @@ for (const id of VOICE_SERVICE_IDS) {
       service.hears("Can you hear me?", "Tell me a story.", "Wait, stop it right there.", "Now another story please.", "No, that's enough of it.", "Ask Mitt to plan my trip.", "What are my sessions at?");
       const host = await call(service);
       const { session, told } = host;
+      const language = { elevenlabs: /"language_code":"it",.*"secondary_languages":"fr"/, openai: /./, gemini: /"speechConfig":\{[^}]*"languageCode":"it"/ }[id];
       session.injectText("Runtime context: it is Monday.", { respond: false, role: "system" });
       session.injectText(GREETING, { respond: true, role: "system" });
       await host.until("said", /^Hi, it's me/);
@@ -158,6 +159,7 @@ for (const id of VOICE_SERVICE_IDS) {
       await host.until("stopped", undefined, from);
 
       assert.deepEqual(host.since(0).filter((one) => /^(error|disconnected)/.test(one)), []);
+      assert.match(JSON.stringify(service.sent), language);
       assert.ok(service.longestGapMs < 700, `The sound had a hole of ${service.longestGapMs} ms`);
       await host.leave();
       assert.equal(session.isConnected, false);
