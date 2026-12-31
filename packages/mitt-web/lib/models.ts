@@ -30,8 +30,13 @@ export function priceText(pricing: ModelPricing): string {
 /** `mimo/mimo-v2.6-pro` reads as `mimo-v2.6-pro`. */
 export const bareModel = (id: string | undefined): string | undefined => (id?.includes("/") ? id.slice(id.indexOf("/") + 1) : id);
 
-/** A model by its id alone. Claude Code's own names, such as `opus`, say too little without whose they are. */
-export const modelText = (id: string | undefined): string | undefined => (id?.startsWith("claude-code/") ? `Claude Code · ${bareModel(id)}` : bareModel(id));
+/** Where a person reviews what they use of their ChatGPT plan, and says how much of it Mitt may use. */
+export const CHATGPT_USAGE = "https://chatgpt.com/settings/usage";
+
+export const isOnChatGpt = (id: string | undefined): boolean => id?.startsWith("chatgpt/") ?? false;
+
+/** A model by its id alone. Claude Code's own names, such as `opus`, say too little without whose they are, and ChatGPT's are OpenAI's too. */
+export const modelText = (id: string | undefined): string | undefined => (id?.startsWith("claude-code/") ? `Claude Code · ${bareModel(id)}` : isOnChatGpt(id) ? `ChatGPT · ${bareModel(id)}` : bareModel(id));
 
 /** Whether a provider's models can be asked for something now: it has a key, wants none, or the person is signed in to it. */
 export const canBeAsked = ({ keySet, keyField, signIn }: ProviderView): boolean => (signIn ? signIn.state === "ready" : keySet || keyField === null);
@@ -49,8 +54,8 @@ export function windowShare(tokens: number): number {
   return Math.min(1, Math.max(0.04, share));
 }
 
-/** Every model the config's providers list, read once per opening. */
-export function useModelLists(open: boolean) {
+/** Every model the config's providers list, read once per opening, and when `of` changes: who can be asked. */
+export function useModelLists(open: boolean, of?: string) {
   const [lists, setLists] = useState<ReadonlyArray<ProviderModels>>();
   const [error, setError] = useState<string>();
   const [refreshing, setRefreshing] = useState(false);
@@ -67,7 +72,7 @@ export function useModelLists(open: boolean) {
   }, []);
   useEffect(() => {
     if (open) void read(false);
-  }, [open, read]);
+  }, [open, read, of]);
   return { lists, error, refreshing, refresh: () => void read(true) };
 }
 

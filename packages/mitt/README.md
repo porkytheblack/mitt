@@ -103,6 +103,23 @@ Keys, endpoints, the server token and the computers under `"remotes"` may only b
 
 Prompt caching is on; the system prompt is kept stable across a session so it caches.
 
+### ChatGPT
+
+With a ChatGPT plan, you can use OpenAI's models in Mitt on that plan instead of paying by the token: choose **Continue with ChatGPT** in the settings, under Models, or
+
+```sh
+mitt config sign-in chatgpt         # gives the page to open, and waits until you are done there
+mitt config sign-out chatgpt        # signs out, here and at OpenAI
+```
+
+You sign in on OpenAI's own page and allow Mitt to use your plan. Then its models are in the model picker and in `mitt models`, as `chatgpt/<model>`. If you had no model yet, the first of them is your main one. In the browser of another computer, the last page can't load: paste its address where Mitt asks for it.
+
+- What Mitt asks counts towards your plan, so it shows tokens and no cost. [ChatGPT's settings](https://chatgpt.com/settings/usage) show how much that is, and you can set a limit for Mitt there. A turn that meets the limit ends and says so.
+- You can sign in with several accounts, and choose whose plan is used. `mitt config sign-in chatgpt ada@example.com` changes to one that is there. Each of your [profiles](#profiles) has its own.
+- OpenAI keeps no copy of the conversation for Mitt: each request brings all of it. What the model thought comes back encrypted, and is kept with the session so that the model can go on from it.
+- The sign-in is in `~/.config/mitt/chatgpt.json`, readable only by you. It goes to OpenAI and nowhere else. As with your keys, a command that names it asks first, and what it prints of the sign-in is blanked out.
+- It needs a plan, and for a work account the workspace's leave. OpenAI calls this way of using a plan a preview, so it may change. An API key of OpenAI's goes under `openai`, as before.
+
 ### Claude Code
 
 If you have [Claude Code](https://claude.com/claude-code), Mitt can run on it: choose one of its models in the model picker, or name one in the config, such as `"model": "claude-code/sonnet"`. `claude-code/default` is the one Claude Code would pick itself.
@@ -140,7 +157,7 @@ Mitt writes and speaks to you in your computer's language: on a Mac the first of
 
 ### Model lists
 
-`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code says itself which models you have. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code says itself which models you have, and OpenAI which your ChatGPT plan has. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
 
 ```json
 {
@@ -154,7 +171,7 @@ Prices are US dollars per million tokens (`input`, `output`, and optionally `cac
 
 Each session can run on its own model and thinking level: `/model` and `/thinking` in the terminal, or the model chip under the message box on the web. Without a choice of its own a session follows the config's `"model"` and `"thinking"`. The choice is kept on the session in the daemon, and Mitt reads it at each run. The session's window, and so where it compacts, comes from its model's list entry.
 
-Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
+Thinking levels are what the provider takes: MiMo `low`, `medium` and `high` (at `low` it often doesn't think); OpenRouter all five, `off` included; Claude Code and ChatGPT `low` to `high`; other OpenAI-format providers the same for models that reason. Glove's Anthropic and Bedrock adapters send no thinking settings, so those models take only `auto`. A level a model doesn't take falls back to `auto`.
 
 A reply may hold up to the model's output limit from its list, capped at 32,768 tokens (a request for all of a 128k limit leaves the prompt less room on some providers), or `maxOutput` from your config.
 
@@ -172,7 +189,7 @@ Work isn't all worth the same model. Under `"tiers"` you say which models [your 
 }
 ```
 
-It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`. One it can't call, for want of a key or a sign-in, it isn't told of. A model of [Claude Code's](#claude-code) has no price by the token: the agent is told that it is on your plan, which has limits.
+It sees each with its price, its window and what it is for, and takes the cheapest that is up to the work, for each session it starts and for each of the small helpers it sends out itself. It can move a session to another tier later on, and says which it took when you ask. `light`, `standard` and `strong` are the usual names and come with a description. A name of your own needs an `about`, or the agent has only the model and the price to go by. There can be eight. Without tiers, everything runs on `"model"`. One it can't call, for want of a key or a sign-in, it isn't told of. A model of [Claude Code's](#claude-code) or [ChatGPT's](#chatgpt) has no price by the token: the agent is told that it is on your plan, which has limits.
 
 ```sh
 mitt config tier                                            # those there are
@@ -1002,6 +1019,8 @@ Mitt's own API for its clients is a set of daemon methods (`src/daemon/methods/`
 | `suggestions.get { threadId, id }`, `suggestions.add { threadId, id, everywhere, values? }`, `suggestions.check { threadId, id }`, `suggestions.decline { threadId, id }` | how a suggested server stands, with what it asks for; adding it, with what the person typed in `values`; connecting it once they have signed in; leaving it out. The last three tell the agent |
 | `mcp.signIn { projectId?, name, as?, account?, client?, returnTo? }`, `mcp.signInState { id, waitMs? }`, `mcp.finishSignIn { id, url }`, `mcp.cancelSignIn { id }` | signs you in to a server: the page to open, how that stands, finishing it with the address a browser elsewhere ended at, giving it up. `needsClient` in the answer means that the service wants an app of yours, to give in `client`. `account` signs that one in again; `returnTo` is the page the browser goes back to |
 | `mcp.renameAccount { projectId?, name, account, as }`, `mcp.signOut { projectId?, name, account }`, `mcp.signOutUnused { projectId?, account }` | your accounts at a server, and those whose server is gone |
+| `chatgpt.signIn { account?, returnTo? }`, `chatgpt.signInState { id, waitMs? }`, `chatgpt.finishSignIn { id, url }`, `chatgpt.cancelSignIn { id }` | the same for ChatGPT |
+| `chatgpt.use { account }`, `chatgpt.signOut { account, forget? }` | whose ChatGPT plan is used, and signing one out. Both answer with the config; `ended` is false when OpenAI couldn't be told. Who is signed in is in `config.get` |
 | `mcp.permit { projectId?, server, tool?, decision }` | allows, asks about or denies a tool or a whole server; `null` goes back to the default |
 | `partner.get`, `partner.set { name?, person?, timeZone?, brief?, briefOn?, model?, thinking?, initiative?, answers?, others?, instructions? }` | your own agent: its thread, whether it is busy, and what it goes by; `null` goes back to the default. `initiative` is `act`, `offer` or `none` |
 | `partner.hear { from, message, answerTo, conversation?, count }` | what the agent of another profile writes to it, called by that profile's run |

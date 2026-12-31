@@ -1,5 +1,6 @@
 import { keptIn } from "./profile";
-import type { AccountView, ServerView } from "./setup";
+import type { ServerView } from "./setup";
+import type { NamedAccount } from "./sign-in";
 
 // A sign-in the person left the page for, to go on with once they are back.
 // It is kept for this tab alone: a service brings back the one that left.
@@ -11,7 +12,7 @@ export interface LeftSignIn {
   readonly place: string;
   readonly server: Pick<ServerView, "id" | "name">;
   /** The account that signs in again. */
-  readonly account?: AccountView;
+  readonly account?: NamedAccount;
   readonly id: string;
   readonly url: string;
   readonly byOwnApp: boolean;

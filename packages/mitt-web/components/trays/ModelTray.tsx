@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { ModelChoice } from "@/lib/choices";
-import { THINKING_LABEL, modelNamed, priceText, shortTokens, useModelLists, windowShare } from "@/lib/models";
+import { CHATGPT_USAGE, THINKING_LABEL, isOnChatGpt, modelNamed, priceText, shortTokens, useModelLists, windowShare } from "@/lib/models";
 import { useDirection } from "@/lib/motion";
 import type { ModelInfo, Thinking } from "@/lib/types";
 import { Segmented } from "../motion";
-import { Icon } from "../ui/Icon";
+import { ChatGptLogo, Icon } from "../ui/Icon";
 import { Tray, useAsItOpens, type TrayState } from "../ui/Tray";
 
 /** The row that stands for "no choice of its own": the session follows the person's default. */
@@ -274,6 +274,15 @@ export function ModelTray({
           {failure ? (
             <p className="problem" role="alert">
               {failure}
+            </p>
+          ) : null}
+          {isOnChatGpt(choice.model) ? (
+            <p className="on-plan">
+              <ChatGptLogo />
+              <span>Using ChatGPT plan</span>
+              <a className="link" href={CHATGPT_USAGE} target="_blank" rel="noreferrer">
+                Manage usage
+              </a>
             </p>
           ) : null}
           <p className="tray-text tray-foot">

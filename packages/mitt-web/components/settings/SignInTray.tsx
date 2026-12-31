@@ -12,7 +12,7 @@ import { KeyNote, Problem, useSaving } from "./parts";
 
 type StepOf<At extends SignInStep["at"]> = Extract<SignInStep, { readonly at: At }>;
 
-function Busy({ children }: { children: ReactNode }) {
+export function Busy({ children }: { children: ReactNode }) {
   return (
     <div className="thing-wait" role="status">
       <Mitt mood="run" scale={2} />
@@ -24,15 +24,25 @@ function Busy({ children }: { children: ReactNode }) {
 /** Whether a click on a link leaves this page, and doesn't open another tab. */
 const opensHere = ({ button, metaKey, ctrlKey, shiftKey, altKey }: MouseEvent): boolean => button === 0 && !metaKey && !ctrlKey && !shiftKey && !altKey;
 
+interface PageProps {
+  readonly step: StepOf<"page">;
+  readonly signIn: Pick<SignIn, "beside" | "go" | "finish">;
+  /** Whom they should sign in there as. */
+  readonly other: string | undefined;
+  /** What the address looks like that their browser ends at. */
+  readonly example?: string;
+  readonly onOtherApp?: () => void;
+}
+
 /** The way to the service's page, which leads back here, and the wait for somebody who isn't done there. */
-function Page({ step: { id, url, byOwnApp, opened }, beside, other, onGo, onOtherApp }: { step: StepOf<"page">; beside: boolean; other: string | undefined; onGo: (sameTab: boolean) => void; onOtherApp: () => void }) {
+export function Page({ step: { id, url, byOwnApp, opened }, signIn: { beside, go, finish }, other, example = "http://localhost…/callback?code=…", onOtherApp }: PageProps) {
   const [elsewhere, setElsewhere] = useState(false);
   const { busy, problem, run } = useSaving();
   const site = siteAt(url);
-  const finish = (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const address = String(new FormData(event.currentTarget).get("address") ?? "").trim();
-    if (address) void run(() => api.finishSignIn(id, address));
+    if (address) void run(() => finish(id, address));
   };
   return (
     <div className="form">
@@ -48,10 +58,10 @@ function Page({ step: { id, url, byOwnApp, opened }, beside, other, onGo, onOthe
       )}
       {other ? <p className="form-note form-warning">{other}</p> : null}
       <Unfold open={elsewhere}>
-        <form className="field" onSubmit={finish}>
+        <form className="field" onSubmit={submit}>
           <span>The address your browser ended at</span>
           <div className="add-line">
-            <input name="address" className="mono" placeholder="http://localhost…/callback?code=…" aria-label="The address your browser ended at" autoComplete="off" spellCheck={false} />
+            <input name="address" className="mono" placeholder={example} aria-label="The address your browser ended at" autoComplete="off" spellCheck={false} />
             <button type="submit" className="button small" disabled={busy}>
               Finish
             </button>
@@ -64,13 +74,13 @@ function Page({ step: { id, url, byOwnApp, opened }, beside, other, onGo, onOthe
           The last page there didn&apos;t load
         </button>
       ) : null}
-      {byOwnApp && !opened ? (
+      {byOwnApp && !opened && onOtherApp ? (
         <button type="button" className="link add-pair" onClick={onOtherApp}>
           Use another app of yours
         </button>
       ) : null}
       <div className="tray-actions">
-        <a className={opened ? "button quiet" : "button primary"} href={url} {...(beside ? { target: "_blank" } : {})} rel="noreferrer" data-autofocus onClick={(event) => onGo(!beside && opensHere(event))}>
+        <a className={opened ? "button quiet" : "button primary"} href={url} {...(beside ? { target: "_blank" } : {})} rel="noreferrer" data-autofocus onClick={(event) => go(!beside && opensHere(event))}>
           {opened ? "Open it again" : `Open ${site}`}
         </a>
       </div>
@@ -128,12 +138,12 @@ function OwnApp({ name, step: { redirectUrl, problem, own }, onGiven }: { name: 
   );
 }
 
-function Failed({ step: { problem, byOwnApp }, onAgain, onOtherApp }: { step: StepOf<"failed">; onAgain: () => void; onOtherApp: () => void }) {
+export function Failed({ step: { problem, byOwnApp }, onAgain, onOtherApp }: { step: StepOf<"failed">; onAgain: () => void; onOtherApp?: () => void }) {
   return (
     <div className="form">
       <Problem>{problem}</Problem>
       <div className="tray-actions">
-        {byOwnApp ? (
+        {byOwnApp && onOtherApp ? (
           <button type="button" className="button quiet" onClick={onOtherApp}>
             Change the app
           </button>
@@ -186,7 +196,7 @@ const TITLES: Partial<Record<SignInStep["at"], (server: string) => string>> = {
 
 /** Signs the person in to a server, as one more account or as one that has run out. */
 export function SignInTray({ tray, signIn, server, projectId, onServer }: { tray: TrayState; signIn: SignIn; server: ServerView | undefined; projectId: string | null; onServer: (server: ServerView) => void }) {
-  const { now, beside, begin, go, stop } = signIn;
+  const { now, begin, stop } = signIn;
   const step = now?.step;
   // Back from the service, the page may not have its servers yet.
   const done = step?.at === "done" && server !== undefined;
@@ -211,7 +221,7 @@ export function SignInTray({ tray, signIn, server, projectId, onServer }: { tray
         ) : step.at === "connecting" ? (
           <Busy>You&apos;re signed in. Connecting to {server.name}…</Busy>
         ) : step.at === "page" ? (
-          <Page step={step} beside={beside} other={other} onGo={go} onOtherApp={() => again(null)} />
+          <Page step={step} signIn={signIn} other={other} onOtherApp={() => again(null)} />
         ) : step.at === "own-app" ? (
           <OwnApp name={server.name} step={step} onGiven={again} />
         ) : step.at === "failed" ? (

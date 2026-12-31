@@ -271,6 +271,9 @@ const CUT_OFF: ReadonlyArray<readonly [RegExp, string]> = [
   [/^It ran past its time limit/, "This run reached its time limit and stopped."],
 ];
 
+/** Whether a run failed for want of the person's ChatGPT plan, as Mitt says it (packages/mitt/src/models/chatgpt/api.ts). */
+export const isPlanUsedUp = (error: string | undefined): boolean => /\bUsage limit reached: your ChatGPT plan\b/.test(error ?? "");
+
 /** Why a run failed, in words: Station's timeout reads as the limit it is. */
 export function describeFailure(error: string | undefined): string {
   const timedOut = error?.match(/^Timed out after (\d+)ms/);
@@ -278,6 +281,8 @@ export function describeFailure(error: string | undefined): string {
     const minutes = Math.round(Number(timedOut[1]) / 60_000);
     return `This run reached its time limit (${minutes} minute${minutes === 1 ? "" : "s"}) and stopped.`;
   }
+  // Where to look is a link beside it.
+  if (isPlanUsedUp(error)) return "Usage limit reached. Your ChatGPT plan, or what you let Mitt use of it, is used up for now.";
   const known = CUT_OFF.find(([said]) => said.test(error ?? ""));
   if (known) return known[1];
   return error ? `The run failed: ${error}` : "The run failed.";

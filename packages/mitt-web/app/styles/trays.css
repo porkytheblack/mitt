@@ -25,6 +25,23 @@
   font-size: 13px;
 }
 
+/* Whose plan a model is on, beside the model. */
+.on-plan {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 12px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: var(--bg-hover);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.on-plan > .link {
+  margin-left: auto;
+}
+
 /* What finishes the step stays in sight however long the step is. */
 .tray-actions {
   position: sticky;

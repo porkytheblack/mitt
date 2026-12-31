@@ -107,8 +107,23 @@ export interface ProviderView {
   readonly region?: string;
   /** Its models make pictures, video or sound and don't chat: none can be the main one. */
   readonly media?: true;
-  /** Claude Code's alone: it is used as the person is signed in to it on the daemon's computer, or `help` says what to do there. */
-  readonly signIn?: { readonly state: "ready" | "signed-out" | "missing"; readonly help?: string };
+  /** On a plan of the person's, not a key: Claude Code as they are signed in to it on the daemon's computer, and ChatGPT. `help` says what to do where it isn't ready. */
+  readonly signIn?: { readonly state: "ready" | "signed-out" | "missing" | "not-allowed"; readonly help?: string };
+  /** Who has signed in with ChatGPT here. */
+  readonly accounts?: ReadonlyArray<ChatGptAccount>;
+}
+
+/** Somebody who signed in with ChatGPT. */
+export interface ChatGptAccount {
+  readonly id: string;
+  /** Their email address, where OpenAI tells it. */
+  readonly name: string;
+  /** Its plan is the one that is used. */
+  readonly active: boolean;
+  /** Signed out or run out otherwise: it can sign in again. */
+  readonly signedIn: boolean;
+  /** They let Mitt use their plan. */
+  readonly usesPlan: boolean;
 }
 
 /** One of the models that the person's own agent chooses from when it hands work out. */

@@ -230,6 +230,10 @@
   text-decoration-color: currentColor;
 }
 
+.note .note-does {
+  margin-left: 6px;
+}
+
 .working {
   display: inline-flex;
   align-items: center;

@@ -222,6 +222,17 @@ export const api = {
   signInState: (id: string, waitMs: number) => app<SignInState>("mcp.signInState", { id, waitMs }),
   finishSignIn: (id: string, url: string) => app<unknown>("mcp.finishSignIn", { id, url }),
   cancelSignIn: (id: string) => app<unknown>("mcp.cancelSignIn", { id }),
+  /** Signing in with ChatGPT. Who is signed in is in the config. */
+  chatGpt: {
+    signIn: (asked: { readonly account?: string; readonly returnTo?: string }) => app<Extract<SignInAnswer, { readonly url: string }>>("chatgpt.signIn", asked),
+    signInState: (id: string, waitMs: number) => app<SignInState>("chatgpt.signInState", { id, waitMs }),
+    finishSignIn: (id: string, url: string) => app<unknown>("chatgpt.finishSignIn", { id, url }),
+    cancelSignIn: (id: string) => app<unknown>("chatgpt.cancelSignIn", { id }),
+    /** Uses another account's plan. */
+    use: (account: string) => app<ConfigView>("chatgpt.use", { account }),
+    /** `ended` is false when OpenAI couldn't be told. */
+    signOut: (account: string, forget: boolean) => app<{ readonly ended: boolean; readonly config: ConfigView }>("chatgpt.signOut", { account, forget }),
+  },
   renameAccount: (projectId: string | null, name: string, account: string, as: string) => app<ServerView>("mcp.renameAccount", { ...within(projectId), name, account, as }),
   signOut: (projectId: string | null, name: string, account: string) => app<ServerView>("mcp.signOut", { ...within(projectId), name, account }),
   /** One an agent suggested, as it stands. */
