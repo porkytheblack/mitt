@@ -83,10 +83,13 @@ export class Session {
     return { joined: said.joined === true, mode: next, ...(leftAuto ? { leftAuto } : {}) };
   }
 
-  /** Answers a call that waits, for the person: only a driver that may. What is always theirs to allow stays theirs; it can be denied. */
-  async answer(approvalId: string, decision: "approve" | "deny"): Promise<Answered> {
+  /** Answers a call that waits, for the person: only a driver that may. What is always theirs to allow stays theirs; it can be denied. With a message, the session's agent reads that along with the answer. */
+  async answer(approvalId: string, decision: "approve" | "deny", message?: string): Promise<Answered> {
     if (!this.driver.approve) throw new Error("This driver may not answer for the person: only who they gave that to may.");
-    return (await this.link.connect()).answer(this.id, { approvalId, decision });
+    const daemon = await this.link.connect();
+    if (message === undefined) return daemon.answer(this.id, { approvalId, decision });
+    const mode = modeOf((await this.thread(daemon)).settings[MODE_SETTING]) ?? "build";
+    return daemon.answer(this.id, { approvalId, decision, message, context: { ...this.driver.context, mode }, tell: this.driver.thread });
   }
 
   /** Stops what it is doing. False when it did nothing. */

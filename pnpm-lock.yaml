@@ -8,6 +8,11 @@ overrides:
   glove-voice>onnxruntime-web: '-'
   glove-voice>@ricky0123/vad-web: '-'
 
+patchedDependencies:
+  glove-claude-agent@0.1.0:
+    hash: b800662480c659a2ec89cf2c5d49c4efad5bd51a3c3aef84ad283656f16a84b1
+    path: patches/glove-claude-agent@0.1.0.patch
+
 importers:
 
   .: {}
@@ -43,7 +48,7 @@ importers:
         version: 1.1.2(glove-working-environment@0.8.1)(ws@8.19.0)
       glove-claude-agent:
         specifier: ^0.1.0
-        version: 0.1.0(@anthropic-ai/claude-agent-sdk@0.3.358(@anthropic-ai/sdk@0.74.0(zod@4.3.6))(@modelcontextprotocol/sdk@1.29.0(zod@4.3.6))(zod@4.3.6))(ws@8.19.0)(zod@4.3.6)
+        version: 0.1.0(patch_hash=b800662480c659a2ec89cf2c5d49c4efad5bd51a3c3aef84ad283656f16a84b1)(@anthropic-ai/claude-agent-sdk@0.3.358(@anthropic-ai/sdk@0.74.0(zod@4.3.6))(@modelcontextprotocol/sdk@1.29.0(zod@4.3.6))(zod@4.3.6))(ws@8.19.0)(zod@4.3.6)
       glove-core:
         specifier: ^4.14.0
         version: 4.14.0(ws@8.19.0)
@@ -4695,7 +4700,7 @@ snapshots:
       - aws-crt
       - ws
 
-  glove-claude-agent@0.1.0(@anthropic-ai/claude-agent-sdk@0.3.358(@anthropic-ai/sdk@0.74.0(zod@4.3.6))(@modelcontextprotocol/sdk@1.29.0(zod@4.3.6))(zod@4.3.6))(ws@8.19.0)(zod@4.3.6):
+  glove-claude-agent@0.1.0(patch_hash=b800662480c659a2ec89cf2c5d49c4efad5bd51a3c3aef84ad283656f16a84b1)(@anthropic-ai/claude-agent-sdk@0.3.358(@anthropic-ai/sdk@0.74.0(zod@4.3.6))(@modelcontextprotocol/sdk@1.29.0(zod@4.3.6))(zod@4.3.6))(ws@8.19.0)(zod@4.3.6):
     dependencies:
       '@anthropic-ai/claude-agent-sdk': 0.3.358(@anthropic-ai/sdk@0.74.0(zod@4.3.6))(@modelcontextprotocol/sdk@1.29.0(zod@4.3.6))(zod@4.3.6)
       '@modelcontextprotocol/sdk': 1.29.0(zod@4.3.6)

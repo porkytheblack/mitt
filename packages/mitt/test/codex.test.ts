@@ -7,7 +7,7 @@ import { after, describe, test, type TestContext } from "node:test";
 import type { Message, SubscriberAdapter, SubscriberEvent, Tool } from "glove-core";
 import { z } from "zod";
 import type { Step } from "./fixtures/claude-api.js";
-import { TOO_LONG, codexAgainst } from "./fixtures/codex-api.js";
+import { TOO_LONG, codexAgainst, newEnough } from "./fixtures/codex-api.js";
 
 // Every test here works in scratch folders, and Codex in one of its own: the
 // person's config, their sign-in and OpenAI are never reached.
@@ -51,7 +51,7 @@ after(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-const codex = await findCodex({});
+const codex = newEnough(await findCodex({}));
 /** Codex is asked for its models again. `refresh` would ask OpenRouter too. */
 const forgetList = () => rm(join(process.env.MITT_HOME!, "models", "codex.json"), { force: true });
 
@@ -355,7 +355,7 @@ describe("a turn with Codex", () => {
   });
 });
 
-describe("turns in the real Codex", { skip: codex ? false : "Codex isn't installed here" }, () => {
+describe("turns in the real Codex", { skip: codex ? false : "no Codex here that Mitt works with" }, () => {
   async function scene(t: TestContext, answer: Parameters<typeof codexAgainst>[2], { more, retries, ...rest }: { more?: string; retries?: number; subagent?: boolean } = {}) {
     const folder = await mkdtemp(join(scratch, "turns-"));
     const standIn = await codexAgainst(codex!, folder, answer, { ...(more ? { more } : {}), ...(retries ? { retries } : {}) });

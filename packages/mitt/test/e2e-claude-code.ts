@@ -12,6 +12,7 @@ await checkTurnsIn({
   against: claudeAgainst,
   prefix: "mcp__glove__",
   models: { main: "sonnet", light: "haiku" },
+  hearsMidTurn: true,
   // It goes on in the same session of Claude Code's, which knows what was said.
   goesOn: ({ messages }) => assert.doesNotMatch(messages, /conversation_so_far/),
 });

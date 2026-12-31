@@ -10,6 +10,7 @@ import { PROJECT_WORKSPACE, type Thread, type Threads } from "../threads.js";
 import { trustChanged } from "../instances.js";
 import { describe, noteOn, type Describing } from "./describe.js";
 import { Looks, isLive, type Look } from "./look.js";
+import { arrival } from "./arrival.js";
 import type { AnswerRequest, MessageRequest, StartRequest } from "./requests.js";
 import type { ThreadState } from "./state.js";
 import { stopThread } from "./stopping.js";
@@ -123,7 +124,7 @@ export class Driving {
     });
   }
 
-  private async send(instance: ProjectInstance, threadId: string, { message, settings, context }: MessageRequest, expecting?: (threadId: string) => Promise<unknown>): Promise<Said> {
+  private async send(instance: ProjectInstance, threadId: string, { message, settings, context }: MessageRequest, expecting?: (threadId: string) => Promise<unknown>, eventId: string = randomUUID()): Promise<Said> {
     const { app, runtime, threads } = this.services;
     const thread = settings ? await threads.configure(instance, threadId, settings) : await threads.thread(instance, threadId);
     await expecting?.(threadId);
@@ -132,7 +133,7 @@ export class Driving {
     if (!run || !isLive(run)) return { run: recordOf(await runtime.send(instance.id, threadId, message, { context })) };
 
     const content = typeof message === "string" ? message : [...message];
-    const event = { id: randomUUID(), content, ...(app.joining?.({ settings: thread.settings, context }) ?? { source: "daemon:client" }) };
+    const event = { id: eventId, content, ...(app.joining?.({ settings: thread.settings, context }) ?? { source: "daemon:client" }) };
     const sent = new Date().toISOString();
     const { runId } = await runtime.emitEvent({ agentId: instance.id, conversationId: threadId }, event, { whenIdle: "wake" });
     if (runId === undefined) this.looks.sentUnheard(threadId, sent);
@@ -144,21 +145,41 @@ export class Driving {
   /**
    * Answers a call that waits, or allows something the project may not have
    * yet, by its key. One that was settled in the meantime is told as that:
-   * whoever came first has decided.
+   * whoever came first has decided, and a message with the answer isn't sent.
    */
-  async answer(threadId: string, { approvalId, decision }: AnswerRequest): Promise<Answered> {
+  async answer(threadId: string, { approvalId, decision, message, context, tell }: AnswerRequest): Promise<Answered> {
     const { runtime, threads } = this.services;
+    if (tell === threadId) throw new InvalidRequestError("A thread isn't told how it gets on itself.");
     const { instance, thread } = await threads.find(threadId);
+    const listener = tell === undefined ? undefined : await this.listening(tell);
+    const say = async (eventId?: string) => {
+      if (message !== undefined) await this.send(instance, threadId, { message, ...(context ? { context } : {}) }, undefined, eventId);
+      if (listener) await this.telling.watch(threadId, listener);
+    };
     return this.asked.run(threadId, async () => {
       const approval = await runtime.getApproval(approvalId);
-      if (approval?.conversationId !== threadId) return this.answerTrust(instance, thread, approvalId, decision);
+      if (approval?.conversationId !== threadId) {
+        const answered = await this.answerTrust(instance, thread, approvalId, decision);
+        if (!answered.already) await say();
+        return answered;
+      }
       if (approval.status !== "pending") return { status: approval.status, already: true };
       if (decision === "approve") {
         const { reserved, reason } = await noteOn(this.services, approval, instance, thread);
         if (reserved) throw new ReservedError(`Only the person can allow this${reason ? `: ${reason}` : ""}. You can deny it.`);
       }
+      // A turn that waits has the message there by the time it goes on. One that ended is begun by the answer, and the message joins it.
+      const isAtWork = !approval.suspendedAt;
+      if (isAtWork) {
+        const eventId = randomUUID();
+        const arrived = message === undefined ? undefined : arrival(runtime, eventId);
+        await say(eventId);
+        await arrived;
+      }
       try {
-        return { status: (await runtime.resolveApproval(approvalId, decision)).status };
+        const { status } = await runtime.resolveApproval(approvalId, decision);
+        if (!isAtWork) await say();
+        return { status };
       } catch (error) {
         const now = await runtime.getApproval(approvalId);
         if (!now || now.status === "pending") throw error;

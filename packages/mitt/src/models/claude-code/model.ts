@@ -1,6 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { MemoryStore, markRetriedByTransport, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
+import { MemoryStore, markRetriedByTransport, type Message, type ModelAdapter, type ModelPromptResult, type NotifySubscribersFunction, type PromptRequest, type StoreAdapter } from "glove-core";
 import { ClaudeAgentAdapter, type ClaudeAgentAdapterOptions, type ClaudeAgentSessionStore } from "glove-claude-agent";
 import type { MittConfig, Thinking } from "../../project/config.js";
 import { tokensToRead } from "../long-history.js";
@@ -71,6 +71,7 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
 
   override attach(agent: Attached): this {
     this.store = agent.store;
+    offerEvents(agent);
     this.letGo();
     // Added first, so it comes before the look at whether the conversation has to be summarised.
     this.letGo = agent.addTurnPreparer(() => this.weigh(agent.store));
@@ -99,6 +100,18 @@ export class ClaudeCodeModel extends ClaudeAgentAdapter {
 }
 
 const isTooLong = (error: unknown): boolean => error instanceof Error && /prompt is too long/i.test(error.message);
+
+/**
+ * What is sent while a turn runs waits in the agent's queue, which Glove reads
+ * between the steps of its own loop. Claude Code has a loop of its own, and
+ * the adapter asks for it after each call. A glove-core that has `takeEvents`
+ * keeps its own.
+ */
+function offerEvents(agent: Attached): void {
+  const queued = agent as { takeEvents?: () => Promise<Message | null>; drainEvents?: (phase: "loop") => Promise<Message[]> };
+  if (!queued.drainEvents) return;
+  queued.takeEvents ??= async () => (await queued.drainEvents!("loop"))[0] ?? null;
+}
 
 /** One question to a model with no agent around it, such as whether a call is safe. It leaves no session behind. */
 export class ClaudeCodeAnswer implements ModelAdapter {

@@ -13,7 +13,7 @@ function driving(approvals: WaitingApproval[]) {
   const answered: string[] = [];
   const session = {
     state: async () => ({ approvals }),
-    answer: async (id: string, decision: string) => (answered.push(`${decision} ${id}`), { status: `${decision}d`, already: false }),
+    answer: async (id: string, decision: string, message?: string) => (answered.push([decision, id, ...(message ? [message] : [])].join(" ")), { status: `${decision}d`, already: false }),
   };
   const visit = { mitt: { session: () => session } as unknown as Mitt, approve: true, signal: new AbortController().signal } as unknown as Visit;
   const tools = toolsFor({ approve: true, where: "this computer", folders: {} as Folders, isTold: true });
@@ -59,8 +59,8 @@ describe("a call that waits", () => {
 
   test("can be denied unread, and has no file once it was answered", async () => {
     const { answered, use } = driving([waiting({ command: "x".repeat(2_000) })]);
-    await use("mitt_answer", { approval: "a1", decision: "deny" });
-    assert.deepEqual(answered, ["deny a1"]);
+    await use("mitt_answer", { approval: "a1", decision: "deny", message: "Not that." });
+    assert.deepEqual(answered, ["deny a1 Not that."]);
     await assert.rejects(use("mitt_read", { file: "waiting/a2/command" }), /There is no file "waiting\/a2\/command"\. There is "waiting\/a1\/command"\./);
     await assert.rejects(driving([]).use("mitt_read", { file: "waiting/a1/command" }), /Nothing with one waits in this session any more\./);
   });

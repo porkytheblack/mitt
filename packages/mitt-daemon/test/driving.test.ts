@@ -334,6 +334,19 @@ describe("answers", () => {
     assert.equal(state.reply, "changed the lamp");
   });
 
+  test("a message with the answer is read by the turn that waited, and isn't sent when somebody else had answered", async () => {
+    const { thread, approval } = await ask("the lamp");
+    const { run } = await client.state(thread.id);
+    const why = { approvalId: approval.id, decision: "deny" as const, message: "Not the lamp: the door." };
+    assert.deepEqual(await client.answer(thread.id, why), { status: "denied" });
+    const over = await settled(thread.id);
+    assert.equal(over.run?.id, run!.id);
+    assert.match(over.reply!, /Not the lamp: the door\./);
+    assert.deepEqual(await client.answer(thread.id, { ...why, message: "And not the door." }), { status: "denied", already: true });
+    const { run: last, reply } = await client.state(thread.id);
+    assert.deepEqual([last?.id, reply], [run!.id, over.reply]);
+  });
+
   test("whoever answers second is told how it was answered, and changes nothing", async () => {
     const { thread, approval } = await ask("the lamp");
     const answers = await Promise.all([
@@ -393,11 +406,12 @@ describe("answers", () => {
     assert.equal(state.state, "waiting");
     assert.equal(state.run?.id, asking.id);
     assert.equal(state.approvals[0]?.id, approval.id);
-    assert.deepEqual(await client.answer(thread.id, { approvalId: approval.id, decision: "deny" }), { status: "denied" });
+    assert.deepEqual(await client.answer(thread.id, { approvalId: approval.id, decision: "deny", message: "Not the lamp: the door." }), { status: "denied" });
     const over = await settled(thread.id);
     assert.equal(over.state, "done");
     assert.notEqual(over.run?.id, asking.id);
-    assert.match(over.reply!, /denied your earlier request to run change/);
+    assert.match(over.reply!, /denied your earlier request to run change|Not the lamp: the door/);
+    await until("the message to be read", async () => (await client.state(thread.id)).reply?.includes("the door"));
   });
 
   test("stopping a thread that waits voids what it waits for, also when its turn is over", async () => {

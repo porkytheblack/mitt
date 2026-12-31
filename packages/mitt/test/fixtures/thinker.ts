@@ -10,13 +10,15 @@ type Answer = (asked: Asked) => Step | Promise<Step>;
 export interface Thinker {
   readonly id: "claude-code" | "codex";
   readonly name: string;
-  /** The program on this computer; undefined where it isn't installed. */
+  /** The program on this computer; undefined where there is none that Mitt works with. */
   readonly found: string | undefined;
   /** The same against a stand-in for its maker's API. */
   against(found: string, folder: string, answer: Answer): Promise<{ readonly program: string; readonly asked: ReadonlyArray<Asked>; close(): Promise<void> }>;
   /** What it puts before the names of Mitt's tools. */
   readonly prefix: string;
   readonly models: { readonly main: string; readonly light: string };
+  /** Whether a turn reads what is sent meanwhile at its next step, not once it is through. */
+  readonly hearsMidTurn?: true;
   /** What the second message of a conversation is asked with, besides the first. */
   goesOn?(asked: Asked): void;
 }
@@ -27,11 +29,11 @@ const THEIRS: ReadonlySet<string> = new Set(["exec_command", "write_stdin", "app
 /**
  * Mitt's two agents on such a program, end to end and offline: the daemon, its
  * runs and the program are real, and its maker's API is a stand-in on this
- * computer. Where the program isn't installed there is nothing to check.
+ * computer. Where there is no such program there is nothing to check.
  */
-export async function checkTurnsIn({ id, name: program, found, against, prefix, models, goesOn }: Thinker): Promise<void> {
+export async function checkTurnsIn({ id, name: program, found, against, prefix, models, hearsMidTurn, goesOn }: Thinker): Promise<void> {
   if (!found) {
-    console.log(`ok - ${program} isn't installed here, so there is nothing to check`);
+    console.log(`ok - no ${program} here that Mitt works with, so there is nothing to check`);
     return;
   }
   const on = await stage(id);
@@ -106,21 +108,64 @@ export async function checkTurnsIn({ id, name: program, found, against, prefix, 
       assert.match(api.asked.at(-1)!.messages, /Write hello\.txt\./);
     });
 
-    await check("a message sent while it works is read once the turn is through", async () => {
-      let sent: { joined: boolean } | undefined;
-      plays(write("one.txt", "1"), async () => {
-        sent = await session.send("Then write two.txt.");
-        return { text: "One is written." };
-      }, write("two.txt", "2"), { text: "Two is written." });
-      await session.send("Write one.txt.");
-      let state = await session.follow();
-      if (state.reply !== "Two is written.") state = await session.follow();
-      assert.equal(sent?.joined, true);
-      assert.equal(state.reply, "Two is written.");
-      assert.equal(await readFile(join(project, "two.txt"), "utf8"), "2");
-      const { messages } = await session.messages();
-      assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
-    });
+    if (hearsMidTurn) {
+      await check("a message sent while it works is read at its next step, and one sent as it ends once the turn is through", async () => {
+        const sent: { joined: boolean }[] = [];
+        let heard = "";
+        plays(async () => {
+          sent.push(await session.send("Make it lowercase."));
+          // A turn looks for messages several times a second.
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          return write("one.txt", "ONE");
+        }, async () => {
+          heard = api.asked.at(-1)!.messages;
+          return write("one.txt", "one");
+        }, async () => {
+          sent.push(await session.send("Then write two.txt."));
+          return { text: "One is written." };
+        }, write("two.txt", "2"), { text: "Two is written." });
+        await session.send("Write one.txt.");
+        let state = await session.follow();
+        if (state.reply !== "Two is written.") state = await session.follow();
+        assert.deepEqual(sent.map(({ joined }) => joined), [true, true]);
+        assert.match(heard, /one\.txt[^]*Make it lowercase\./);
+        assert.equal(state.reply, "Two is written.");
+        assert.equal(await readFile(join(project, "two.txt"), "utf8"), "2");
+        const { messages } = await session.messages();
+        const place = (words: string) => messages.flatMap(({ text }, index) => (text.includes(words) ? [index] : []));
+        assert.deepEqual([place("Make it lowercase.").length, place("Then write two.txt.").length], [1, 1]);
+        assert.ok(place("Make it lowercase.")[0]! < place("One is written.")[0]!);
+        goesOn?.(api.asked.at(-1)!);
+      });
+
+      await check("why something was denied is read together with the denial", async () => {
+        plays(tool("bash", { command: "touch /tmp-not-yours/x" }), { text: "I left it." });
+        await session.send("Touch it.");
+        const asks = await session.wait();
+        assert.equal(asks.state, "waiting");
+        const before = api.asked.length;
+        await session.answer(asks.approvals[0]!.id, "deny", "It is outside the project: use notes.txt here.");
+        assert.equal((await session.follow()).reply, "I left it.");
+        assert.equal(api.asked.length, before + 1);
+        assert.match(api.asked.at(-1)!.messages, /[Pp]ermission denied[^]*outside the project: use notes\.txt here/);
+      });
+    } else {
+      await check("a message sent while it works is read once the turn is through", async () => {
+        let sent: { joined: boolean } | undefined;
+        plays(write("one.txt", "1"), async () => {
+          sent = await session.send("Then write two.txt.");
+          return { text: "One is written." };
+        }, write("two.txt", "2"), { text: "Two is written." });
+        await session.send("Write one.txt.");
+        let state = await session.follow();
+        if (state.reply !== "Two is written.") state = await session.follow();
+        assert.equal(sent?.joined, true);
+        assert.equal(state.reply, "Two is written.");
+        assert.equal(await readFile(join(project, "two.txt"), "utf8"), "2");
+        const { messages } = await session.messages();
+        assert.equal(messages.filter(({ text }) => text.includes("Then write two.txt.")).length, 1);
+      });
+    }
 
     await check("a turn that would leave its task list open is sent back for it once, and the next one is told what is open", async () => {
       const list = (...statuses: string[]) => tool("glove_update_tasks", { todos: statuses.map((status, index) => ({ content: `Step ${index + 1}`, activeForm: `Doing step ${index + 1}`, status })) });

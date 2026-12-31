@@ -1,9 +1,21 @@
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Asked, Step } from "./claude-api.js";
+
+/** The first that Mitt works with (see src/models/codex/app-server.ts). */
+const OLDEST = [0, 179] as const;
+
+/** The Codex of this computer that `found` names, where Mitt can work with it: an older one has nothing to check. */
+export function newEnough(found: string | undefined): string | undefined {
+  if (!found) return undefined;
+  const [, major, minor] = /(\d+)\.(\d+)\./.exec(execFileSync(found, ["--version"], { encoding: "utf8" })) ?? [];
+  const isOlder = Number(major) < OLDEST[0] || (Number(major) === OLDEST[0] && Number(minor) < OLDEST[1]);
+  return isOlder ? undefined : found;
+}
 
 /** What OpenAI answers a conversation with that is too long for the model. */
 export const TOO_LONG: Step = { status: 400, says: "Your input exceeds the context window of this model. Please adjust your input and try again.", code: "context_length_exceeded" };

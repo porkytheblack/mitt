@@ -128,7 +128,7 @@ Mitt uses Claude Code as you are signed in to it on that computer, and has no si
 
 Claude Code only thinks: it works with Mitt's tools, under Mitt's permissions, and with none of its own tools, settings or MCP servers. Some things differ from other models:
 
-- It does a whole turn in one go, so a message you send meanwhile is read when the turn is through, not at its next step.
+- It goes from step to step itself. A message you send meanwhile is read once the tool it is using is done, or when the turn is through if it uses no other.
 - What it uses counts towards your Claude plan or account, so Mitt shows tokens and no cost.
 - Claude Code keeps its own copy of the conversation, as it does of yours. Deleting a session in Mitt leaves that copy.
 - When it can't go on in that copy, as after a turn that was cut off, it reads Mitt's transcript again. One that is too long for that is summarised first.
@@ -141,8 +141,9 @@ If you have OpenAI's [Codex](https://developers.openai.com/codex), Mitt can run 
 
 Mitt uses Codex as you are signed in to it on that computer, with your ChatGPT plan or a key, and has no sign-in, key or endpoint for it. If it says that Codex isn't signed in, run `codex login` in a terminal. OpenAI's variables in the environment, such as `OPENAI_API_KEY`, are not passed on to it. `"providers": { "codex": { "executable": "/path/to/codex" } }` names the program if Mitt doesn't find it.
 
-Of [Claude Code's differences](#claude-code), these are Codex's too: it only thinks, with Mitt's tools and none of its own tools, instructions, hooks or MCP servers; a message you send meanwhile is read when the turn is through; what it uses has tokens and no cost here; auto mode's reviewer asks it unless `"auto"` names another; and it can be a [tier](#tiers) or look at pictures for another model. Others are its own:
+Of [Claude Code's differences](#claude-code), these are Codex's too: it only thinks, with Mitt's tools and none of its own tools, instructions, hooks or MCP servers; what it uses has tokens and no cost here; auto mode's reviewer asks it unless `"auto"` names another; and it can be a [tier](#tiers) or look at pictures for another model. Others are its own:
 
+- Codex does a whole turn in one go, so a message you send meanwhile is read when the turn is through, not at its next step.
 - Codex keeps no copy of the conversation. Each turn begins with Mitt's transcript, from its last summary on, so a long conversation reads more again than it would in Claude Code.
 - Codex uses less of a model's window than the model has elsewhere. Mitt goes by what Codex says of it, and summarises earlier work accordingly.
 - Mitt talks to it through `codex app-server`, in a way that OpenAI calls experimental. A later Codex may change that, and Mitt says so if it no longer gets a Codex without tools of its own.
