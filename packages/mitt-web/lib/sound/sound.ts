@@ -17,6 +17,7 @@ export const MANNERS: Readonly<Record<SaverId, Manner & { readonly air: Air; rea
   tower: { key: 5, modes: ["major", "lydian"], tempo: 82, leads: ["kalimba", "bells", "horn", "guitar"], arps: ["kalimba", "guitar", "box"], busy: 0.8, swing: 0.6, air: "wind" },
   cafe: { key: 5, modes: ["major", "dorian"], tempo: 76, leads: ["vibes", "guitar", "horn"], arps: ["guitar", "vibes"], busy: 0.5, swing: 0.62, air: "cafe", live: "cafe" },
   sushi: { key: 8, modes: ["major", "dorian"], tempo: 78, leads: ["kalimba", "flute", "box"], arps: ["kalimba", "box"], busy: 0.45, swing: 0.58, air: "cafe", live: "sushi" },
+  writer: { key: 5, modes: ["minor", "dorian"], tempo: 68, leads: ["guitar", "box", "vibes"], arps: ["guitar", "box"], busy: 0.35, swing: 0.6, air: "study", live: "writer" },
   space: { key: 3, modes: ["lydian", "major"], tempo: 68, leads: ["glass", "bells", "horn"], arps: ["glass", "box"], busy: 0.25, swing: 0.55, air: "suit", live: "space" },
   moon: { key: 10, modes: ["lydian", "major"], tempo: 66, leads: ["glass", "bells", "box"], arps: ["box", "glass"], busy: 0.25, swing: 0.55, air: "suit", live: "moon" },
   bridge: { key: 1, modes: ["lydian", "major"], tempo: 74, leads: ["glass", "vibes", "bells"], arps: ["box", "glass"], busy: 0.4, swing: 0.55, air: "ship", live: "bridge" },

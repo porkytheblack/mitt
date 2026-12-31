@@ -18,13 +18,14 @@ import { TOWER } from "./scenes/tower";
 import { TRAIN } from "./scenes/train";
 import { WORKS } from "./scenes/works";
 import { WORLDS } from "./scenes/worlds";
+import { WRITER } from "./scenes/writer";
 
 // Agent savers: what is on the screen while the agent works for hours. Each
 // is a small world the glove is about in, and the work itself changes it:
 // every step lights a window or lets a marble go. Nothing here knows of the
 // page, so all of it can be painted and tested without one.
 
-export const SAVERS = [TRAIN, DRIVE, FLIGHT, SPACE, MOON, BRIDGE, CAFE, SUSHI, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
+export const SAVERS = [TRAIN, DRIVE, FLIGHT, SPACE, MOON, BRIDGE, CAFE, SUSHI, WRITER, RAIN, DEEP, TOWER, WORLDS, WORKS] as const satisfies ReadonlyArray<Scene>;
 export type Saver = (typeof SAVERS)[number];
 export type SaverId = Saver["id"];
 /** One of them, or on and on from one to another. */
@@ -34,8 +35,8 @@ export const saverOf = (id: string | null | undefined): Saver | undefined => SAV
 
 /** How long it stays somewhere before it goes on, in seconds: this, and up to so much more. */
 const STAY = [230, 200] as const;
-/** Where it was lately it doesn't go again: so many of them. */
-const LATELY = 3;
+/** It goes to one of so many: those it hasn't been to for the longest time. */
+const OPEN = 4;
 
 /** What the work in a conversation has come to, for the scenes. */
 export function workOf(items: ReadonlyArray<Item>): Omit<Work, "seconds"> {
@@ -114,11 +115,12 @@ export class Reel {
     this.passage = { way: new Passage(this.size, this.glove, this.seed, { id: this.saver.id, show: this.show }, { id: to.id, show }, by !== 0), to, show };
   }
 
-  /** One it hasn't been to lately; which, nobody knows. */
+  /** One it hasn't been to, or not for a long time; which, nobody knows. */
   private another(): SaverId {
-    const lately: ReadonlyArray<SaverId> = this.trail.slice(-LATELY);
-    const open = SAVERS.filter(({ id }) => !lately.includes(id) && id !== this.saver.id);
-    return open[Math.floor(hash(this.seed, 13 + this.trail.length) * open.length)]!.id;
+    const last = new Map(this.trail.map((id, index) => [id, index] as const));
+    const ago = SAVERS.map(({ id }) => id).filter((id) => id !== this.saver.id).sort((a, b) => (last.get(a) ?? -1) - (last.get(b) ?? -1));
+    const open = ago.slice(0, Math.max(OPEN, ago.filter((id) => !last.has(id)).length));
+    return open[Math.floor(hash(this.seed, 13 + this.trail.length) * open.length)]!;
   }
 
   private arrive(to: Saver, show: Show, since: number): void {

@@ -17,6 +17,7 @@ import { Ground, LAND, LANDS } from "../lib/savers/scenes/ground";
 import { MOON } from "../lib/savers/scenes/moon";
 import { SPACE } from "../lib/savers/scenes/space";
 import { SUSHI } from "../lib/savers/scenes/sushi";
+import { WRITER } from "../lib/savers/scenes/writer";
 import { isTime } from "../lib/savers/use-saver";
 import { MANNERS } from "../lib/sound/sound";
 import type { Item, ToolItem } from "../lib/timeline";
@@ -148,7 +149,7 @@ for (const saver of SAVERS) {
 
 test("one gets out of a seat to travel, and sits in it again as before", () => {
   const seats = SAVERS.filter((saver) => saver.begin(DESK, MITT, 1).seat);
-  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "space", "moon", "bridge", "cafe", "sushi"]);
+  assert.deepEqual(seats.map(({ id }) => id), ["drive", "flight", "space", "moon", "bridge", "cafe", "sushi", "writer"]);
   for (const saver of seats) for (const size of [DESK, PHONE]) {
     const show = saver.begin(size, MITT, 4);
     play(show, 12);
@@ -231,6 +232,7 @@ const JOBS: ReadonlyArray<readonly [Scene, ReadonlyArray<string>]> = [
   [BRIDGE, ["beast", "button", "cat", "go", "hail", "rocks", "sign", "tea"]],
   [MOON, ["box", "flag", "golf", "photo", "rabbit", "ride", "rock"]],
   [SUSHI, ["cat", "cone", "gunkan", "hone", "maki", "nigiri", "tea"]],
+  [WRITER, ["bind", "cat", "crumple", "feed", "lamp", "line", "mark", "tea"]],
   [SPACE, ["board", "bulb", "cables", "leak", "photo", "stray", "wing"]],
 ];
 for (const [scene, jobs] of JOBS) test(`${scene.name}: every job is come to, and what was taken is put back`, () => {
