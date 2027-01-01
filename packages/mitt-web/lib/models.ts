@@ -47,6 +47,13 @@ export function modelText(id: string | undefined): string | undefined {
 /** Whether a provider's models can be asked for something now: it has a key, wants none, or the person is signed in to it. */
 export const canBeAsked = ({ keySet, keyField, signIn }: ProviderView): boolean => (signIn ? signIn.state === "ready" : keySet || keyField === null);
 
+/** Whether a provider is a program on this computer that runs models, such as LM Studio. */
+export const runsHere = ({ keyField, signIn }: ProviderView): boolean => keyField === null && !signIn;
+
+/** Whether such a program answered when the lists were read; undefined before that. */
+export const answers = (id: string, lists: ReadonlyArray<ProviderModels> | undefined): boolean | undefined =>
+  lists && lists.some(({ provider, problem }) => provider === id && !problem);
+
 /** A model by the name its provider gives it, once the lists are read. */
 export const modelNamed = (id: string | undefined, lists: ReadonlyArray<ProviderModels> | undefined): string | undefined =>
   lists?.flatMap(({ models }) => models).find((model) => model.id === id)?.name ?? modelText(id);

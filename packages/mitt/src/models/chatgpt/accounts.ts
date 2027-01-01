@@ -112,10 +112,16 @@ export interface Beginning {
   readonly refused?: boolean;
 }
 
-/** What to begin a sign-in with, for a new account or for one that signs in again. It is written down first, so that every sign-in is of the same computer. */
+/**
+ * What to begin a sign-in with, for a new account or for one that signs in
+ * again. It is written down first, so that every sign-in is of the same
+ * computer. The id of one that failed gets one more chance: it may be of a
+ * workspace that Mitt can't be used in, and then no sign-in with it ends.
+ */
 export const beginning = (id: string | undefined): Promise<Beginning> =>
   change((kept) => {
     const { host, unfinished } = kept;
+    delete kept.unfinished;
     if (id === undefined) return { host, ...(unfinished ? { clientId: unfinished } : {}) };
     const account = find(kept, id);
     const { clientId, subject, email } = account;

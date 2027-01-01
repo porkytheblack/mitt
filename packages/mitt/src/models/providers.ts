@@ -47,3 +47,6 @@ export const providers: Readonly<Record<string, ProviderDef>> = {
   [CODEX]: onPlan(CODEX, "Codex", ["default"]),
   [CHATGPT]: onPlan(CHATGPT, "ChatGPT", ["gpt-6.2-sol"]),
 };
+
+/** Whether a provider is a program on this computer that runs models, and takes no key: LM Studio or Ollama. */
+export const isLocal = (provider: string): boolean => providers[provider]?.requiresApiKey === false && !isOnPlan(provider);

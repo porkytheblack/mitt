@@ -32,8 +32,8 @@ const CLOCK_SECONDS = 60;
 
 /** What OpenAI answers when it won't do what it was asked, by its own code. */
 export class OpenAiRefusal extends Error {
-  constructor(readonly code: string, words: string | undefined, readonly status: number) {
-    super(words || code);
+  constructor(readonly code: string, words: string | undefined, readonly status: number, reason?: string) {
+    super(words || (reason ? `${code}, ${reason}` : code));
   }
 }
 
@@ -105,10 +105,10 @@ async function askForTokens(fields: Record<string, string>): Promise<Tokens> {
   const answer = await post(TOKEN, { ...fields, resource: API });
   const said: unknown = await answer.json().catch(() => undefined);
   if (!answer.ok) {
-    const { error, error_description: words } = (said ?? {}) as { error?: unknown; error_description?: unknown };
+    const { error, error_description: words, error_reason: reason } = (said ?? {}) as { error?: unknown; error_description?: unknown; error_reason?: unknown };
     // Some of its answers have the code in an object, as those of its API do.
     const { code, message } = (typeof error === "object" && error !== null ? error : { code: error, message: words }) as { code?: unknown; message?: unknown };
-    throw new OpenAiRefusal(typeof code === "string" ? code : `status ${answer.status}`, typeof message === "string" ? message : undefined, answer.status);
+    throw new OpenAiRefusal(typeof code === "string" ? code : `status ${answer.status}`, typeof message === "string" ? message : undefined, answer.status, typeof reason === "string" ? reason : undefined);
   }
   const tokens = Tokens.safeParse(said);
   if (!tokens.success) throw new Error("OpenAI sent no tokens that Mitt can read.");
@@ -118,6 +118,9 @@ async function askForTokens(fields: Record<string, string>): Promise<Tokens> {
 /** Changes the code that the browser came back with for tokens. */
 export const exchangeCode = (clientId: string, code: string, { verifier }: Secrets, redirectUrl: string): Promise<Tokens> =>
   askForTokens({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: redirectUrl });
+
+/** Whether it was the code that was refused: another sign-in gets another. */
+export const refusedCode = (error: unknown): error is OpenAiRefusal => error instanceof OpenAiRefusal && error.code === "invalid_grant";
 
 /** New tokens for old ones. The refresh token is good for one use: with the answer there is another. */
 export const renewTokens = (clientId: string, refreshToken: string): Promise<Tokens> =>

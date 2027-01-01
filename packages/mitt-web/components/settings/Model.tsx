@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { api } from "@/lib/api";
 import { homePath } from "@/lib/describe";
 import { THINKING_LEVELS, type ConfigChange, type ConfigView, type ProviderView } from "@/lib/types";
-import { modelNamed, useModelLists } from "@/lib/models";
+import { answers, modelNamed, runsHere, useModelLists } from "@/lib/models";
 import { ModelFacts, ModelList, ThinkingChoice } from "../trays/ModelTray";
 import { Icon, NameTile } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -43,7 +43,29 @@ function SignedInRow({ signIn: { state, help }, ...row }: RowProps & { signIn: N
   );
 }
 
-function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullable<ConfigChange["provider"]>) => Promise<void> }) {
+/** Whether a program on this computer that runs models answers; undefined until it was asked. */
+type Running = boolean | undefined;
+
+function RunsHere({ running, looking, onLook }: { running: Running; looking: boolean; onLook: () => void }) {
+  if (running === undefined) return <span className="pill">No key needed</span>;
+  if (running)
+    return (
+      <span className="pill" data-tone="ok">
+        <Icon name="check" />
+        Running
+      </span>
+    );
+  return (
+    <>
+      <span className="pill">Not running</span>
+      <button type="button" className="button small" disabled={looking} onClick={onLook}>
+        {looking ? "Looking…" : "Look again"}
+      </button>
+    </>
+  );
+}
+
+function ProviderRow({ onSave, running, looking, onLook, ...row }: RowProps & { onSave: (change: NonNullable<ConfigChange["provider"]>) => Promise<void>; running: Running; looking: boolean; onLook: () => void }) {
   const { provider } = row;
   const tray = useTray(`provider-${provider.id}`);
   const [form, setForm] = useState<"key" | "address">("key");
@@ -65,7 +87,7 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
       : []),
   ];
   return (
-    <li className="provider" data-set={provider.keySet || provider.keyField === null ? "" : undefined}>
+    <li className="provider" data-set={provider.keySet || running ? "" : undefined}>
       <NameTile name={provider.name} />
       <div className="set-text">
         <span className="set-label">{provider.name}</span>
@@ -75,7 +97,7 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
         <Problem>{tray.open ? undefined : problem}</Problem>
       </div>
       {provider.keyField === null ? (
-        <span className="pill">No key needed</span>
+        <RunsHere running={running} looking={looking} onLook={onLook} />
       ) : provider.keySet ? (
         <button type="button" className="pill pill-press" data-tone="ok" data-tray={`provider-${provider.id}`} title="Replace the key" onClick={(event) => open("key", event.currentTarget)}>
           <Icon name="check" />
@@ -86,7 +108,7 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
           Add key
         </button>
       )}
-      {isReady(provider) && !provider.media ? <ChooseButton {...row} /> : null}
+      {(isReady(provider) || running) && !provider.media ? <ChooseButton {...row} /> : null}
       <Menu label={`More for ${provider.name}`} items={items} width={220} />
       <Tray tray={tray} title={form === "key" ? `${provider.name} key` : `${provider.name}'s address`} width={380}>
         <div className="tray-pad">
@@ -99,12 +121,12 @@ function ProviderRow({ onSave, ...row }: RowProps & { onSave: (change: NonNullab
 }
 
 /** What is ready comes first, then ChatGPT, which takes a sign-in and no key to be found somewhere. */
-const placeOf = (provider: ProviderView) => (isReady(provider) ? 2 : provider.accounts ? 1 : 0);
+const placeOf = (provider: ProviderView, running: Running) => (isReady(provider) || running ? 2 : provider.accounts ? 1 : 0);
 
 /** The one clear place for models: the main one, those its agent can choose from, those that do what it can't, and the providers' keys. */
 export function ModelSection({ config, onConfig }: { config: ConfigView; onConfig: (config: ConfigView) => void }) {
   const tray = useTray("default-model");
-  const { lists } = useModelLists(true, config.providers.filter(isReady).map(({ id, accounts }) => `${id} ${accounts?.find(({ active }) => active)?.id ?? ""}`).join());
+  const { lists, refreshing, refresh } = useModelLists(true, config.providers.filter(isReady).map(({ id, accounts }) => `${id} ${accounts?.find(({ active }) => active)?.id ?? ""}`).join());
   /** Whose models the tray shows. */
   const [from, setFrom] = useState<string>();
   const choose = (provider: string | undefined, button: HTMLElement) => {
@@ -114,7 +136,8 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
   const { problem, run } = useSaving();
   const known = useMemo(() => new Map((lists ?? []).flatMap((group) => group.models).map((model) => [model.id, model])), [lists]);
   const change = async (next: ConfigChange) => onConfig(await api.setConfig(next));
-  const providers = [...config.providers].sort((a, b) => placeOf(b) - placeOf(a));
+  const running = (item: ProviderView): Running => (runsHere(item) ? answers(item.id, lists) : undefined);
+  const providers = [...config.providers].sort((a, b) => placeOf(b, running(b)) - placeOf(a, running(a)));
   const chosen = config.chosen?.slice(0, config.chosen.indexOf("/"));
   const provider = config.providers.find(({ id }) => id === chosen)?.name ?? chosen;
   const model = modelNamed(config.chosen, lists);
@@ -137,7 +160,7 @@ export function ModelSection({ config, onConfig }: { config: ConfigView; onConfi
         ) : item.signIn ? (
           <SignedInRow key={item.id} {...rowOf(item)} signIn={item.signIn} />
         ) : (
-          <ProviderRow key={item.id} {...rowOf(item)} onSave={(next) => change({ provider: next })} />
+          <ProviderRow key={item.id} {...rowOf(item)} running={running(item)} looking={refreshing} onLook={refresh} onSave={(next) => change({ provider: next })} />
         ),
       );
   const media = rows(true);

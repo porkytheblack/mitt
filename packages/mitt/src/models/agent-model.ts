@@ -5,6 +5,7 @@ import { scratchDir } from "../state/paths.js";
 import { ClaudeCodeModel } from "./claude-code/model.js";
 import { CodexModel } from "./codex/model.js";
 import { mittModel } from "./index.js";
+import { checkWindow } from "./local.js";
 import { PatientModel, type Patience } from "./patience.js";
 import { CLAUDE_CODE, CODEX } from "./providers.js";
 import type { SessionModel } from "./session.js";
@@ -25,6 +26,7 @@ export async function agentModel(config: MittConfig, { id, provider, model, thin
     return ClaudeCodeModel.open(config, { model, thinking, patience, cwd: folder ?? scratchDir(conversationId), session: helper ? undefined : claudeSession(conversationId) });
   }
   if (provider === CODEX) return CodexModel.open(config, { model, thinking, patience });
+  checkWindow(info);
   return new PatientModel(mittModel(config, undefined, { model: id, thinking, info, conversation: conversationId }), patience);
 }
 

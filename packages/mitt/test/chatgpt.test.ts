@@ -177,6 +177,61 @@ describe("signing in with ChatGPT", () => {
     assert.equal((await kept()).unfinished, undefined);
   });
 
+  /** Where a page sends the browser by itself. */
+  const onward = (page: string) => /http-equiv="refresh" content="0; url=([^"]+)"/.exec(page)![1]!.replace(/&#(\d+);/g, (_all, code) => String.fromCharCode(Number(code)));
+
+  test("a code that OpenAI takes back is asked for once more in the same tab, as the same app", async (t) => {
+    const { openAi, signIns, kept } = await scene(t);
+    openAi.have({ codes: 1 });
+    const { id, url } = await signIns.start({});
+    const address = openAi.addressAfter(url, "ada");
+    // Some browsers load a page twice.
+    const [page, twice] = await Promise.all([address, address].map(async (one) => (await fetch(one)).text()));
+    assert.equal(twice, page);
+    assert.deepEqual(await signIns.state(id, 0, never), { state: "waiting" });
+    assert.match(await openAi.signIn(onward(page!), "ada"), /You&#39;re signed in/);
+    assert.equal((await signIns.state(id, 0, never)).state, "done");
+    const [first, second] = openAi.seen.pages;
+    assert.deepEqual([first!.get("client_id"), second!.get("client_id"), second!.get("redirect_uri")], ["dynamic_agent_client", "oaiapp_1", first!.get("redirect_uri")]);
+    for (const fresh of ["state", "nonce", "code_challenge"]) assert.notEqual(first!.get(fresh), second!.get(fresh));
+    assert.deepEqual([(await kept()).accounts.length, (await kept()).unfinished], [1, undefined]);
+  });
+
+  test("refused twice it fails, saying so, and the next one begins anew", async (t) => {
+    const { openAi, signIns, signIn, kept } = await scene(t);
+    openAi.have({ codes: 2 });
+    const { id, url } = await signIns.start({});
+    const end = await openAi.signIn(onward(await openAi.signIn(url, "ada")), "ada");
+    assert.match(end, /You aren&#39;t signed in to ChatGPT/);
+    assert.match(JSON.stringify(await signIns.state(id, 0, never)), /failed.*took back the sign-in it had just given \(invalid_grant\)/);
+    assert.equal((await kept()).unfinished, undefined);
+    assert.equal((await signIn()).now.state, "done");
+    assert.equal(openAi.seen.pages[2]!.get("client_id"), "dynamic_agent_client");
+  });
+
+  test("the app of a sign-in that failed before is given up when it is refused, or never answered", async (t) => {
+    const { openAi, signIns, signIn, file, kept } = await scene(t);
+    const before = { version: 1, host: "urn:uuid:00000000-0000-4000-8000-000000000000", accounts: [], unfinished: "oaiapp_old" };
+    await writeFile(file, JSON.stringify(before));
+    openAi.have({ codes: 1 });
+    const { url } = await signIns.start({});
+    assert.match(await openAi.signIn(onward(await openAi.signIn(url, "ada")), "ada"), /You&#39;re signed in/);
+    assert.deepEqual(openAi.seen.pages.map((page) => page.get("client_id")), ["oaiapp_old", "dynamic_agent_client"]);
+    assert.equal((await kept()).host, before.host);
+
+    await writeFile(file, JSON.stringify(before));
+    await signIns.start({});
+    await signIn();
+    assert.equal(openAi.seen.pages[2]!.get("client_id"), "dynamic_agent_client");
+  });
+
+  test("somebody whose browser is elsewhere is told to start again", async (t) => {
+    const { openAi, signIns } = await scene(t);
+    openAi.have({ codes: 1 });
+    const { id, url } = await signIns.start({});
+    assert.match(JSON.stringify(await signIns.finish(id, openAi.addressAfter(url, "ada"))), /failed.*Start again/);
+  });
+
   for (const [what, idToken] of Object.entries({
     "of another sign-in": { nonce: "x".repeat(43) },
     "for another app": { audience: "oaiapp_9" },

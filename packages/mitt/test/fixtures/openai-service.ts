@@ -78,7 +78,7 @@ export async function openAiService(answer: (asked: Asked, turn: number) => Step
     { slug: "gpt-6.1-luna", display_name: "GPT-6.1 Luna", visibility: "list" },
   ];
   /** What the token endpoint, or ending a sign-in, does in place of its work. */
-  let trouble: { readonly tokens?: number; readonly revoke?: number } = {};
+  let trouble: { readonly tokens?: number; readonly revoke?: number; /** How many codes are refused though they are right. */ codes?: number } = {};
   let clients = 0;
   /** Whose plan each thought came on: nobody else's can go on from it. */
   const thoughts = new Map<string, string>();
@@ -121,6 +121,10 @@ export async function openAiService(answer: (asked: Asked, turn: number) => Step
       codes.delete(form.get("code") ?? "");
       const proven = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
       if (!code || code.challenge !== proven || code.redirect !== form.get("redirect_uri") || code.client !== form.get("client_id")) return refuse("invalid_grant");
+      if (trouble.codes) {
+        trouble.codes--;
+        return json(response, 400, { error: "invalid_grant" });
+      }
       json(response, 200, await tokensFor(code, code.nonce, code.idToken));
     },
     "POST auth.openai.com/api/accounts/oauth/revoke": async (request, response) => {

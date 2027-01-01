@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canBeAsked, modelNamed, modelText } from "../lib/models";
+import { answers, canBeAsked, modelNamed, modelText, runsHere } from "../lib/models";
 import type { ProviderView } from "../lib/types";
 
 test("a model goes by its provider's name for it, and by its id until the lists are read", () => {
@@ -20,4 +20,11 @@ test("a model on a ChatGPT plan says so, for the same one can be had with a key"
 test("a provider that is signed in to can be asked once it is, and lets Mitt", () => {
   const chatGpt = (state: "ready" | "signed-out" | "not-allowed"): ProviderView => ({ id: "chatgpt", name: "ChatGPT", keyField: null, keySet: false, signIn: { state } });
   assert.deepEqual([chatGpt("ready"), chatGpt("signed-out"), chatGpt("not-allowed")].map(canBeAsked), [true, false, false]);
+});
+
+test("a program that runs models here is told from a sign-in, and answers once its list was read", () => {
+  const local: ProviderView = { id: "lmstudio", name: "LM Studio", keyField: null, keySet: false };
+  assert.deepEqual([runsHere(local), runsHere({ ...local, signIn: { state: "ready" } }), runsHere({ ...local, keyField: "apiKey" })], [true, false, false]);
+  const list = { provider: "lmstudio", name: "LM Studio", models: [] };
+  assert.deepEqual([answers("lmstudio", undefined), answers("lmstudio", []), answers("lmstudio", [{ ...list, problem: "It doesn't answer." }]), answers("lmstudio", [list])], [undefined, false, false, true]);
 });

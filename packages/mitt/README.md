@@ -103,6 +103,18 @@ Keys, endpoints, the server token and the computers under `"remotes"` may only b
 
 Prompt caching is on; the system prompt is kept stable across a session so it caches.
 
+### Models on this computer
+
+Mitt finds the models of [LM Studio](https://lmstudio.ai) and [Ollama](https://ollama.com) by itself while they run: start LM Studio's server on its Developer page, or open Ollama. They need no key and nothing in your config. Choose one in the settings, under Models, or
+
+```sh
+mitt models lmstudio                # what it has
+mitt config model lmstudio/<model>
+```
+
+- A model there has the context length it was loaded with, which is often much less than it can have. Mitt needs at least 16,000 tokens, and works better with 64,000 or more. With less it says so instead of starting: load the model again with a larger context length. `mitt models` shows the length once the model is loaded.
+- If the program is at another address, set that as its `baseURL`: `{ "providers": { "lmstudio": { "baseURL": "http://192.168.1.20:1234/v1" } } }`.
+
 ### ChatGPT
 
 With a ChatGPT plan, you can use OpenAI's models in Mitt on that plan instead of paying by the token: choose **Continue with ChatGPT** in the settings, under Models, or
@@ -112,7 +124,7 @@ mitt config sign-in chatgpt         # gives the page to open, and waits until yo
 mitt config sign-out chatgpt        # signs out, here and at OpenAI
 ```
 
-You sign in on OpenAI's own page and allow Mitt to use your plan. Then its models are in the model picker and in `mitt models`, as `chatgpt/<model>`. If you had no model yet, the first of them is your main one. In the browser of another computer, the last page can't load: paste its address where Mitt asks for it.
+You sign in on OpenAI's own page and allow Mitt to use your plan. Then its models are in the model picker and in `mitt models`, as `chatgpt/<model>`. If you had no model yet, the first of them is your main one. If OpenAI refuses the code of its own sign-in, which happens now and then, Mitt takes you back to its page once more. In the browser of another computer, the last page can't load: paste its address where Mitt asks for it.
 
 - What Mitt asks counts towards your plan, so it shows tokens and no cost. [ChatGPT's settings](https://chatgpt.com/settings/usage) show how much that is, and you can set a limit for Mitt there. A turn that meets the limit ends and says so.
 - You can sign in with several accounts, and choose whose plan is used. `mitt config sign-in chatgpt ada@example.com` changes to one that is there. Each of your [profiles](#profiles) has its own.
@@ -170,7 +182,7 @@ Mitt writes and speaks to you in your computer's language: on a Mac the first of
 
 ### Model lists
 
-`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code and Codex say themselves which models you have, and OpenAI which your ChatGPT plan has. Speech, transcription, embedding and image models are left out. A list is read once a day; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
+`mitt models` (and the web's model picker) lists what each provider with a key offers: Anthropic's, OpenAI-format providers' and OpenRouter's own lists, read with your key from your configured endpoint only. Claude Code and Codex say themselves which models you have, and OpenAI which your ChatGPT plan has. Speech, transcription, embedding and image models are left out. A list is read once a day, and that of a program on this computer each time; `--refresh` reads it again. Where a provider says only a model's name (MiMo's list does), Mitt fills in its context window, output limit, list price and whether it thinks from OpenRouter's public list for the same model. Your config has the last word:
 
 ```json
 {

@@ -30,7 +30,19 @@ export interface Visit<Done extends object> {
   /** The page to sign in at. */
   readonly url: string;
   /** Takes the service's answer, which can be done once. What it throws is for the person to read. */
-  take(answer: URLSearchParams): Promise<Done>;
+  take(answer: URLSearchParams): Promise<Done | AnotherVisit<Done>>;
+}
+
+/** Begins a visit, with what the service is told for its answer to find the way back. */
+export type BeginVisit<Done extends object> = (back: WayBack) => Promise<Visit<Done>>;
+
+/** What a visit can end in when the service has to be asked once more: the browser goes on there by itself. */
+export class AnotherVisit<Done extends object> {
+  constructor(
+    readonly begin: BeginVisit<Done>,
+    /** Why, for somebody whose browser can't be sent on. */
+    readonly reason: string,
+  ) {}
 }
 
 export interface BrowserSignInsOptions {
@@ -42,13 +54,21 @@ export interface BrowserSignInsOptions {
   readonly openMs: number;
 }
 
-interface Pending<Done extends object> extends WayBack {
+/** Where the browser goes on to, when the service has to be asked once more. */
+interface Onward {
+  readonly state: "onward";
+  readonly url: string;
+}
+
+interface Pending<Done extends object> {
   readonly id: string;
   readonly asked: BrowserSignIn;
-  readonly visit: Visit<Done>;
+  /** Of the visit it is at. */
+  back: WayBack;
+  visit: Visit<Done>;
   now: SignInNow<Done>;
   /** Set while its answer is being taken. */
-  taking?: Promise<SignInNow<Done>>;
+  taking?: Promise<SignInNow<Done> | Onward>;
   readonly settled: Promise<void>;
   readonly settle: () => void;
   readonly timer: NodeJS.Timeout;
@@ -75,17 +95,17 @@ export class BrowserSignIns<Done extends object> {
   }
 
   /** Begins one, at the page that `visit` names. */
-  async begin(asked: BrowserSignIn, visit: (back: WayBack) => Promise<Visit<Done>>): Promise<{ readonly id: string; readonly url: string }> {
+  async begin(asked: BrowserSignIn, visit: BeginVisit<Done>): Promise<{ readonly id: string; readonly url: string }> {
     this.beginning++;
     try {
-      const back: WayBack = { redirectUrl: await this.landing.open(asked.exact ?? false), secret: randomBytes(32).toString("base64url") };
+      const back: WayBack = { redirectUrl: await this.landing.open(asked.exact ?? false), secret: newSecret() };
       const begun = await visit(back);
       const id = randomBytes(9).toString("base64url");
       let settle = () => {};
       const settled = new Promise<void>((resolve) => (settle = resolve));
       const timer = setTimeout(() => this.drop(id), this.options.openMs);
       timer.unref();
-      this.pending.set(id, { ...back, id, asked, visit: begun, now: { state: "waiting" }, settled, settle, timer });
+      this.pending.set(id, { id, asked, back, visit: begun, now: { state: "waiting" }, settled, settle, timer });
       return { id, url: begun.url };
     } finally {
       this.beginning--;
@@ -112,9 +132,10 @@ export class BrowserSignIns<Done extends object> {
   async finish(id: string, address: string): Promise<SignInNow<Done>> {
     const pending = this.find(id);
     const answer = URL.canParse(address.trim()) ? new URL(address.trim()).searchParams : undefined;
-    if (!answer?.has("state")) throw new InvalidRequestError(`That isn't the address you were sent to at the end. It starts with http://${new URL(pending.redirectUrl).hostname} and has a code in it.`);
-    if (answer.get("state") !== pending.secret) throw new InvalidRequestError("That address is of another sign-in. Use the one you were sent to just now.");
-    return this.take(pending, answer);
+    if (!answer?.has("state")) throw new InvalidRequestError(`That isn't the address you were sent to at the end. It starts with http://${new URL(pending.back.redirectUrl).hostname} and has a code in it.`);
+    if (answer.get("state") !== pending.back.secret) throw new InvalidRequestError("That address is of another sign-in. Use the one you were sent to just now.");
+    await this.take(pending, answer, false);
+    return pending.now;
   }
 
   async cancel(id: string): Promise<void> {
@@ -129,28 +150,40 @@ export class BrowserSignIns<Done extends object> {
 
   /** The browser came back from a service. */
   private readonly landed: Landed = async (answer) => {
-    const pending = [...this.pending.values()].find(({ secret }) => secret === answer.get("state"));
+    const pending = [...this.pending.values()].find(({ back }) => back.secret === answer.get("state"));
     if (!pending) return { ok: false, title: "This sign-in is over", text: "It was finished, stopped or left for too long. Go back and start again." };
     const { name, returnTo: back } = pending.asked;
-    const now = await this.take(pending, answer);
+    const now = await this.take(pending, answer, true);
+    if (now.state === "onward") return { ok: true, title: "One more time", text: `${name} asks you to confirm once more. Taking you there…`, back: now.url };
     return now.state === "done"
       ? { ok: true, title: `You're signed in to ${name}`, text: back ? `Taking you back to ${this.options.appName}…` : "You can close this page.", back }
       : { ok: false, title: `You aren't signed in to ${name}`, text: now.state === "failed" ? now.problem : "Go back and try again.", back };
   };
 
-  /** Takes a service's answer: the code it gives is good for one use. */
-  private take(pending: Pending<Done>, answer: URLSearchParams): Promise<SignInNow<Done>> {
+  /** Takes a service's answer: the code it gives is good for one use. `here`: the browser it came with can be sent on. */
+  private take(pending: Pending<Done>, answer: URLSearchParams, here: boolean): Promise<SignInNow<Done> | Onward> {
     return (pending.taking ??= (async () => {
       try {
-        pending.now = { state: "done", ...(await pending.visit.take(answer)) };
+        const taken = await pending.visit.take(answer);
+        if (!(taken instanceof AnotherVisit)) return this.end(pending, { state: "done", ...taken });
+        if (!here) throw new Error(taken.reason);
+        const back = { ...pending.back, secret: newSecret() };
+        pending.visit = await taken.begin(back);
+        pending.back = back;
+        delete pending.taking;
+        return { state: "onward", url: pending.visit.url };
       } catch (error) {
-        pending.now = { state: "failed", problem: wordsOf(error) };
+        return this.end(pending, { state: "failed", problem: wordsOf(error) });
       }
-      pending.settle();
-      // Not before the page that this is the answer to has been sent.
-      setImmediate(() => void this.rest());
-      return pending.now;
     })());
+  }
+
+  private end(pending: Pending<Done>, now: SignInNow<Done>): SignInNow<Done> {
+    pending.now = now;
+    pending.settle();
+    // Not before the page that this is the answer to has been sent.
+    setImmediate(() => void this.rest());
+    return now;
   }
 
   private find(id: string): Pending<Done> {
@@ -173,6 +206,8 @@ export class BrowserSignIns<Done extends object> {
     if (!this.beginning && ![...this.pending.values()].some(({ now }) => now.state === "waiting")) await this.landing.close();
   }
 }
+
+const newSecret = (): string => randomBytes(32).toString("base64url");
 
 /** The code in a service's answer. Throws, saying why, when there is none, or when it isn't `issuer` who sent the browser back (RFC 9207). */
 export function codeIn(answer: URLSearchParams, issuer: string | undefined): string {

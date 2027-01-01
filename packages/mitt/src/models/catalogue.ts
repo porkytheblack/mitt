@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import type { MittConfig, ModelPricing, ProviderSettings } from "../project/config.js";
 import { mittHome } from "../state/paths.js";
 import { activeAccount } from "./chatgpt/accounts.js";
+import { localModels } from "./local.js";
 import { PLANS } from "./plans.js";
-import { CHATGPT, CLAUDE_CODE, CODEX, isOnPlan, isProgram, providers, type PlanProvider, type ProviderDef } from "./providers.js";
+import { CHATGPT, CLAUDE_CODE, CODEX, isLocal, isOnPlan, isProgram, providers, type PlanProvider, type ProviderDef } from "./providers.js";
 
 /**
  * What Mitt knows of the models a provider offers: their names from the
@@ -68,7 +69,7 @@ const OPENROUTER_PREFIX: Readonly<Record<string, string>> = {
 const NOT_CHAT = /(^|[-_./])(tts|asr|whisper|embed|embedding|embeddings|moderation|dall-e|image|images|voice|voiceclone|voicedesign|audio|realtime|transcribe|speech)([-_.]|$)/i;
 
 /** A model as a provider's or OpenRouter's list describes it, in either shape they use. */
-interface Listed {
+export interface Listed {
   readonly id: string;
   /** The model behind a name such as Claude Code's `sonnet`. */
   readonly resolved?: string;
@@ -136,6 +137,7 @@ async function fetchList(url: string, headers: Record<string, string>, signal?: 
 async function fetchProviderList(config: MittConfig, def: ProviderDef, signal?: AbortSignal): Promise<ReadonlyArray<Listed>> {
   if (isOnPlan(def.id)) return PLANS[def.id].models(config, signal);
   const settings: ProviderSettings = config.providers?.[def.id] ?? {};
+  if (isLocal(def.id)) return localModels(def, settings, signal);
   if (def.format === "bedrock") return def.models.map((id) => ({ id }));
   const base = (settings.baseURL ?? def.baseURL).replace(/\/+$/, "");
   if (!base) return def.models.map((id) => ({ id }));
@@ -217,11 +219,12 @@ export function modelOf(config: MittConfig, provider: string, listed: Listed, re
   const ref = fromProvider ? undefined : referenceFor(provider, listed.resolved ?? listed.id, reference);
   const borrowed = ref ? describe(ref) : {};
   const set = config.models?.[`${provider}/${listed.id}`] ?? config.models?.[listed.id];
-  // What is used on a plan of the person's has no price here.
-  const pricing = isOnPlan(provider) ? undefined : set?.pricing ?? own.pricing ?? borrowed.pricing;
+  // What is used on a plan of the person's has no price here, and what others take for a model isn't what it costs on this computer.
+  const local = isLocal(provider);
+  const pricing = isOnPlan(provider) ? undefined : set?.pricing ?? own.pricing ?? (local ? undefined : borrowed.pricing);
   const pricingSource = set?.pricing ? "config" : own.pricing ? "provider" : borrowed.pricing ? "openrouter" : undefined;
-  // Codex fills far less of a model's window than the model has elsewhere.
-  const contextWindow = set?.contextWindow ?? own.contextWindow ?? (provider === CODEX ? undefined : borrowed.contextWindow);
+  // Codex fills far less of a model's window than the model has elsewhere, and on this computer it has the one it was loaded with.
+  const contextWindow = set?.contextWindow ?? own.contextWindow ?? (provider === CODEX || local ? undefined : borrowed.contextWindow);
   const maxOutput = set?.maxOutput ?? own.maxOutput ?? borrowed.maxOutput;
   const thinking = set?.thinking ?? own.thinking ?? borrowed.thinking;
   // OpenAI's list says nothing of it, and every model on the plan takes them. OpenRouter may not have a new one yet.
@@ -240,9 +243,8 @@ export function modelOf(config: MittConfig, provider: string, listed: Listed, re
   };
 }
 
-/** Whether Mitt can call a provider with nothing but its config: keyless, or a key is set. */
-export function usableProvider(def: ProviderDef, settings: ProviderSettings | undefined): boolean {
-  if (def.requiresApiKey === false) return Boolean(settings);
+/** Whether a provider's key is set. */
+function hasKey(def: ProviderDef, settings: ProviderSettings | undefined): boolean {
   return Boolean(def.format === "bedrock" ? settings?.accessKeyId : settings?.apiKey);
 }
 
@@ -263,6 +265,12 @@ async function planModels(config: MittConfig, id: PlanProvider, reference: Reado
   return { provider: id, name: providers[id]!.name, models: [], problem: signIn.help! };
 }
 
+/** The models of a program on this computer. One that isn't running is only missed by somebody who uses it. */
+async function modelsHere(config: MittConfig, id: string, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels | undefined> {
+  const list = await providerModels(config, id, reference, options);
+  return !list.problem || options.provider || list.models.length || config.providers?.[id] ? list : undefined;
+}
+
 /** Where a provider's list is kept. What ChatGPT offers is for one account, and another may be used next. */
 const listName = async (id: string): Promise<string> => (id === CHATGPT ? `${id}-${createHash("sha256").update((await activeAccount()) ?? "").digest("hex").slice(0, 16)}` : id);
 
@@ -270,12 +278,15 @@ const listName = async (id: string): Promise<string> => (id === CHATGPT ? `${id}
 async function providerModels(config: MittConfig, id: string, reference: ReadonlyArray<Listed>, options: CatalogueOptions): Promise<ProviderModels> {
   const def = providers[id]!;
   const name = await listName(id);
-  const cached = await readCache(name);
+  // A program on this computer is asked each time: what it has loaded, and whether it runs, changes by the minute.
+  const local = isLocal(id);
+  const cached = local ? undefined : await readCache(name);
   let list = cached;
   let problem: string | undefined;
   if (options.refresh || !fresh(cached)) {
     try {
-      list = await writeCache(name, await fetchProviderList(config, def, options.signal));
+      const read = await fetchProviderList(config, def, options.signal);
+      list = local ? { version: CACHE_VERSION, fetchedAt: new Date().toISOString(), models: read } : await writeCache(name, read);
     } catch (error) {
       problem = error instanceof Error ? error.message : String(error);
     }
@@ -303,7 +314,8 @@ export async function modelCatalogue(config: MittConfig, options: CatalogueOptio
   const reference = await openRouterReference(options.refresh ?? false, options.signal);
   const lists = await Promise.all(asked.map((id) => {
     if (isOnPlan(id)) return planModels(config, id, reference, options);
-    return usableProvider(providers[id]!, config.providers?.[id]) ? providerModels(config, id, reference, options) : undefined;
+    if (isLocal(id)) return modelsHere(config, id, reference, options);
+    return hasKey(providers[id]!, config.providers?.[id]) ? providerModels(config, id, reference, options) : undefined;
   }));
   return lists.filter((list) => list !== undefined);
 }
@@ -317,7 +329,7 @@ export async function modelInfo(config: MittConfig, provider: string, model: str
     const def = providers[provider];
     if (!def) return modelOf(config, provider, { id: model }, []);
     const reference = await openRouterReference(false, signal);
-    if (provider === "openrouter" || isOnPlan(provider)) {
+    if (provider === "openrouter" || isOnPlan(provider) || isLocal(provider)) {
       const listed = (await providerModels(config, provider, reference, { ...(signal ? { signal } : {}) })).models.find((entry) => entry.model === model);
       if (listed) return listed;
     }
