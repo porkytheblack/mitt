@@ -28,8 +28,11 @@ describe("the methods of a call", () => {
     const { api } = await scene(t, { config, secrets: [KEY] });
     assert.deepEqual(await api.call("voice.get"), { ready: true, service: "openai", voice: { id: "halo", name: "Halo" } });
     await assert.rejects(api.call("voice.start", { threadId: "nobody" }), missing);
-    const [first, second] = await Promise.allSettled([1, 2].map(() => api.call<Begun>("voice.start", { threadId: HERE })));
-    assert.ok(first!.status === "fulfilled" && second!.status === "rejected");
+    const asked = await Promise.allSettled([1, 2].map(() => api.call<Begun>("voice.start", { threadId: HERE })));
+    // Either may be the one that arrives first.
+    const first = asked.find((one) => one.status === "fulfilled");
+    const second = asked.find((one) => one.status === "rejected");
+    assert.ok(first && second);
     assert.match(String(second.reason), /on a call already/);
     const { id, path } = first.value;
     assert.equal(path, `/voice/${id}`);
